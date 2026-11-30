@@ -46,6 +46,7 @@ const blogRoutes           = require('./modules/blog/blog.routes');
 const flashSaleRoutes      = require('./modules/flashSale/flashSale.routes');
 const seoRoutes            = require('./modules/seo/seo.routes');
 const productReviewRoutes  = require('./modules/productReviews/productReview.routes');
+const { router: websiteVisitorRoutes, publicRouter: websiteVisitorPublicRoutes } = require('./modules/websiteVisitors/websiteVisitor.routes');
 const ledgerRoutes         = require('./modules/ledger/ledger.routes');
 const customerLedgerRoutes = require('./modules/customerLedger/customerLedger.routes');
 
@@ -97,9 +98,21 @@ app.use('/api/dealers/webhook', webhookCors); // dealership application webhook 
 
 // The curated featured-products feed is public; other APIs remain restricted to
 // the configured frontend and local development origins.
+// Website visitor tracking (Cookies section) is called from buvvas.com itself.
+const WEBSITE_ORIGINS = (process.env.WEBSITE_ORIGINS || 'https://buvvas.com,https://www.buvvas.com')
+  .split(',').map((o) => o.trim()).filter(Boolean)
+  .concat(env.isDev ? ['http://localhost:5173', 'http://127.0.0.1:5173'] : []);
+
 app.use((req, res, next) => {
   const isFeaturedFeed = req.path === '/api/products/featured';
   const isPublicSeoPage = req.path === '/api/seo/public';
+  if (req.path.startsWith('/api/website-visitors/public/')) {
+    return cors({
+      origin: WEBSITE_ORIGINS,
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type'],
+    })(req, res, next);
+  }
   const options = isFeaturedFeed || isPublicSeoPage
     ? {
         origin: '*',
@@ -116,6 +129,11 @@ app.use((req, res, next) => {
       };
   cors(options)(req, res, next);
 });
+
+// Website visitor tracking from buvvas.com: mounted before the global /api limiter
+// (it has its own per-visitor limit and body parser) so website page views never
+// use up the request budget the supplier app's own users share.
+app.use('/api/website-visitors/public', mongoSanitize(), websiteVisitorPublicRoutes);
 
 // Auth rate limit (100 req / 15 min)
 const authLimiter = rateLimit({
@@ -168,6 +186,7 @@ app.use('/api/website-enquiries', enquiryRoutes);
 app.use('/api/blog', blogRoutes);
 app.use('/api/seo', seoRoutes);
 app.use('/api/product-reviews', productReviewRoutes);
+app.use('/api/website-visitors', websiteVisitorRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/dealers', dealerRoutes);
 app.use('/api/documents', documentRoutes);

@@ -80,6 +80,10 @@ const ALL_PERMISSIONS = [
   { key: 'reviews:read',        label: 'View Product Reviews',     group: 'Product Reviews' },
   { key: 'reviews:write',       label: 'Moderate Product Reviews', group: 'Product Reviews' },
 
+  // Website visitors who accepted cookies (Cookies section)
+  { key: 'visitors:read',       label: 'View Website Visitors (Cookies)',  group: 'Website Cookies' },
+  { key: 'visitors:write',      label: 'Notify / Delete Website Visitors', group: 'Website Cookies' },
+
   // Flash Sale
   { key: 'flashsale:read',      label: 'View Flash Sales',         group: 'Flash Sale' },
   { key: 'flashsale:write',     label: 'Manage Flash Sales',       group: 'Flash Sale' },
@@ -114,7 +118,7 @@ const DEFAULT_ROLES = [
       'notifications:read', 'audit:read', 'finance:read', 'admin:read', 'admin:write',
       'support:read', 'support:write', 'enquiries:read', 'enquiries:write',
       'blog:read', 'blog:write', 'seo:read', 'seo:write', 'flashsale:read', 'flashsale:write',
-      'reviews:read', 'reviews:write',
+      'reviews:read', 'reviews:write', 'visitors:read', 'visitors:write',
     ],
     isSystem: true,
   },

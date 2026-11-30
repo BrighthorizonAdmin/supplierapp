@@ -59,6 +59,7 @@ import LedgerPage from '../features/ledger/pages/LedgerPage';
 import SeoManagerPage from '../features/seo/pages/SeoManagerPage';
 import SeoPageFormPage from '../features/seo/pages/SeoPageFormPage';
 import ProductReviewsPage from '../features/productReviews/pages/ProductReviewsPage';
+import WebsiteCookiesPage from '../features/websiteCookies/pages/WebsiteCookiesPage';
 
 const AppRouter = () => {
   const { isAuthenticated } = useSelector((s) => s.auth);
@@ -301,6 +302,11 @@ const AppRouter = () => {
           <Route path="product-reviews" element={
             <ProtectedRoute permission="reviews:read">
               <ProductReviewsPage />
+            </ProtectedRoute>
+          } />
+          <Route path="cookies" element={
+            <ProtectedRoute permission="visitors:read">
+              <WebsiteCookiesPage />
             </ProtectedRoute>
           } />
           <Route path="warranty" element={
