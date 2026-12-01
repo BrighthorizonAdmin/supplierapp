@@ -11,6 +11,7 @@ import { fetchHsnCategories } from '../../hsn/hsnSlice';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../../../components/ui/Modal';
+import ProductDatasheetField from '../components/ProductDatasheetField';
 import { getProductImageUrl } from '../../../utils/productImage';
 import { STOCK_STATUS_META, getStockStatus } from '../../../utils/stockLevels';
 
@@ -651,6 +652,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                 />
               </div>
             </div>
+            <ProductDatasheetField productId={isEdit ? id : null} initial={isEdit ? selected?.datasheet : null} />
           </div>
 
           {/* ── Right ── */}

@@ -144,6 +144,21 @@ const productSchema = new mongoose.Schema(
     },
     images: [imageSchema],
 
+    // ── Datasheet (PDF) ───────────────────────────────────────────────────
+    // Uploaded in Product Catalog → product form; downloadable on the
+    // website's product page. One per product (a new upload replaces it).
+    datasheet: {
+      type: new mongoose.Schema({
+        fileName:     { type: String },
+        filePath:     { type: String },
+        url:          { type: String },
+        originalName: { type: String, maxlength: 200 },
+        size:         { type: Number },
+        uploadedAt:   { type: Date },
+      }, { _id: false }),
+      default: undefined,
+    },
+
     // ── Interface Groups ──────────────────────────────────────────────────
     // Optional. When present, dealer must select one option per group before
     // adding to cart. effectivePrice = basePrice + sum(selected additionalPrices).
