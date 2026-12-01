@@ -7,7 +7,7 @@ import {
   RotateCcw, DollarSign, CreditCard, ChevronLeft, ChevronRight,
   UserPlus, TrendingUp, BarChart2, Settings, HelpCircle, LogOut, Building2, FileText, ShieldCheck as WarrantyIcon,
   MessageSquare, Zap,
-  Search, Star,
+  Search, Star, Handshake,
 } from 'lucide-react';
 import { toggleSidebar } from '../../store/uiSlice';
 import { usePermission } from '../../routes/ProtectedRoute';
@@ -18,6 +18,7 @@ const SALES_CHILDREN = [
   { to: '/invoices',          label: 'Sales Invoice',    perm: 'invoices:read' },
   { to: '/quotes',            label: 'Quotes',           perm: 'invoices:read' },
   { to: '/delivery-challan',  label: 'Delivery Challan', perm: 'invoices:read' },
+  { to: '/invoice-history',   label: 'Invoice History',  perm: 'invoices:read' },
 ];
 
 const FINANCE_CHILDREN = [
@@ -59,6 +60,8 @@ const NAV_ITEMS = [
   { to: '/blog', icon: FileText, label: 'Blog', perm: 'blog:read' },
   { to: '/seo', icon: Search, label: 'SEO Manager', perm: 'seo:read' },
   { to: '/product-reviews', icon: Star, label: 'Product Reviews', perm: 'reviews:read' },
+  // Buvvas CRM: opens the CRM workspace (its own menu, like the CRM mockup)
+  { to: '/crm/leads', icon: Handshake, label: 'Sales CRM', perm: 'crm:read' },
 ];
 
 const Sidebar = () => {
@@ -90,156 +93,138 @@ const Sidebar = () => {
     ? user.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
     : 'SU';
 
-  return (
-    <aside
-      className={`fixed left-0 top-0 h-full  text-white z-30 flex flex-col transition-all duration-200 ${sidebarOpen ? 'w-64' : 'w-16'
-        }`}
-    >
-      {/* Logo / Brand */}
-      <div className="flex items-center gap-3 px-4 py-4 border-b border-white/10 flex-shrink-0">
-        <div className="flex-shrink-0 w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shadow-md">
-          <Building2 size={18} className="text-white" />
+  // UI only: which section heading each existing item is shown under (same items, same permissions).
+  const SECTIONS = [
+    ['Overview', ['/dashboard', '/audit']],
+    ['CRM', ['/crm/leads']],
+    ['Sell',['/marketing-leads', 'sales', '/orders', '/flash-sales']],
+    ['Dealers', ['/onboarding', '/dealers']],
+    ['Catalog & stock', ['/products', '/hsn-codes', '/inventory']],
+    ['Finance', ['finance', '/payments']],
+    ['After-sales', ['/returns', '/exchanges', '/warranty', '/support']],
+    ['Website', ['/website-enquiries', '/blog', '/seo', '/product-reviews']],
+    ['Admin', ['/notifications', '/rolemanagement', '/usermanagement']],
+  ];
+  const TILE = ['--bv-c1', '--bv-c2', '--bv-c3', '--bv-c4', '--bv-c5', '--bv-c6', '--bv-c7', '--bv-c8'];
+  const keyOf = (item) => item.group || item.to;
+  const placed = new Set(SECTIONS.flatMap(([, keys]) => keys));
+  const sections = [
+    ...SECTIONS.map(([title, keys]) => [title, keys.map((k) => NAV_ITEMS.find((i) => keyOf(i) === k)).filter(Boolean)]),
+    ['More', NAV_ITEMS.filter((i) => !placed.has(keyOf(i)))],
+  ];
+  let tileN = 0;
+
+  const renderItem = (item) => {
+    const { icon: Icon, label, perm } = item;
+    if (perm && !hasPermission(perm)) return null;
+    const tile = { '--ch': `var(${TILE[tileN++ % TILE.length]})` };
+
+    if (item.group) {
+      const visibleChildren = item.children.filter((c) => !c.perm || hasPermission(c.perm));
+      if (visibleChildren.length === 0) return null;
+      const active = isGroupActive(item);
+      const isOpen = sidebarOpen ? openGroups[item.group] : active;
+      return (
+        <div key={item.group}>
+          <button
+            onClick={() => { if (sidebarOpen) toggleGroup(item.group); }}
+            className={`bv-grp ${active ? 'on' : ''}`}
+            style={tile}
+            title={sidebarOpen ? undefined : label}
+          >
+            <span className="bv-nico"><Icon size={13} /></span>
+            {sidebarOpen && (
+              <>
+                <span className="flex-1 truncate">{label}</span>
+                <ChevronDown size={14} className={`flex-shrink-0 text-slate-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+              </>
+            )}
+          </button>
+          {isOpen && (
+            <div className="bv-sub">
+              {visibleChildren.map((child) => (
+                <NavLink
+                  key={child.to}
+                  to={child.to}
+                  end
+                  title={sidebarOpen ? undefined : child.label}
+                  className={({ isActive }) => (isActive ? 'on' : '')}
+                >
+                  {sidebarOpen ? <span className="truncate">{child.label}</span> : <FileText size={14} />}
+                </NavLink>
+              ))}
+            </div>
+          )}
         </div>
+      );
+    }
+
+    return (
+      <NavLink
+        key={`${item.to}-${label}`}
+        to={item.to}
+        end={item.end !== false}
+        style={tile}
+        title={sidebarOpen ? undefined : label}
+        className={({ isActive }) => (isActive ? 'on' : '')}
+      >
+        <span className="bv-nico"><Icon size={13} /></span>
+        {sidebarOpen && <span className="truncate">{label}</span>}
+      </NavLink>
+    );
+  };
+
+  return (
+    <aside className={`bv-side ${sidebarOpen ? '' : 'collapsed'}`} style={{ width: sidebarOpen ? 238 : 64 }}>
+      {/* Logo / Brand */}
+      <div className={`bv-brand ${sidebarOpen ? '' : 'flex-col'}`}>
+        <span className="bv-mark"><Building2 size={16} /></span>
         {sidebarOpen && (
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-bold text-black truncate leading-tight">Buvvas</p>
-            <p className="text-xs text-blue-600 truncate leading-tight">{`Supplier ${Array.isArray(user.role) ? user.role.join(', ') : user.role} Portal`}</p>
+            <b>Buvvas</b>
+            <small>{`Supplier ${Array.isArray(user.role) ? user.role.join(', ') : user.role} Portal`}</small>
           </div>
         )}
-        <button
-          onClick={() => dispatch(toggleSidebar())}
-          className="flex-shrink-0 p-1.5 rounded-lg hover:bg-white/10 text-blue-300 hover:text-white transition-colors"
-        >
+        <button onClick={() => dispatch(toggleSidebar())} className="bv-ib" title={sidebarOpen ? 'Collapse menu' : 'Expand menu'}>
           {sidebarOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
         </button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
-        {NAV_ITEMS.map((item) => {
-          const { icon: Icon, label, perm } = item;
-          if (perm && !hasPermission(perm)) return null;
-
-          if (item.group) {
-            const visibleChildren = item.children.filter((c) => !c.perm || hasPermission(c.perm));
-            if (visibleChildren.length === 0) return null;
-            const active = isGroupActive(item);
-            const isOpen = sidebarOpen ? openGroups[item.group] : active;
-            return (
-              <div key={item.group}>
-                <button
-                  onClick={() => { if (sidebarOpen) toggleGroup(item.group); }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${active ? 'text-blue-700 bg-blue-50/60' : 'text-blue-600 hover:bg-white/10'}`}
-                >
-                  <Icon size={17} className="flex-shrink-0" />
-                  {sidebarOpen && (
-                    <>
-                      <span className="flex-1 truncate text-left">{label}</span>
-                      <ChevronDown size={14} className={`flex-shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
-                    </>
-                  )}
-                </button>
-                {isOpen && (
-                  <div className={`mt-0.5 space-y-0.5 ${sidebarOpen ? 'ml-3 border-l-2 border-blue-200 pl-3' : ''}`}>
-                    {visibleChildren.map((child) => (
-                      <NavLink
-                        key={child.to}
-                        to={child.to}
-                        end
-                        className={({ isActive }) =>
-                          `flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all ${isActive
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'text-blue-600 hover:bg-white/10'
-                          }`
-                        }
-                      >
-                        <FileText size={15} className="flex-shrink-0" />
-                        {sidebarOpen && <span className="truncate">{child.label}</span>}
-                      </NavLink>
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          }
-
+      <nav className="bv-nav">
+        {sections.map(([title, items]) => {
+          const rendered = items.map(renderItem).filter(Boolean);
+          if (rendered.length === 0) return null;
           return (
-            <NavLink
-              key={`${item.to}-${label}`}
-              to={item.to}
-              end={item.end !== false}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${isActive
-                  ? 'bg-blue-600 text-white shadow-sm'
-                  : 'text-blue-600  hover:bg-white/10'
-                }`
-              }
-            >
-              <Icon size={17} className="flex-shrink-0" />
-              {sidebarOpen && <span className="truncate">{label}</span>}
-            </NavLink>
+            <div key={title}>
+              <h4>{title}</h4>
+              {rendered}
+            </div>
           );
         })}
       </nav>
 
-      {/* Need Help card */}
-      {/* {sidebarOpen && showHelpCard && (
-        <div className="mx-3 mb-3 p-3 bg-blue-600/90 rounded-2xl relative flex-shrink-0">
-          <button
-            onClick={() => setShowHelpCard(false)}
-            className="absolute top-2 right-2 text-blue-200 hover:text-white transition-colors"
-          >
-            <X size={14} />
-          </button>
-
-          <div className="flex items-center gap-2 mb-1">
-            <HelpCircle size={15} className="text-blue-100 flex-shrink-0" />
-            <span className="text-sm font-semibold text-white">Need Help?</span>
-          </div>
-
-          <p className="text-xs text-blue-200 mb-2 leading-relaxed">
-            Contact our support team for assistance.
-          </p>
-
-          <button className="w-full text-xs bg-white text-blue-700 font-semibold py-1.5 rounded-lg hover:bg-blue-50 transition-colors">
-            Contact Support
-          </button>
-        </div>
-      )} */}
-
       {/* User profile */}
-      <div
-        className={`border-t border-white/10 px-3 py-3 flex items-center gap-3 flex-shrink-0 ${!sidebarOpen ? 'justify-center' : ''
-          }`}
-      >
-        <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center text-xs font-bold text-white flex-shrink-0">
-          {initials}
-        </div>
+      <div className={`bv-who ${!sidebarOpen ? 'justify-center' : ''}`}>
+        <span className="bv-av">{initials}</span>
         {sidebarOpen && (
           <>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-blue-600 truncate leading-tight">
+              <p className="text-[13px] font-semibold truncate leading-tight" style={{ color: 'var(--bv-ink)' }}>
                 {user?.name || 'Supplier User'}
               </p>
               <p
                 onClick={handleLogout}
-                className="text-xs text-gray-500 cursor-pointer hover:text-red-500 transition-colors"
+                className="text-[11.5px] cursor-pointer hover:text-red-500 transition-colors"
+                style={{ color: 'var(--bv-muted)' }}
               >
                 Sign out
               </p>
             </div>
-            <button
-              onClick={() => navigate('/changePassword')}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-blue-300 hover:text-white transition-colors flex-shrink-0"
-              title="Change password"
-            >
+            <button onClick={() => navigate('/changePassword')} className="bv-ib" title="Change password">
               <KeyRound size={15} />
             </button>
-            <button
-              onClick={handleLogout}
-              className="p-1.5 rounded-lg hover:bg-white/10 text-blue-300 hover:text-red-300 transition-colors flex-shrink-0"
-              title="Sign out"
-            >
+            <button onClick={handleLogout} className="bv-ib hover:!text-red-500" title="Sign out">
               <LogOut size={15} />
             </button>
           </>

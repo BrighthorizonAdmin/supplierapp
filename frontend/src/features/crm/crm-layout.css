@@ -1,0 +1,25 @@
+/* Buvvas CRM: the mockup's "default 80% scale on desktop" (mockup: @media (min-width:861px){body{zoom:.8}}), applied to the CRM frame. */
+@media (min-width: 861px) { .crmx { zoom: .8; } }
+
+/* The mockup styles stacked address inputs with [style*="flex-direction:column"]. React writes inline styles
+   with a space ("flex-direction: column"), so the same two rules are repeated here for that spelling. */
+.crmx .ofv>div[style*="flex-direction: column"]>.oin{flex:0 0 auto}
+.crmx .ofv>div[style*="flex-direction: column"]>.row>.oin{flex:1 1 60px}
+
+/* selected rows in the Leads list */
+.crmx .tbl tr.on td{background:color-mix(in srgb,var(--acc) 8%,transparent)}
+.crmx .tbl th.srt{cursor:pointer;user-select:none}
+.crmx .tbl th.srt:hover{color:var(--ink)}
+.crmx .tbl th .ar{color:var(--acc);font-size:9px;margin-left:3px}
+.crmx .tbl tr.ocf th{padding:4px 8px}
+.crmx .tbl tr.ocf input{width:100%;min-width:70px;height:26px;border:0;border-radius:6px;background:var(--fill);padding:0 8px;font-size:12px;font-weight:400;outline:none}
+
+/* left menu: auto-collapse (requirement doc) */
+.crmx .sidebar-tog{display:flex;justify-content:flex-end;padding:6px 12px;border-top:1px solid var(--line)}
+.crmx .app.sidec .sidebar-tog{justify-content:center;padding:6px 0}
+.crmx .app.sidehov{grid-template-columns:64px minmax(0,1fr)}
+.crmx .app.sidehov .side{width:238px;position:relative;z-index:35;box-shadow:8px 0 24px -12px rgba(0,0,0,.25)}
+@media (max-width:860px){.crmx .app.sidehov{grid-template-columns:minmax(0,1fr)}}
+
+/* column chooser sits inside a table header: normal text */
+.crmx .tbl th .ocolp{text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink);font-size:12.5px;white-space:normal}

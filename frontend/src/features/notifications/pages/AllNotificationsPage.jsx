@@ -42,6 +42,7 @@ function timeAgo(dateStr) {
 const getNotificationRoute = (n) => {
   const entityType = n.relatedEntity?.entityType?.toLowerCase();
   const type = n.type?.toLowerCase();
+  if (entityType === 'crmlead' && n.relatedEntity?.entityId) return `/crm/leads/${n.relatedEntity.entityId}`;
   if (entityType === 'SupportTicket' ||  type === 'info') return '/support';
   if (entityType === 'dealer' || type === 'dealer') return '/onboarding';
   if(entityType === 'Order' || type === 'order') return '/orders';
