@@ -245,13 +245,14 @@ export const ProspectDlg = ({ target, prospect, onClose, onSave, toast }) => {
   });
   const [tab, setTab] = useState('c');
   const [cdlg, setCdlg] = useState(false);
+  const [nameErr, setNameErr] = useState(false);
   const s = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const ind = f.type === 'Individual';
   const title = prospect ? `Edit ${prospect.code || 'Prospect'}` : target === 'referred' ? 'Create Lead Referred By (External Contacts)' : 'Create Prospect';
   const r = (label, ctl, o) => <Ofr label={label} {...(o || {})}>{ctl}</Ofr>;
   const inp = (k, ph) => <input className="oin" value={f[k] || ''} onChange={s(k)} placeholder={ph || ''} />;
   const save = () => {
-    if (!f.name.trim()) { toast('Enter the name'); return; }
+    if (!f.name.trim()) { setNameErr(true); toast('Enter the name'); document.getElementById('od-pn')?.focus(); return; }
     onSave({ ...f, phone: f.phone || f.landline });
   };
   const TABS = [['c', 'Contacts & Addresses'], ['sp', 'Sales & Purchase'], ['in', 'Internal Notes'], ['ab', 'About Customer'], ['ci', 'Customer Information'], ['sw', 'Software Current/Past'], ['vi', 'Vendor Information']];
@@ -262,7 +263,9 @@ export const ProspectDlg = ({ target, prospect, onClose, onSave, toast }) => {
       </div>
       <div className="row" style={{ alignItems: 'flex-start', gap: 16 }}>
         <div style={{ flex: 1 }}>
-          <input className="otitle" id="od-pn" placeholder="e.g. Sai Ganesh Traders" aria-label="Name" value={f.name} onChange={s('name')} />
+          <input className="otitle" id="od-pn" placeholder="e.g. Sai Ganesh Traders" aria-label="Name" aria-invalid={nameErr} value={f.name} onChange={(e) => { setNameErr(false); s('name')(e); }}
+            style={nameErr ? { boxShadow: 'inset 0 -2px 0 var(--bad)' } : undefined} />
+          {nameErr && <div className="sm" style={{ color: 'var(--bad)', marginTop: 4 }}>Name is required</div>}
           {ind && <div className="oind"><select className="oin" id="od-pco" aria-label="Company Name" value={f.company} onChange={s('company')}><option value="">Company Name...</option>{prospects.filter((p) => p.type === 'Company' && p._id !== p0._id).map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}</select></div>}
         </div>
         <div className="ophoto" title="Upload a photo"><I n="camera" /></div>

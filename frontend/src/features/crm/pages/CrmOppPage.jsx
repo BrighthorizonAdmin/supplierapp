@@ -145,7 +145,7 @@ const CrmOppPage = () => {
       </Sec>
       <Sec ic="tags" t="Classification" c="--ch-note">
         <div className="lf"><label>Priority</label><div className="lf-v"><span className="row" style={{ gap: 2 }}>{[1, 2, 3].map((i) => <button type="button" key={i} disabled={dis} onClick={() => save({ priority: i })} aria-label={`Priority ${PRI[i]}`} style={{ display: 'inline-flex', color: i <= stars ? '#e0a100' : 'var(--muted)', opacity: i <= stars ? 1 : 0.45 }}><I n="star" c={i <= stars ? 'fs' : ''} fill={i <= stars ? 'currentColor' : 'none'} /></button>)}</span><span className="sm muted">{PRI[stars] || ''}</span></div></div>
-        <div className="lf"><label htmlFor="tagadd">Pipeline Tags</label><div className="lf-v row" style={{ gap: 4 }}>
+        <div className="lf lwrap"><label htmlFor="tagadd">Pipeline Tags</label><div className="lf-v row" style={{ gap: 4 }}>
           {tags.map((t) => <span key={t} className="chip">{t}{!dis && <button type="button" onClick={() => save({ tags: tags.filter((x) => x !== t) })} aria-label={`Remove ${t}`}><I n="x" /></button>}</span>)}
           {!dis && <input id="tagadd" className="lf-in" style={{ flex: 1, minWidth: 60, height: 22 }} placeholder="Add tag" value={tagIn} onChange={(e) => setTagIn(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && tagIn.trim()) { save({ tags: [...tags, tagIn.trim()] }); setTagIn(''); } }} />}
         </div></div>
@@ -265,7 +265,7 @@ const CrmOppPage = () => {
 };
 
 /* Won (requirement doc): update the final revenue and the actual deal closing date */
-const WonDlg = ({ rev, onClose, onSave }) => {
+export const WonDlg = ({ rev, onClose, onSave }) => {
   const [r, setR] = useState(String(rev || ''));
   const [d, setD] = useState(TODAY());
   return (

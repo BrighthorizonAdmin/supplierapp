@@ -1,5 +1,6 @@
 const svc = require('./crm.service');
 const opp = require('./crm.opp.service');
+const { insights } = require('./crm.insights');
 const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/response');
 
@@ -49,6 +50,7 @@ module.exports = {
   getOpp: h((req) => opp.getOpp(req.params.id, me(req)), 'Opportunity fetched'),
   createOpp: h((req) => opp.createOpp(req.body, me(req)), 'Lead saved', 201),
   oppDupCheck: h((req) => opp.dupCheck(req.query), 'Checked'),
+  insights: h((req) => insights(me(req)), 'CRM insights'),
   oppSnooze: h((req) => opp.snooze(req.params.id, me(req)), 'Snoozed 7 days'),
   oppAccess: h((req) => opp.accessRequest(req.params.id, req.body.kind, me(req)), 'Request sent'),
   updateOpp: h((req) => opp.updateOpp(req.params.id, req.body, me(req)), 'Opportunity saved'),

@@ -204,7 +204,7 @@ const completeActivity = async (id, activityId, user) => {
   const a = o.activities.id(activityId);
   if (!a) throw new AppError('Activity not found', 404);
   o.timeline.push({ kind: 'change', text: `Completed <b>${esc(a.type)}</b> · ${esc(a.summary || a.type)}`, ...by(user) });
-  a.deleteOne();
+  a.done = true; a.doneAt = new Date();
   await o.save();
   return getOpp(id, user);
 };

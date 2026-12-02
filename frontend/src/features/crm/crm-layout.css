@@ -23,3 +23,15 @@
 
 /* column chooser sits inside a table header: normal text */
 .crmx .tbl th .ocolp{text-transform:none;letter-spacing:0;font-weight:400;color:var(--ink);font-size:12.5px;white-space:normal}
+
+/* messages (toast) show above dialogs and drawers */
+.crmx #toast{z-index:400}
+
+/* dropdown arrow: one arrow on the right, never repeated across the box */
+.crmx select.oin,.crmx select.oin:hover,.crmx select.oin:focus{background-repeat:no-repeat!important;background-position:right 8px center!important;background-size:12px 12px!important}
+.crmx .odlg select.oin:hover,.crmx .odlg select.oin:focus{padding-right:26px}
+
+/* Tags / Vertical: chips wrap onto more lines and the row grows */
+.crmx .sec .lf.lwrap{height:auto;min-height:38px;padding:5px 0}
+.crmx .sec .lf.lwrap .lf-v{flex-wrap:wrap;white-space:normal;overflow:visible;row-gap:4px}
+.crmx .sec .lf.lwrap .lf-v .lf-in{flex:1 1 90px;min-width:90px}

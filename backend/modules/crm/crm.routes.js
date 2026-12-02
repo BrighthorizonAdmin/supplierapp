@@ -14,6 +14,7 @@ const R = authorize('crm:read');
 const W = authorize('crm:write');
 
 router.get('/users', R, c.listUsers);
+router.get('/insights', R, c.insights);
 
 router.get('/masters', R, c.getMasters);
 router.put('/masters/salesperson-team/:userId', W, c.setSalespersonTeam);
