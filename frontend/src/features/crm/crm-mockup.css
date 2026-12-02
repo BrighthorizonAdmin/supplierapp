@@ -409,6 +409,8 @@
 .crmx .opcard{border:0;border-radius:10px;box-shadow:var(--shadow)}
 .crmx .ohint{color:var(--muted)}
 .crmx select.oin:hover,.crmx select.oin:focus{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%231b5bd0' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")}
+/* one arrow only, at the right end (it was tiling across the field, and the browser's own arrow showed beside it) */
+.crmx select.oin:hover,.crmx select.oin:focus{appearance:none;-webkit-appearance:none;background-repeat:no-repeat;background-position:right 8px center;background-size:12px 12px;padding-right:26px}
 
 /* ---- Lead screen + side panels, exactly in the look of mockup (2) ---- */
 .crmx .sec .lf-v .lf-in{flex:1;min-width:0}.crmx .sec .lf-v select.lf-in{margin-left:-4px}.crmx .sec .lf-v .chip{flex:none}.crmx .sec .lf-v .ib{flex:none}

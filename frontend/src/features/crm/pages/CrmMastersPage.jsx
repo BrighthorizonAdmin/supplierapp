@@ -44,12 +44,13 @@ const CrmMastersPage = () => {
     <Card t={title} sub={sub} fl act={canWrite && <Btn t="Create" ic="plus" k="p" onClick={() => setDlg({ k: 'prospect' })} />}>
       {prospects.length ? (
         <div className="tw"><table className="tbl">
-          <thead><tr>{['ID', 'Type', 'Name', 'Linked company', 'City', 'State', 'GSTIN', 'Phone', 'Contacts'].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+          <thead><tr>{['ID', 'Type', 'Name', 'Linked company', 'City', 'State', 'GSTIN', 'Phone', 'Contacts'].map((h) => <th key={h}>{h}</th>)}{canWrite && <th style={{ width: 50 }} />}</tr></thead>
           <tbody>{prospects.map((p) => (
             <tr key={p._id} className={canWrite ? 'click' : ''} onClick={() => canWrite && setDlg({ k: 'prospect', p })}>
               <td><span className="mono">{p.code}</span></td><td><Pill t={p.type} tone={p.type === 'Company' ? 'info' : 'vio'} /></td><td><b>{p.name}</b></td>
               <td>{p.type === 'Individual' ? (p.company?.name || <span className="muted">Not linked</span>) : '—'}</td>
               <td>{p.city}</td><td>{p.state}</td><td>{p.gstin ? <span className="mono">{p.gstin}</span> : <span className="muted">—</span>}</td><td>{p.phone}</td><td>{(p.contacts || []).length}</td>
+              {canWrite && <td><button type="button" className="ib" style={{ width: 26, height: 26 }} title="Edit" aria-label={`Edit ${p.name}`} onClick={(e) => { e.stopPropagation(); setDlg({ k: 'prospect', p }); }}><I n="pencil" /></button></td>}
             </tr>
           ))}</tbody>
         </table></div>
@@ -132,10 +133,13 @@ const CrmMastersPage = () => {
   return (
     <div className="fitroot">
       <Head icon="database" t="Masters" sub="The lists behind every dropdown on the lead form. Change a value here and it appears on the form at once." />
-      <div className="fitbody" data-fs="">
-        <div className="grid" style={{ gridTemplateColumns: '240px minmax(0,1fr)', alignItems: 'start' }}>
-          <Card fl><div className="mlist" style={{ padding: 6 }}>{NAMES.map((x) => <button type="button" key={x} className={x === m ? 'on' : ''} onClick={() => { setM(x); setAdd(''); }}>{x}<span className="sm muted">{cnt[x] ?? M(x).length}</span></button>)}</div></Card>
-          {body}
+      {/* list and table scroll on their own; the page itself does not scroll */}
+      <div className="fitbody" style={{ overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+        <div className="grid" style={{ gridTemplateColumns: '240px minmax(0,1fr)', alignItems: 'stretch', flex: '1 1 auto', minHeight: 0, gridTemplateRows: 'minmax(0,1fr)' }}>
+          <div data-fs="" style={{ minHeight: 0, overflowY: 'auto' }}>
+            <Card fl><div className="mlist" style={{ padding: 6 }}>{NAMES.map((x) => <button type="button" key={x} className={x === m ? 'on' : ''} onClick={() => { setM(x); setAdd(''); }}>{x}<span className="sm muted">{cnt[x] ?? M(x).length}</span></button>)}</div></Card>
+          </div>
+          <div data-fs="" style={{ minHeight: 0, overflowY: 'auto' }}>{body}</div>
         </div>
       </div>
       {dlg?.k === 'prospect' && <ProspectDlg prospect={dlg.p} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => {

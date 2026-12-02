@@ -339,7 +339,7 @@ const completeActivity = async (id, activityId, user) => {
   const a = lead.activities.id(activityId);
   if (!a) throw new AppError('Activity not found', 404);
   lead.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}`, ...by(user) });
-  a.deleteOne();
+  a.done = true; a.doneAt = new Date();
   await lead.save();
   return getLeadById(id);
 };

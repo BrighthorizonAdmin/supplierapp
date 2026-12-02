@@ -5,6 +5,7 @@ const d = (r) => r.data.data;
 
 export const crmApi = {
   users: () => api.get('/crm/users').then(d),
+  insights: () => api.get('/crm/insights').then(d),
 
   masters: () => api.get('/crm/masters').then(d),
   saveMaster: (category, values) => api.put(`/crm/masters/${encodeURIComponent(category)}`, { values }).then(d),

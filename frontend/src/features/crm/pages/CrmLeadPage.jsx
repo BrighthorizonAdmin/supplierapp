@@ -34,6 +34,7 @@ const CrmLeadPage = () => {
   const [similar, setSimilar] = useState([]);
   const [call, setCall] = useState(null);
   const callT = useRef(null);
+  const lastIdx = useRef(0); // place in the list, kept when the lead leaves it
   useCrmPage('Lead', 'f');
 
   const fail = useCallback((e) => { if (!isQuietError(e)) toast(errMsg(e)); }, [toast]);
@@ -72,7 +73,9 @@ const CrmLeadPage = () => {
   const n = lead;
   const ro = !canWrite;
   const idx = nav.findIndex((x) => x._id === n._id);
-  const navList = idx >= 0 ? nav : [n];
+  if (idx >= 0) lastIdx.current = idx;
+  // a lead that left the list (for example just marked lost) can still move on to the other leads
+  const navList = idx >= 0 || !nav.length ? (idx >= 0 ? nav : [n]) : nav;
   const cur = LST.indexOf(n.stage);
   const acts = n.timeline || [];
   const plan = (n.activities || []).map((a) => ({ ...a, d: iso(a.due) }));
@@ -125,7 +128,11 @@ const CrmLeadPage = () => {
     else if (a === 'Send SMS Text Message') setDlg({ k: 'sms' });
     else if (a === 'Send email') setDlg({ k: 'mail' });
   };
-  const rec = (d) => { if (!navList.length) return; const i = navList.findIndex((x) => x._id === n._id); const nx = navList[(i + d + navList.length) % navList.length]; if (nx && nx._id) navigate(`/crm/leads/${nx._id}`); };
+  const rec = (d) => {
+    if (!navList.length) return;
+    const i = navList.findIndex((x) => x._id === n._id);
+    const j = i >= 0 ? i + d : (d > 0 ? Math.min(lastIdx.current, navList.length - 1) : lastIdx.current - 1); // left the list: next = the lead now in its place
+    const nx = navList[(j + navList.length) % navList.length]; if (nx && nx._id) navigate(`/crm/leads/${nx._id}`); };
   const log = (body, msg) => run(() => crmApi.addTimeline(n._id, body), msg);
   const startCall = () => {
     const ph = n.phone || n.mobile;
@@ -168,7 +175,7 @@ const CrmLeadPage = () => {
       </div>
       {n.draft
         ? <div className="row"><Btn t="Discard" ic="x" k="s" onClick={() => navigate('/crm/leads')} /><Btn t="Save" ic="check" k="p" onClick={saveDraft} /></div>
-        : <div className="row sm muted"><span className="num">{(idx >= 0 ? idx : 0) + 1} / {navList.length}</span><button type="button" className="ib" aria-label="Previous lead" onClick={() => rec(-1)}><I n="chevron-left" /></button><button type="button" className="ib" aria-label="Next lead" onClick={() => rec(1)}><I n="chevron-right" /></button></div>}
+        : <div className="row sm muted"><span className="num">{idx >= 0 ? idx + 1 : '–'} / {navList.length}</span><button type="button" className="ib" aria-label="Previous lead" onClick={() => rec(-1)}><I n="chevron-left" /></button><button type="button" className="ib" aria-label="Next lead" onClick={() => rec(1)}><I n="chevron-right" /></button></div>}
     </div>
   );
 
@@ -188,7 +195,7 @@ const CrmLeadPage = () => {
   const sections = (
     <div className="secs">
       <Lsec ic="building-2" t="Prospect" c="--c-crm">
-        <Lrow label="Prospect" id="prospect"><Lm2o id="prospect" v={idOf(n.prospect)} opts={proOpts} disabled={dis} onSave={onProspect} onMore={() => setDlg({ k: 'more', f: 'prospect' })} onCreate={() => setDlg({ k: 'prospect', target: 'prospect' })} /></Lrow>
+        <Lrow label="Prospect" id="prospect"><Lm2o id="prospect" v={idOf(n.prospect)} opts={proOpts} disabled={dis} onSave={onProspect} onMore={() => setDlg({ k: 'more', f: 'prospect' })} onCreate={() => setDlg({ k: 'prospect', target: 'prospect' })} />{prospectObj && canWrite && <button type="button" className="ib" style={{ width: 24, height: 24 }} title="Edit prospect" aria-label="Edit prospect" onClick={() => setDlg({ k: 'prospect', target: 'prospect', p: prospectObj })}><I n="pencil" /></button>}</Lrow>
         <Lrow label="Company Name">{co ? <span className="clip">{co.name}</span> : <span className="muted">Fills from the Prospect</span>}</Lrow>
         <Lrow label="Internal Reference" id="intRef"><Lin id="intRef" v={n.intRef} disabled={dis} onSave={(v) => save({ intRef: v })} /></Lrow>
         <Lrow label="Address" cls="laddr">{addrH}</Lrow>
@@ -223,10 +230,10 @@ const CrmLeadPage = () => {
           <span className="row" style={{ gap: 2 }}>{[1, 2, 3].map((i) => <button type="button" key={i} disabled={dis} onClick={() => onStar(i)} aria-label={`Priority ${PRI[i]}`} title={PRI[i]} style={{ display: 'inline-flex', color: i <= n.priority ? '#e0a100' : 'var(--muted)', opacity: i <= n.priority ? 1 : 0.45 }}><I n="star" c={i <= n.priority ? 'fs' : ''} fill={i <= n.priority ? 'currentColor' : 'none'} /></button>)}</span>
           <span className="sm muted">{PRI[n.priority] || ''}</span>
         </Lrow>
-        <Lrow label="Tags"><Lchips k="tags" vals={n.tags} opts={M('Tags')} disabled={dis} onSave={(v) => save({ tags: v })} /></Lrow>
+        <Lrow label="Tags" cls="lwrap"><Lchips k="tags" vals={n.tags} opts={M('Tags')} disabled={dis} onSave={(v) => save({ tags: v })} /></Lrow>
         <Lrow label="Nature of Business" id="nature"><Lsel id="nature" v={n.nature} disabled={dis} opts={M('Nature of Business')} onSave={(v) => save({ nature: v })} /></Lrow>
         <Lrow label="Industry" id="industry"><Lsel id="industry" v={n.industry} disabled={dis} opts={M('Industry')} onSave={(v) => save({ industry: v })} /></Lrow>
-        <Lrow label="Vertical"><Lchips k="verticals" vals={n.verticals} opts={M('Vertical')} disabled={dis} onSave={(v) => save({ verticals: v })} /></Lrow>
+        <Lrow label="Vertical" cls="lwrap"><Lchips k="verticals" vals={n.verticals} opts={M('Vertical')} disabled={dis} onSave={(v) => save({ verticals: v })} /></Lrow>
         <Lrow label="Users Requirement" id="userReq"><Lsel id="userReq" v={n.userReq} disabled={dis} opts={M('User Requirement')} onSave={(v) => save({ userReq: v })} /></Lrow>
         <Lrow label="Sales Territory" id="territory"><Lsel id="territory" v={n.territory} disabled={dis} opts={M('Sales Territory')} onSave={(v) => save({ territory: v })} /></Lrow>
         <Lrow label="Lead Generated By" id="genBy" sub="(Internal Contacts)"><Lm2o id="genBy" v={idOf(n.generatedBy)} opts={userOpts} disabled={dis} onSave={(v) => save({ generatedBy: v })} onMore={() => setDlg({ k: 'more', f: 'generatedBy' })} /></Lrow>
@@ -329,7 +336,8 @@ const CrmLeadPage = () => {
       {dlg?.k === 'convert' && <ConvertDlg lead={n} toast={toast} onClose={() => setDlg(null)} onDone={(op, merged) => { putOpp(op); reloadLeads(); setDlg(null); navigate(`/crm/opps/${op._id}`); toast(merged ? 'Merged. The lead has moved to the Opportunities screen' : 'Opportunity created. The lead has moved to the Opportunities screen'); }} />}
       {dlg?.k === 'mail' && <MailDlg lead={n} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (!n.email) { toast('This lead has no email address yet'); return; } if (await log(b, 'Email saved to the lead')) setDlg(null); }} />}
       {dlg?.k === 'sms' && <SmsDlg lead={n} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (await log(b, 'SMS saved to the lead')) setDlg(null); }} />}
-      {dlg?.k === 'prospect' && <ProspectDlg target={dlg.target} toast={toast} onClose={() => setDlg(null)} onSave={async (body) => {
+      {dlg?.k === 'prospect' && <ProspectDlg target={dlg.target} prospect={dlg.p} toast={toast} onClose={() => setDlg(null)} onSave={async (body) => {
+        if (dlg.p) { try { const p = await crmApi.updateProspect(dlg.p._id, body); setProspects((l) => l.map((x) => (x._id === p._id ? p : x))); setDlg(null); toast(`${p.name} saved in the Prospect master`); } catch (e) { fail(e); } return; }
         try { const p = await crmApi.createProspect(body); setProspects((l) => [...l, p]); setDlg(null); if (dlg.target === 'referred') save({ referredBy: p._id }); else onProspect(p._id); toast(`${p.name} saved in the Prospect master and selected on the lead`); } catch (e) { fail(e); }
       }} />}
       {dlg?.k === 'more' && <SearchMoreDlg field={dlg.f} onClose={() => setDlg(null)} onPick={(v) => { setDlg(null); if (dlg.f === 'prospect') onProspect(v); else if (dlg.f === 'salesperson') onSp(v); else save({ [dlg.f]: v }); }} />}

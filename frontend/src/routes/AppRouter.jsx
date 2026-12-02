@@ -43,6 +43,7 @@ import CrmNextPage from '../features/crm/pages/CrmNextPage';
 import CrmOppsPage from '../features/crm/pages/CrmOppsPage';
 import CrmOppPage from '../features/crm/pages/CrmOppPage';
 import CrmPipelinePage from '../features/crm/pages/CrmPipelinePage';
+import { CrmDashboardPage, CrmTasksPage, CrmInboxPage, CrmCallsPage, CrmTeamPage, CrmActivityPage, CrmMobilePage, CrmSourcesPage } from '../features/crm/pages/CrmMorePages';
 import RoleManagementPage from '../features/usermanagement/pages/RoleManagement';
 import UserManagementPage from '../features/usermanagement/pages/UserManagement';
 import InvoiceFormPage from '../features/payments/pages/InvoiceFormPage';
@@ -401,6 +402,14 @@ const AppRouter = () => {
           <Route path="opps" element={<CrmOppsPage />} />
           <Route path="opps/:id" element={<CrmOppPage />} />
           <Route path="pipeline" element={<CrmPipelinePage />} />
+          <Route path="dashboard" element={<CrmDashboardPage />} />
+          <Route path="tasks" element={<CrmTasksPage />} />
+          <Route path="inbox" element={<CrmInboxPage />} />
+          <Route path="calls" element={<CrmCallsPage />} />
+          <Route path="team" element={<CrmTeamPage />} />
+          <Route path="activity" element={<CrmActivityPage />} />
+          <Route path="mobile" element={<CrmMobilePage />} />
+          <Route path="sources" element={<CrmSourcesPage />} />
           <Route path=":page" element={<CrmNextPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
