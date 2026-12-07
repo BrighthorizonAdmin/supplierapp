@@ -23,7 +23,7 @@ export default function AnnouncementsPage() {
   const unread = mine.filter(a => !(a.reads || []).includes(me)).map(a => a.id).join(',');
   useEffect(() => { if (unread) update(d => d.ann.forEach(a => { if (unread.split(',').includes(a.id)) { a.reads = a.reads || []; a.reads.push(me); } })); }, [unread, me]);
   const list = mine.filter(a => f === 'All' || a.cat === f);
-  const total = a => db.emp.filter(e => e.st !== 'Exited' && (a.aud === 'All company' || e.dep === a.aud)).length;
+  const total = a => db.emp.filter(e => e.st !== 'Resigned' && (a.aud === 'All company' || e.dep === a.aud)).length;
   const pin = a => { update(d => { const x = d.ann.find(z => z.id === a.id); x.pinned = !x.pinned; }); toast(!a.pinned ? 'Pinned to the top' : 'Unpinned'); };
   const del = a => { update(d => { d.ann = d.ann.filter(z => z.id !== a.id); audit(d, 'Announcements', `Deleted "${a.title}"`, a.id); }); toast('Announcement deleted'); };
 

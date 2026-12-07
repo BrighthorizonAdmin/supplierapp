@@ -34,7 +34,7 @@ export default function DataSecurityPage() {
   const { db, role } = useStore();
   const [imp, setImp] = useUiKey('imp', null);
   const admin = role === 'admin', rv = n => db.accessRev[n], due = n => !rv(n) || daysBetween(rv(n), TODAY) > 90;
-  const exited = db.emp.filter(e => e.st === 'Exited').map(e => { const x = db.exits.find(z => z.name === e.name && z.status === 'Completed'); const lwd = x ? x.lwd : ''; const keep = lwd ? +lwd.slice(0, 4) + db.settings.retention : null; return { e, lwd, keep }; });
+  const exited = db.emp.filter(e => e.st === 'Resigned').map(e => { const x = db.exits.find(z => z.name === e.name && z.status === 'Completed'); const lwd = x ? x.lwd : ''; const keep = lwd ? +lwd.slice(0, 4) + db.settings.retention : null; return { e, lwd, keep }; });
   const exports = db.audit.filter(a => a.area === 'Export').slice(0, 8);
   const res = imp && imp.res, okN = res && res.rows ? res.rows.filter(r => !r.err.length).length : 0;
   const onImpFile = ev => readFile(ev.target, (f, text) => setImp({ file: f.name, res: validateImport(text) }));

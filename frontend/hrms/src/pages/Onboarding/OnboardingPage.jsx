@@ -11,7 +11,7 @@ import Avatar from '../../components/common/Avatar.jsx';
 import Button from '../../components/common/Button.jsx';
 import { Progress, StatRow } from '../../components/common/misc.jsx';
 import OnboardModal from '../../components/modals/OnboardModal.jsx';
-import EmployeeProfileModal from '../../components/modals/EmployeeProfileModal.jsx';
+import { navigate } from '../../utils/nav.js';
 
 const OB_OWNER = { 'Offer letter signed': 'HR', 'Identity and address documents collected': 'HR', 'Bank, PAN and UAN details captured': 'Finance', 'Work email and HRMS login created': 'IT', 'Laptop and ID card allocated': 'IT · Admin', 'Shift and reporting manager assigned': 'HR', 'Induction and policy walkthrough': 'HR', 'Buddy assigned for the first week': 'Manager' };
 export const obPct = o => Math.round(o.tasks.filter(t => t.done).length / o.tasks.length * 100);
@@ -40,7 +40,7 @@ function JoinerCard({ o, me }) {
       <div className="mt-3"><Progress pct={p} className={p === 100 ? 'bg-good' : 'bg-acc'} /></div>
       <ul className="mt-3 grid sm:grid-cols-2 gap-x-4">{o.tasks.map((t, i) => <li key={i}><label className={`flex items-center gap-2.5 py-1 text-[12.5px] ${t.done ? 'text-muted' : ''}`}><input type="checkbox" className="w-4 h-4 accent-[rgb(var(--acc))]" checked={t.done} disabled={!can} onChange={ev => tick(o.id, i, ev.target.checked)} /><span className={t.done ? 'line-through' : ''}>{t.t}</span><span className="ml-auto pl-2 text-[10.5px] text-muted no-underline whitespace-nowrap">{OB_OWNER[t.t] || ''}</span></label></li>)}</ul>
       <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-line">
-        {o.empId ? <><span className="text-[12px] text-muted">Employee record</span><Button kind="s !h-7" icon="user" onClick={() => openModal(<EmployeeProfileModal id={o.empId} />)}>{o.empId}</Button></>
+        {o.empId ? <><span className="text-[12px] text-muted">Employee record</span><Button kind="s !h-7" icon="user" onClick={() => navigate(`/hr-employees/${o.empId}`)}>{o.empId}</Button></>
           : <>{!o.tasks[4].done && isHR() ? <Link to="/hr-assets" className="text-[12px] text-acc hover:underline">Pick a laptop in Assets</Link> : null}<span className="flex-1" />{isHR() ? (p === 100 ? <Button kind="p" icon="user-check" onClick={() => createEmp(o.id)}>Create employee record</Button> : <span className="text-[11.5px] text-muted">Finish the checklist to create the employee record</span>) : null}</>}
       </div>
     </section>

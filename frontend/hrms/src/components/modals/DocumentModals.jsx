@@ -20,7 +20,7 @@ export function UploadDocModal({ emp = 'Priya Sharma' }) {
   return (
     <Modal title="Upload document" sub="Identity and tax documents are restricted to HR, Admin and the employee." submit="Upload" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="emp" label="Employee" type="select" req span options={[['All', 'Everyone (company policy)'], ...empNames().map(n => [n, n])]} value={emp} />
+        <Field name="emp" label="Employee" type="select" req span options={[['All', 'Everyone (company policy)'], ...[...new Set([...empNames(), ...(emp === 'All' ? [] : [emp])])].map(n => [n, n])]} value={emp} />
         <Field name="cat" label="Category" type="select" options={DOC_CATS} />
         <Field name="title" label="Document name" ph="Leave blank to use the file name" />
         <Field name="file" label="File" type="file" req span hint="In this mockup the file stays downloadable until the page is reloaded" />

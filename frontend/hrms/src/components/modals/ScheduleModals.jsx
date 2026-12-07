@@ -63,13 +63,13 @@ export function ShiftTeamModal() {
   const db = getDB();
   const onSubmit = d => {
     const s = db.shifts.find(x => x.id === d.shift);
-    const n = update(x => { const list = x.emp.filter(e => e.dep === d.dep && e.st !== 'Exited'); list.forEach(e => { e.shift = d.shift; }); audit(x, 'Shifts', `Moved ${d.dep} (${list.length} people) to ${s.name} shift`, d.shift); return list.length; });
+    const n = update(x => { const list = x.emp.filter(e => e.dep === d.dep && e.st !== 'Resigned'); list.forEach(e => { e.shift = d.shift; }); audit(x, 'Shifts', `Moved ${d.dep} (${list.length} people) to ${s.name} shift`, d.shift); return list.length; });
     return `${n} people in ${d.dep} moved to ${s.name}`;
   };
   return (
     <Modal title="Assign a shift to a team" sub="Everyone active in the department moves to this shift." submit="Assign" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="dep" label="Department" type="select" options={DEPTS.filter(d => db.emp.some(e => e.dep === d && e.st !== 'Exited'))} />
+        <Field name="dep" label="Department" type="select" options={DEPTS.filter(d => db.emp.some(e => e.dep === d && e.st !== 'Resigned'))} />
         <Field name="shift" label="Shift" type="select" options={db.shifts.map(s => [s.id, `${s.name} · ${s.start}–${s.end}`])} />
       </FieldGrid>
     </Modal>

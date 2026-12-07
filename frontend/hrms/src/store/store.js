@@ -19,6 +19,15 @@ function load() {
 function migrate(db) {
   Object.keys(seed).forEach(k => { if (!(k in db)) db[k] = clone(seed[k]); });
   Object.keys(seed.seq).forEach(k => { if (!(k in db.seq)) db.seq[k] = seed.seq[k]; });
+  // the "Exited" status is now called "Resigned"
+  db.emp.forEach(e => { if (e.st === 'Exited') e.st = 'Resigned'; });
+  // people marked as exited before every exit had a record: give them a completed one so they show under Resigned
+  db.emp.filter(e => e.st === 'Resigned' && !db.exits.some(x => x.name === e.name && x.status === 'Completed')).forEach(e => {
+    const id = 'EX' + (++db.seq.exit);
+    db.exits.unshift({ id, name: e.name, des: e.des, dep: e.dep, type: 'Resignation', applied: TODAY, lwd: TODAY, reason: 'Marked as resigned', status: 'Completed',
+      checklist: ['Handover and knowledge transfer', 'Company assets returned', 'Reimbursements and advances cleared', 'Email, HRMS and CRM access revoked', 'Exit interview', 'Full and final settlement'].map(t => ({ t, done: false })),
+      fnf: { status: 'Not started', amt: 0 }, hist: [`${fmtD(TODAY)} · Marked as resigned`] });
+  });
   return db;
 }
 

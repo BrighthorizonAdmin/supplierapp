@@ -7,7 +7,7 @@ import { TODAY } from '../../data/constants.js';
 import { addDays } from '../../utils/format.js';
 import { setUiKey, toast } from '../../utils/ui.js';
 
-const mineOrTeam = () => getDB().emp.filter(e => e.st !== 'Exited' && (e.name === getUser().name || canApproveFor(e.name))).map(e => e.name);
+const mineOrTeam = () => getDB().emp.filter(e => e.st !== 'Resigned' && (e.name === getUser().name || canApproveFor(e.name))).map(e => e.name);
 const rev = id => getDB().reviews.find(r => r.id === id);
 
 export function GoalModal({ name }) {
@@ -67,7 +67,7 @@ export function CycleModal() {
   const onSubmit = d => {
     if (getDB().reviews.some(r => r.cycle === d.name)) { toast('A cycle with this name already exists'); return false; }
     const n = update(db => {
-      const list = db.emp.filter(e => e.st !== 'Exited' && e.dep !== 'Management');
+      const list = db.emp.filter(e => e.st !== 'Resigned' && e.dep !== 'Management');
       list.forEach(e => db.reviews.push({ id: 'R' + (++db.seq.rev), name: e.name, cycle: d.name, status: 'Self-assessment', selfR: 0, selfT: '', mgrR: 0, mgrT: '' }));
       db.settings.cycle = d.name; notify(db, 'target', `Review cycle ${d.name} started. Self-assessments are open.`);
       audit(db, 'Performance', `Started review cycle ${d.name} for ${list.length} people`, d.name); return list.length;
@@ -87,7 +87,7 @@ export function PipModal() {
   return (
     <Modal title="Start a performance improvement plan" sub="Visible only to the employee, their managers and HR." submit="Start plan" wide onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="name" label="Employee" type="select" span options={getDB().emp.filter(e => e.st !== 'Exited' && canApproveFor(e.name)).map(e => e.name)} />
+        <Field name="name" label="Employee" type="select" span options={getDB().emp.filter(e => e.st !== 'Resigned' && canApproveFor(e.name)).map(e => e.name)} />
         <Field name="reason" label="What needs to improve" type="textarea" req span />
         <Field name="actions" label="Agreed actions (one per line)" type="textarea" req span />
         <Field name="start" label="Start" type="date" req value={TODAY} />

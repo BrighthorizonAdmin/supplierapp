@@ -58,14 +58,14 @@ export default function EmployeeFormPage() {
       });
       if (files.length) audit(db, 'Documents', `Uploaded ${files.length} document${files.length > 1 ? 's' : ''} for ${name}`, e ? e.id : empId);
     });
-    toast(msg); nav('/hr-employees');
+    toast(msg); nav(e ? `/hr-employees/${e.id}` : '/hr-employees');
   };
 
   return (
     <form onSubmit={submit}>
-      <Link to="/hr-employees" className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-ink mb-2"><Icon name="chevron-left" className="w-3.5 h-3.5" />All employees</Link>
+      <Link to={e ? `/hr-employees/${e.id}` : '/hr-employees'} className="inline-flex items-center gap-1 text-[12px] text-muted hover:text-ink mb-2"><Icon name="chevron-left" className="w-3.5 h-3.5" />{e ? e.name : 'All employees'}</Link>
       <PageHead title={e ? `Edit employee · ${e.name}` : 'Add employee'} sub={e ? `${e.id} · joined ${fmtDY(e.doj)}` : 'Creates the HR record. A login can be sent from Users & access.'}>
-        <Link to="/hr-employees" className="btn btn-s">Cancel</Link>
+        <Link to={e ? `/hr-employees/${e.id}` : '/hr-employees'} className="btn btn-s">Cancel</Link>
         <button type="submit" className="btn btn-p"><Icon name={e ? 'check' : 'user-plus'} />{e ? 'Save changes' : 'Add employee'}</button>
       </PageHead>
       <div className="grid xl:grid-cols-[1fr_340px] gap-3 items-start">

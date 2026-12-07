@@ -5,7 +5,7 @@ export const DEPTS = ['Management', 'Sales', 'Support', 'Engineering', 'Operatio
 export const LOCS = ['Hyderabad', 'Bengaluru', 'Chennai', 'Pune'];
 export const EMP_TYPES = ['Full-time', 'Part-time', 'Contract', 'Intern'];
 export const GRADE_LIST = ['E1', 'E2', 'E3', 'M1', 'M2', 'M3', 'M4', 'M5'];
-export const EMP_STATUS = ['Probation', 'Active', 'On leave', 'Exited'];
+export const EMP_STATUS = ['Probation', 'Active', 'On leave', 'Resigned'];
 export const EMP_FIELDS = { name: 'Name', des: 'Role', dep: 'Department', loc: 'Location', mgr: 'Reports to', doj: 'Joining date', docs: 'Documents', st: 'Status' };
 export const DOC_CATS = ['Offer & appointment', 'Identity & address', 'Agreements & certificates', 'Company policies', 'Payslips & tax'];
 export const GROSS = { 'Meera Iyer': 250000, 'Sanjay Rao': 110000, 'Lavanya Kumar': 85000, 'Priya Sharma': 68000, 'Arjun Reddy': 52000, 'Kavya Nair': 50000, 'Rahul Verma': 38000, 'Neha Gupta': 95000, 'Karthik S': 72000, 'Ravi Teja': 34000, 'Anjali Das': 19500, 'Vikram Joshi': 140000, 'Fatima Shaikh': 78000, 'Suresh Menon': 120000, 'Deepa M': 32000 };
@@ -24,10 +24,10 @@ export const AVC = ['blue', 'indigo', 'orange', 'pink', 'green', 'teal', 'purple
 // HRMS sidebar (final version of MODS.hr.nav in the original)
 export const HR_NAV = [
   { s: 'Overview', i: [['hr-dashboard', 'Dashboard', 'layout-dashboard'], ['hr-me', 'My workspace', 'circle-user']] },
-  { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-docs', 'Documents', 'folder-lock'], ['hr-assets', 'Assets', 'laptop']] },
+  { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-assets', 'Assets', 'laptop']] },
   { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane', '6'], ['hr-shifts', 'Shifts', 'calendar-clock'], ['hr-holidays', 'Holidays', 'calendar-days']] },
   { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet'], ['hr-claims', 'Reimbursements', 'hand-coins']] },
-  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'clipboard-check'], ['hr-perf', 'Performance', 'target'], ['hr-exit', 'Exit', 'door-open']] },
+  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'clipboard-check'], ['hr-perf', 'Performance', 'target']] },
   { s: 'Engage', i: [['hr-announce', 'Announcements', 'megaphone'], ['hr-helpdesk', 'Helpdesk', 'life-buoy']] },
   { s: 'Control', i: [['hr-reports', 'Reports', 'line-chart'], ['hr-data', 'Data & security', 'database'], ['hr-audit', 'Audit log', 'scroll-text']] }
 ];
@@ -45,10 +45,10 @@ export const HR_ACCESS = {
 };
 export const TITLES = {
   'hr-dashboard': 'Dashboard', 'hr-employees': 'Employees', 'hr-org': 'Org chart', 'hr-attendance': 'Attendance', 'hr-leave': 'Leave',
-  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-docs': 'Documents',
+  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts',
   'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'hr-audit': 'Audit log', 'admin-access': 'Users & access',
   'hr-recruit': 'Recruitment', 'hr-onboard': 'Onboarding', 'hr-perf': 'Performance', 'hr-claims': 'Reimbursements', 'hr-assets': 'Assets',
-  'hr-exit': 'Exit', 'hr-reports': 'Reports', 'hr-data': 'Data & security'
+  'hr-reports': 'Reports', 'hr-data': 'Data & security'
 };
 
 export const LV_ST = { Pending: 'warn', Approved: 'good', Rejected: 'bad', Cancelled: 'neu' };

@@ -11,7 +11,7 @@ export const canOpen = id => !HR_ACCESS[id] || HR_ACCESS[id].includes(getRole())
 /* ── employees ── */
 export const empByName = n => DB().emp.find(e => e.name === n);
 export const empById = id => DB().emp.find(e => e.id === id);
-export const empNames = () => DB().emp.filter(e => e.st !== 'Exited').map(e => e.name);
+export const empNames = () => DB().emp.filter(e => e.st !== 'Resigned').map(e => e.name);
 // everyone below a manager, at any depth
 export const reportsUnder = m => { const out = []; const walk = n => DB().emp.filter(e => e.mgr === n && !out.includes(e.name)).forEach(e => { out.push(e.name); walk(e.name); }); walk(m); return out; };
 export function delegatedFor(n) { const u = getUser().name; return (DB().delegations || []).some(d => d.to === u && d.start <= TODAY && d.end >= TODAY && reportsUnder(d.from).includes(n)); }
@@ -38,7 +38,7 @@ export const approvedLeaveOn = (n, iso) => DB().leaves.find(l => l.name === n &&
 // Today's status for the Employees list: On leave (status On leave, or approved leave covering today), On site (field / client visit
 // recorded for today), otherwise Present. Pending or rejected leave never counts as leave.
 export function todayStatus(e) {
-  if (e.st === 'Exited') return null;
+  if (e.st === 'Resigned') return null;
   if (e.st === 'On leave' || approvedLeaveOn(e.name, TODAY)) return 'On leave';
   if ((DB().onsite || []).some(o => o.name === e.name && o.date === TODAY)) return 'On site';
   return 'Present';
@@ -60,7 +60,7 @@ export function salary(n, ym) {
   return { g, earn: [['Basic', basic], ['HRA', hra], ['Conveyance', conv], ['Special allowance', special]], ded: [['Provident fund', pf], ['Professional tax', pt], ['Income tax (TDS)', tds]], net: g - pf - pt - tds };
 }
 export const runOf = ym => DB().payruns.find(r => r.ym === ym);
-export const payEmps = () => DB().emp.filter(e => e.st !== 'Exited');
+export const payEmps = () => DB().emp.filter(e => e.st !== 'Resigned');
 export function otPay(n, ym) { const hrs = DB().ot.filter(o => o.name === n && o.status === 'Approved' && o.date.startsWith(ym)).reduce((a, o) => a + o.hrs, 0); return { hrs, amt: Math.round(hrs * salary(n, ym).g / 30 / 9 * 1.5) }; }
 export function loanEmis(n, ym) { return DB().loans.filter(l => l.name === n && l.start <= ym).map(l => { const paid = monthsBetween(l.start, ym) * l.emi; return paid >= l.amt ? null : [`${l.type} EMI`, Math.min(l.emi, l.amt - paid)]; }).filter(Boolean); }
 export const loanBal = l => Math.max(0, l.amt - Math.max(0, monthsBetween(l.start, TODAY.slice(0, 7))) * l.emi);
@@ -86,4 +86,4 @@ export const HIST_IC = { Joined: 'user-plus', Promotion: 'trending-up', Transfer
 export const histAdd = (db, empId, type, detail, date = TODAY) => db.history.unshift({ id: 'EH' + (++db.seq.hist), emp: empId, date, type, detail, by: getUser().name });
 
 // unused earned leave valued at basic ÷ 26 per day (Leave page, HR only)
-export const leaveLiability = () => DB().emp.filter(e => e.st !== 'Exited').map(e => { const bal = (leaveBal(e.name).find(b => b[0] === 'Earned leave') || [0, 0])[1]; const perDay = Math.round(salary(e.name).earn[0][1] / 26); return { e, bal, perDay, amt: Math.round(bal * perDay) }; });
+export const leaveLiability = () => DB().emp.filter(e => e.st !== 'Resigned').map(e => { const bal = (leaveBal(e.name).find(b => b[0] === 'Earned leave') || [0, 0])[1]; const perDay = Math.round(salary(e.name).earn[0][1] / 26); return { e, bal, perDay, amt: Math.round(bal * perDay) }; });

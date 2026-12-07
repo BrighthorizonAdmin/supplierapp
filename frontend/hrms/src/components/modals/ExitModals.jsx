@@ -5,7 +5,7 @@ import { empByName, salary } from '../../utils/hr.js';
 import { TODAY } from '../../data/constants.js';
 import { addDays, daysBetween, fmtD, inr } from '../../utils/format.js';
 import { toast } from '../../utils/ui.js';
-import { exitActive, exitChecklist } from '../../utils/exit.js';
+import { exitActive, exitChecklist, markResigned } from '../../utils/exit.js';
 
 // employee resigns; goes to the manager and HR for approval
 export function ResignModal() {
@@ -27,13 +27,13 @@ export function ResignModal() {
 }
 
 // HR starts an exit (resignation, termination, retirement, end of contract)
-export function ExitNewModal() {
+export function ExitNewModal({ name }) {
   const db = getDB(), me = getUser().name;
   const onSubmit = d => { update(db => { const e = db.emp.find(z => z.name === d.name); const id = 'EX' + (++db.seq.exit); db.exits.unshift({ id, name: d.name, des: e.des, dep: e.dep, type: d.type, applied: TODAY, lwd: d.lwd, reason: d.reason, status: 'Serving notice', checklist: exitChecklist(0), fnf: { status: 'Not started', amt: 0 }, hist: [`${fmtD(TODAY)} · ${d.type} started by ${me}`] }); audit(db, 'Exit', `Started ${d.type.toLowerCase()} for ${d.name}, last day ${fmtD(d.lwd)}`, id); }); return `Exit started for ${d.name}`; };
   return (
     <Modal title="Start an exit" submit="Start exit" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="name" label="Employee" type="select" span options={db.emp.filter(e => e.st !== 'Exited' && !db.exits.some(x => x.name === e.name && exitActive(x))).map(e => e.name)} />
+        <Field name="name" label="Employee" type="select" span value={name} options={db.emp.filter(e => e.st !== 'Resigned' && !db.exits.some(x => x.name === e.name && exitActive(x))).map(e => e.name)} />
         <Field name="type" label="Type" type="select" options={['Resignation', 'Termination', 'Retirement', 'End of contract']} />
         <Field name="lwd" label="Last working day" type="date" req value={addDays(TODAY, 30)} />
         <Field name="reason" label="Reason" req span />
@@ -52,6 +52,17 @@ export function FnfModal({ id }) {
         <Field name="amt" label="Net settlement (₹)" type="number" req min={0} value={x.fnf.amt || Math.round(s.net * daysBetween(x.lwd.slice(0, 8) + '01', x.lwd) / 30)} hint="Suggested: this month’s salary up to the last day" />
         <Field name="status" label="Status" type="select" options={['Not started', 'In progress', 'Paid']} value={x.fnf.status} />
       </FieldGrid>
+    </Modal>
+  );
+}
+
+// HR: mark someone as resigned straight away, skipping the notice period
+export function MarkResignedModal({ id }) {
+  const e = getDB().emp.find(z => z.id === id);
+  const onSubmit = d => { markResigned(id, d.reason.trim()); };
+  return (
+    <Modal title={`Mark ${e.name} as resigned`} sub="Use this when the person has already left. It completes their exit today and turns off their sign-in. To run a notice period instead, use Start exit." submit="Mark as resigned" danger onSubmit={onSubmit}>
+      <Field name="reason" label="Reason" req span ph="For example: left without serving notice" />
     </Modal>
   );
 }

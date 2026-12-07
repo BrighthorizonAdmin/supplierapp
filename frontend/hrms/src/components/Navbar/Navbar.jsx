@@ -7,7 +7,6 @@ import { canOpen } from '../../utils/hr.js';
 import { openModal, toast } from '../../utils/ui.js';
 import NotificationsModal from '../modals/NotificationsModal.jsx';
 import QuickCreateModal from '../modals/QuickCreateModal.jsx';
-import EmployeeProfileModal from '../modals/EmployeeProfileModal.jsx';
 
 // Top bar: back, breadcrumb, search, "View as" role switch, theme, notifications, New.
 export default function Navbar({ route, title, onMenu }) {
@@ -22,7 +21,7 @@ export default function Navbar({ route, title, onMenu }) {
     if (e.key !== 'Enter') return;
     const q = e.target.value.trim().toLowerCase(); if (!q) return;
     const em = db.emp.find(z => (z.name + z.id + z.des).toLowerCase().includes(q));
-    if (em) { if (canOpen('hr-employees')) nav('/hr-employees'); setTimeout(() => openModal(<EmployeeProfileModal id={em.id} />), 50); return; }
+    if (em) { nav(`/hr-employees/${em.id}`); return; }
     toast(`No employee matches “${e.target.value}”`);
   };
   return (

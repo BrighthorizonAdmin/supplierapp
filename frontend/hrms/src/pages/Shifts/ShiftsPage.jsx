@@ -25,7 +25,7 @@ export default function ShiftsPage() {
   const { db } = useStore();
   const [range, setRange] = useUiKey('shift-range', 'Week');
   const [q, setQ] = useState('');
-  const emps = db.emp.filter(e => e.st !== 'Exited' && inScope(e.name));
+  const emps = db.emp.filter(e => e.st !== 'Resigned' && inScope(e.name));
   const move = (e, sid) => { const s = db.shifts.find(z => z.id === sid); update(d => { d.emp.find(z => z.id === e.id).shift = sid; audit(d, 'Shifts', `Moved ${e.name} to ${s.name} shift`, e.id); }); toast(`${e.name} moved to ${s.name}`); };
 
   return (
@@ -35,7 +35,7 @@ export default function ShiftsPage() {
         {isHR() ? <><Button icon="users" onClick={() => openModal(<ShiftTeamModal />)}>Assign to a team</Button><Button kind="p" icon="plus" onClick={() => openModal(<ShiftModal />)}>New shift</Button></> : <Button icon="repeat" onClick={() => openModal(<TicketModal cat="HR assistance" subj="Shift change request" />)}>Request shift change</Button>}
       </PageHead>
       <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3 mb-3">
-        {db.shifts.map(s => { const n = db.emp.filter(e => e.st !== 'Exited' && shiftOf(e).id === s.id).length; return (
+        {db.shifts.map(s => { const n = db.emp.filter(e => e.st !== 'Resigned' && shiftOf(e).id === s.id).length; return (
           <div key={s.id} className="panel p-3.5"><div className="flex items-start justify-between gap-2"><span className="tile w-8 h-8" style={{ '--c': PAL[s.color] || PAL.blue }}><Icon name="calendar-clock" className="w-4 h-4" /></span>{isHR() ? <IconButton icon="pencil" label={'Edit ' + s.name} onClick={() => openModal(<ShiftModal id={s.id} />)} /> : null}</div>
             <div className="font-semibold text-[13px] mt-2">{s.name}</div><div className="text-[12px] num">{fmt12(s.start)} – {fmt12(s.end)}</div><div className="text-[11.5px] text-muted mt-1">{s.days} · grace {s.grace} min · {n} {n === 1 ? 'person' : 'people'}</div></div>); })}
       </div>

@@ -30,7 +30,7 @@ const stopSched = id => { update(db => { db.schedules = db.schedules.filter(s =>
 
 // first layer: standard workforce reports
 function Standard({ db }) {
-  const act = db.emp.filter(e => e.st !== 'Exited');
+  const act = db.emp.filter(e => e.st !== 'Resigned');
   const byDep = DEPTS.map(d => [d, act.filter(e => e.dep === d).length]).filter(x => x[1]);
   const byLoc = LOCS.map(l => [l, act.filter(e => e.loc === l).length]).filter(x => x[1]);
   const joiners = db.emp.filter(e => /2026$/.test(e.j)).length, leavers = db.exits.filter(x => x.status === 'Completed' && x.lwd.startsWith('2026')).length;
@@ -68,7 +68,7 @@ function Standard({ db }) {
 // 5.10 layer: more reports by department, schedules and KPI definitions
 function More({ db }) {
   const [dep, setDep] = useUiKey('rep-dep', 'All');
-  const act = db.emp.filter(e => e.st !== 'Exited' && (dep === 'All' || e.dep === dep));
+  const act = db.emp.filter(e => e.st !== 'Resigned' && (dep === 'All' || e.dep === dep));
   const byGrade = GRADE_LIST.map(g => [g, act.filter(e => e.grade === g).length]).filter(r => r[1]);
   const byType = EMP_TYPES.map(t => [t, act.filter(e => e.type === t).length]).filter(r => r[1]);
   const ten = TENURE.map(([l, a, b]) => [l, act.filter(e => { const y = tenureYears(e); return y >= a && y < b; }).length]);
@@ -85,7 +85,7 @@ function More({ db }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 mt-6 mb-3"><h2 className="font-display text-[17px] font-semibold flex-1">More reports</h2><span className="text-[12px] text-muted">Department</span>
-        <Seg uiKey="rep-dep" options={[['All', 'All'], ...DEPTS.filter(d => db.emp.some(e => e.dep === d && e.st !== 'Exited')).map(d => [d, d])]} value={dep} onChange={setDep} /></div>
+        <Seg uiKey="rep-dep" options={[['All', 'All'], ...DEPTS.filter(d => db.emp.some(e => e.dep === d && e.st !== 'Resigned')).map(d => [d, d])]} value={dep} onChange={setDep} /></div>
       <div className="grid lg:grid-cols-3 gap-3">
         <Card title="Grade and employment type" action={<X k="grade" />}><BarList rows={byGrade} max={mx(byGrade)} /><div className="mt-4"><BarList rows={byType} max={mx(byType)} cls="bg-good" /></div></Card>
         <Card title="Tenure" sub={`Average ${(act.reduce((a, e) => a + tenureYears(e), 0) / Math.max(1, act.length)).toFixed(1)} years`} action={<X k="tenure" />}><BarList rows={ten} max={mx(ten)} cls="bg-vio" /></Card>

@@ -126,7 +126,7 @@ const BULK_LABEL = { loc: 'Location', dep: 'Department', mgr: 'Reports to', shif
 
 // Change one field for several people at once
 export function BulkUpdateModal() {
-  const db = getDB(), people = db.emp.filter(e => e.st !== 'Exited');
+  const db = getDB(), people = db.emp.filter(e => e.st !== 'Resigned');
   const [field, setField] = useState('loc'), [sel, setSel] = useState([]);
   const opts = { loc: LOCS, dep: DEPTS, mgr: empNames(), shift: db.shifts.map(s => [s.id, s.name]), type: EMP_TYPES, grade: GRADE_LIST }[field];
   const toggle = id => setSel(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);

@@ -16,10 +16,36 @@ export function exitAct(id, act) {
     if (act === 'approve') { x.status = 'Serving notice'; x.hist.push(`${fmtD(TODAY)} · Approved by ${me}`); }
     else if (act === 'reject') { x.status = 'Rejected'; x.hist.push(`${fmtD(TODAY)} · Rejected by ${me}`); }
     else if (act === 'withdraw') { x.status = 'Withdrawn'; x.hist.push(`${fmtD(TODAY)} · Withdrawn by ${me}`); }
-    else if (act === 'complete') { x.status = 'Completed'; x.hist.push(`${fmtD(TODAY)} · Exit completed by ${me}`); const e = db.emp.find(z => z.name === x.name); if (e) e.st = 'Exited'; db.users.forEach(u => { if (u.name === x.name) u.status = 'Deactivated'; }); db.sessions = db.sessions.filter(s => s.name !== x.name); }
+    else if (act === 'complete') finishExit(db, x, me);
     audit(db, 'Exit', `${x.name}: ${x.status.toLowerCase()}`, id); return [x.name, x.status];
   });
   toast(`${n}: ${st.toLowerCase()}`);
+}
+
+// close an exit: the employee becomes Resigned and loses access
+function finishExit(db, x, me) {
+  x.status = 'Completed'; x.hist.push(`${fmtD(TODAY)} · Exit completed by ${me}`);
+  const e = db.emp.find(z => z.name === x.name); if (e) e.st = 'Resigned';
+  db.users.forEach(u => { if (u.name === x.name) u.status = 'Deactivated'; });
+  db.sessions = db.sessions.filter(s => s.name !== x.name);
+}
+
+// HR marks someone as resigned straight away. Completes their open exit, or records a completed one,
+// so the person always shows under Resigned with an exit record.
+export function markResigned(empId, reason) {
+  const me = getUser().name;
+  const name = update(db => {
+    const e = db.emp.find(z => z.id === empId);
+    let x = db.exits.find(z => z.name === e.name && exitActive(z));
+    if (!x) {
+      x = { id: 'EX' + (++db.seq.exit), name: e.name, des: e.des, dep: e.dep, type: 'Resignation', applied: TODAY, lwd: TODAY, reason, status: 'Serving notice', checklist: exitChecklist(0), fnf: { status: 'Not started', amt: 0 }, hist: [`${fmtD(TODAY)} · Marked as resigned by ${me}`] };
+      db.exits.unshift(x);
+    }
+    finishExit(db, x, me);
+    audit(db, 'Exit', `Marked ${e.name} as resigned: ${reason}`, x.id);
+    return e.name;
+  });
+  toast(`${name} marked as resigned`);
 }
 
 // tick or reopen an exit checklist item

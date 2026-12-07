@@ -99,7 +99,7 @@ export default function PerformancePage() {
   const { db, user, role } = useStore();
   const [tab, setTab] = useUiKey('perf-tab', 'Goals');
   const cyc = db.settings.cycle, me = user.name;
-  const people = db.emp.filter(e => e.st !== 'Exited' && inScope(e.name)).map(e => e.name);
+  const people = db.emp.filter(e => e.st !== 'Resigned' && inScope(e.name)).map(e => e.name);
   const canEdit = n => n === me || canApproveFor(n);
   const goals = db.goals.filter(g => people.includes(g.name));
   const due = s => db.reviews.filter(r => r.cycle === cyc && people.includes(r.name) && r.status === s).length;

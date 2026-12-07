@@ -15,7 +15,7 @@ import Tile from '../../components/common/Tile.jsx';
 import Icon from '../../components/common/Icon.jsx';
 import Button, { IconButton, MoreLink } from '../../components/common/Button.jsx';
 import { Progress, RejNote } from '../../components/common/misc.jsx';
-import EmployeeProfileModal from '../../components/modals/EmployeeProfileModal.jsx';
+import { navigate } from '../../utils/nav.js';
 import { ApplyLeaveModal } from '../../components/modals/LeaveModals.jsx';
 import { CorrectionModal, OtRequestModal } from '../../components/modals/AttendanceModals.jsx';
 import { TicketModal, TicketViewModal } from '../../components/modals/HelpdeskModals.jsx';
@@ -77,7 +77,7 @@ export default function MyWorkspacePage() {
   return (
     <>
       <PageHead title={`Hello, ${me.split(' ')[0]}`} sub={`${e.des} · ${e.dep} · ${e.id}${e.mgr && e.mgr !== '—' ? ' · reports to ' + e.mgr : ''}`}>
-        <Button icon="circle-user" onClick={() => e.id !== '—' && openModal(<EmployeeProfileModal id={e.id} />)}>My profile</Button>
+        <Button icon="circle-user" onClick={() => e.id !== '—' && navigate(`/hr-employees/${e.id}`)}>My profile</Button>
         <Button icon="life-buoy" onClick={() => openModal(<TicketModal />)}>Raise request</Button>
         <Button kind="p" icon="plus" onClick={() => openModal(<ApplyLeaveModal />)}>Apply leave</Button>
       </PageHead>
@@ -106,7 +106,7 @@ export default function MyWorkspacePage() {
         <Card title="Upcoming holidays" action={<MoreLink to="hr-holidays">Calendar</MoreLink>}>
           {hols.length ? <ul className="flex flex-col gap-2.5">{hols.map(x => <li key={x.id} className="flex items-center gap-3"><span className="w-10 h-10 rounded-[9px] bg-acc/10 grid place-items-center leading-none text-center"><span><span className="block text-[9.5px] font-semibold uppercase text-acc">{MON[+x.date.slice(5, 7) - 1]}</span><span className="block font-display text-[14px] font-semibold num">{+x.date.slice(8)}</span></span></span><span className="flex-1"><span className="block text-[12.5px] font-semibold">{x.name}</span><span className="block text-[11px] text-muted">{dowOf(x.date)} · {x.type}</span></span></li>)}</ul> : <div className="text-muted text-[12.5px]">No upcoming holidays.</div>}
         </Card>
-        <Card title="Payslips" sub="Downloads a printable payslip" action={<MoreLink to="hr-docs">Documents</MoreLink>}>
+        <Card title="Payslips" sub="Downloads a printable payslip" action={<MoreLink to={e.id !== '—' ? `hr-employees/${e.id}/documents` : 'hr-me'}>Documents</MoreLink>}>
           <ul className="divide-y divide-line -my-1">{paidRuns().slice(0, 3).map(ym => <li key={ym} className="flex items-center gap-3 py-2"><Tile icon="file-text" color="green" /><div className="flex-1"><Link to={`/hr-payslip/${e.id}/${ym}`} className="block text-[12.5px] font-semibold hover:text-acc">{fmtMY(ym)}</Link><div className="text-[11.5px] text-muted num">Net {inr(payslipFor(me, ym).net)}</div></div><IconButton icon="download" label={`Download payslip for ${fmtMY(ym)}`} onClick={() => slip(ym)} /></li>)}</ul>
         </Card>
       </div>

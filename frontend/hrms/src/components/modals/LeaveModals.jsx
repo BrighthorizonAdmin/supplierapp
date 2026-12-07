@@ -122,7 +122,7 @@ export function DelegateModal() {
 
 export function YearEndModal() {
   const db = getDB(), ep = db.leavePolicy.find(p => p.t === 'Earned leave') || { carry: 30 };
-  const rows = db.emp.filter(e => e.st !== 'Exited').map(e => {
+  const rows = db.emp.filter(e => e.st !== 'Resigned').map(e => {
     const b = leaveBal(e.name), el = (b.find(x => x[0] === 'Earned leave') || [0, 0])[1], cl = (b.find(x => x[0] === 'Casual leave') || [0, 0])[1];
     const carry = Math.min(el, ep.carry), enc = Math.min(Math.max(el - carry, 0), 10), lapse = Math.max(el - carry - enc, 0) + cl;
     const pd = Math.round(salary(e.name).earn[0][1] / 26);

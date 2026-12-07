@@ -6,7 +6,7 @@ import Icon from '../../components/common/Icon.jsx';
 import Avatar from '../../components/common/Avatar.jsx';
 import Seg from '../../components/common/Seg.jsx';
 import Button from '../../components/common/Button.jsx';
-import EmployeeProfileModal from '../../components/modals/EmployeeProfileModal.jsx';
+import { navigate } from '../../utils/nav.js';
 import { useStore } from '../../store/store.js';
 import { isHR } from '../../utils/hr.js';
 import { openModal } from '../../utils/ui.js';
@@ -29,9 +29,9 @@ export default function OrgChartPage() {
   const { db } = useStore();
   const [view, setView] = useState('Reporting lines');
   const [closed, setClosed] = useState(() => new Set());
-  const emp = db.emp.filter(e => e.st !== 'Exited');
+  const emp = db.emp.filter(e => e.st !== 'Resigned');
   const roots = buildTree(emp);
-  const open = e => openModal(<EmployeeProfileModal id={e.id} />);
+  const open = e => navigate(`/hr-employees/${e.id}`);
   const toggle = n => setClosed(s => { const x = new Set(s); x.has(n) ? x.delete(n) : x.add(n); return x; });
   const managers = emp.filter(e => emp.some(x => x.mgr === e.name)).map(e => e.name);
 
