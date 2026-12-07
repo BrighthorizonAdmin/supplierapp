@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useStore, update } from '../../store/store.js';
+import { empByName, leaveBal, onLeave, payslipFor, shiftOf, loanBal } from '../../utils/hr.js';
+import { ANN_CATS, COND_TONE, MON, ST_TONE, TK_ST, TODAY, assetIcon } from '../../data/constants.js';
+import { daysBetween, dowOf, fmtD, fmtHM, fmtMY, fmt12, inr, nowHM, toMin } from '../../utils/format.js';
+import { openModal, toast } from '../../utils/ui.js';
+import { WEEK, OT_TONE, breakMin, holidayOn, punchAction, exportMyAttendance } from '../../utils/attendance.js';
+import { paidRuns, downloadPayslip } from '../../utils/payslip.js';
+import PageHead from '../../components/common/PageHead.jsx';
+import Card from '../../components/common/Card.jsx';
+import Table, { EmptyRow } from '../../components/common/Table.jsx';
+import Pill from '../../components/common/Pill.jsx';
+import Tile from '../../components/common/Tile.jsx';
+import Icon from '../../components/common/Icon.jsx';
+import Button, { IconButton, MoreLink } from '../../components/common/Button.jsx';
+import { Progress, RejNote } from '../../components/common/misc.jsx';
+import EmployeeProfileModal from '../../components/modals/EmployeeProfileModal.jsx';
+import { ApplyLeaveModal } from '../../components/modals/LeaveModals.jsx';
+import { CorrectionModal, OtRequestModal } from '../../components/modals/AttendanceModals.jsx';
+import { TicketModal, TicketViewModal } from '../../components/modals/HelpdeskModals.jsx';
+import { CorrectionRequestModal } from '../../components/modals/EmployeeChangeModals.jsx';
+import { ShiftChip, AttRow } from '../../components/attendance/AttendanceBits.jsx';
+
+export const annFor = (db, n) => { const e = empByName(n) || {}; return db.ann.filter(a => a.aud === 'All company' || a.aud === e.dep).sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); };
+
+const punch = kind => { const t = update(db => punchAction(db, kind)); if (t) toast(t); };
+
+// "Today" card: shift, check-in / break / check-out and the live worked timer
+function TodayCard({ e, me, db }) {
+  const sh = shiftOf(e);
+  const p = db.punch[me] && db.punch[me].date === TODAY ? db.punch[me] : null;
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick(x => x + 1), 30000); return () => clearInterval(t); }, []);
+  const late = p ? toMin(p.in) - toMin(sh.start) : 0;
+  const worked = p ? (p.out ? toMin(p.out) : toMin(nowHM())) - toMin(p.in) - breakMin(p) : 0;
+  let status, action;
+  if (!p) { status = onLeave(me, TODAY) ? <Pill tone="warn" icon="plane">On leave today</Pill> : <Pill tone="neu">Not checked in</Pill>; action = <Button kind="p" icon="log-in" onClick={() => punch('in')}>Check in</Button>; }
+  else if (!p.out) {
+    const onBrk = (p.breaks || []).some(b => !b.e);
+    status = onBrk ? <Pill tone="info" icon="coffee">On break</Pill> : late > sh.grace ? <Pill tone="warn" icon="clock">{`Late by ${late} min`}</Pill> : <Pill tone="good" icon="circle-check">Checked in</Pill>;
+    action = <><Button kind="p" icon="log-out" onClick={() => punch('out')}>Check out</Button><Button icon="coffee" onClick={() => punch('break')}>{onBrk ? 'End break' : 'Start break'}</Button></>;
+  } else { const early = toMin(sh.end) - toMin(p.out); status = early > 0 ? <Pill tone="warn" icon="clock">{`Left ${early} min early`}</Pill> : <Pill tone="good" icon="circle-check">Day complete</Pill>; action = <Button icon="check" disabled>Checked out</Button>; }
+  return (
+    <Card title="Today" sub="Thursday, 19 November">
+      <div className="flex items-start justify-between gap-3"><div><div className="text-[11.5px] text-muted">{sh.name} shift</div><div className="font-display text-[17px] font-semibold num">{fmt12(sh.start)} – {fmt12(sh.end)}</div></div>{status}</div>
+      <div className="grid grid-cols-3 gap-2 mt-4">{[['Check-in', p ? fmt12(p.in) : '—'], ['Check-out', p && p.out ? fmt12(p.out) : '—'], ['Worked', p ? <span id="workedNow">{fmtHM(worked)}</span> : '—']].map(([a, b]) => <div key={a} className="rounded-[10px] bg-[rgb(var(--fill))] p-2.5"><div className="text-[11px] text-muted">{a}</div><div className="text-[14px] font-semibold num mt-0.5">{b}</div></div>)}</div>
+      <div className="flex flex-wrap gap-2 mt-4">{action}<Button icon="pencil" onClick={() => openModal(<CorrectionModal />)}>Request correction</Button></div>
+      <p className="text-[11px] text-muted mt-3">{`Breaks today ${p ? breakMin(p) : 0} min · grace period ${sh.grace} min. Field staff check in from the mobile app with location.`}</p>
+    </Card>
+  );
+}
+
+const Li = ({ a, b, s, extra }) => <li className="flex items-center gap-3 py-2"><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold truncate">{a}</div><div className="text-[11.5px] text-muted">{b}</div>{extra}</div>{s}</li>;
+
+export default function MyWorkspacePage() {
+  const { db, user } = useStore();
+  const me = user.name;
+  const e = empByName(me) || { name: me, des: user.role, dep: '—', mgr: '—', id: '—' };
+  const sh = shiftOf(e);
+  const h = [...me].reduce((a, c) => a + c.charCodeAt(0), 0);
+  const leaveDays = db.leaves.filter(l => l.name === me && l.status === 'Approved' && l.from.startsWith('2026-11')).reduce((a, l) => a + daysBetween(l.from, l.to) + 1, 0);
+  const month = [['Present', 13 - leaveDays + (h % 2), 'good'], ['Work from home', h % 3, 'info'], ['Leave', leaveDays, 'warn'], ['Late check-ins', h % 4, 'bad']];
+  const reqs = [
+    ...db.leaves.filter(l => l.name === me && l.status === 'Pending').map(l => ({ k: l.id, ic: 'plane', a: `${l.type} · ${fmtD(l.from)}${l.to !== l.from ? ' – ' + fmtD(l.to) : ''}`, b: `Waiting for ${e.mgr && e.mgr !== '—' ? e.mgr : 'HR'}`, s: <Pill tone="warn">Pending</Pill> })),
+    ...db.corrections.filter(c => c.name === me && c.status === 'Pending').map(c => ({ k: c.id, ic: 'clock', a: `${c.type} · ${fmtD(c.date)}`, b: 'Attendance correction', s: <Pill tone="warn">Pending</Pill> })),
+    ...db.tickets.filter(t => t.by === me && t.status !== 'Closed').map(t => ({ k: t.id, ic: 'life-buoy', a: `${t.id} · ${t.subj}`, b: `${t.cat} · ${t.assignee}`, s: <Pill tone={TK_ST[t.status]}>{t.status}</Pill>, tid: t.id }))
+  ];
+  const anns = annFor(db, me).slice(0, 3);
+  const hols = [...db.holidays].filter(x => x.date >= TODAY).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
+  const mine = db.attLog.filter(a => a.name === me).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
+  const assets = db.assets.filter(a => a.holder === me && a.status === 'Assigned');
+  const goals = db.goals.filter(g => g.name === me);
+  const ots = db.ot.filter(o => o.name === me), loans = db.loans.filter(l => l.name === me), pcs = db.corrReqs.filter(r => r.name === me);
+  const slip = ym => { downloadPayslip(me, ym); toast('Payslip downloaded. Open it to print or save as PDF'); };
+
+  return (
+    <>
+      <PageHead title={`Hello, ${me.split(' ')[0]}`} sub={`${e.des} · ${e.dep} · ${e.id}${e.mgr && e.mgr !== '—' ? ' · reports to ' + e.mgr : ''}`}>
+        <Button icon="circle-user" onClick={() => e.id !== '—' && openModal(<EmployeeProfileModal id={e.id} />)}>My profile</Button>
+        <Button icon="life-buoy" onClick={() => openModal(<TicketModal />)}>Raise request</Button>
+        <Button kind="p" icon="plus" onClick={() => openModal(<ApplyLeaveModal />)}>Apply leave</Button>
+      </PageHead>
+      <div className="grid lg:grid-cols-3 gap-3">
+        <TodayCard e={e} me={me} db={db} />
+        <Card title="November so far">
+          <div className="grid grid-cols-2 gap-2">{month.map(([a, b, t]) => <div key={a} className={`rounded-[10px] p-3 t-${t}`}><div className="text-[11px] font-medium opacity-80">{a}</div><div className="font-display text-[21px] font-semibold num">{b}</div></div>)}</div>
+          <p className="text-[11px] text-muted mt-3">16 working days so far in November.</p>
+        </Card>
+        <Card title="Leave balance" action={<MoreLink to="hr-leave">Leave</MoreLink>}>
+          <div className="flex flex-col gap-3">{leaveBal(me).map(([t, a, b]) => <div key={t}><div className="flex justify-between text-[12.5px] mb-1"><span className="font-semibold">{t}</span><span className="num text-muted">{a} of {b} days</span></div><Progress pct={a / b * 100} /></div>)}</div>
+        </Card>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-3 mt-3">
+        <Card title="My requests" sub="Leave, attendance corrections and helpdesk requests still open" className="lg:col-span-2" action={<MoreLink to="hr-helpdesk">Helpdesk</MoreLink>}>
+          {reqs.length ? <ul className="divide-y divide-line -my-1">{reqs.map(r => <li key={r.k} className={`flex items-center gap-3 py-2 ${r.tid ? 'cursor-pointer hover:bg-ink/[.02] -mx-2 px-2 rounded-[8px]' : ''}`} onClick={r.tid ? () => openModal(<TicketViewModal id={r.tid} />) : undefined}><Tile icon={r.ic} color="blue" /><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold truncate">{r.a}</div><div className="text-[11.5px] text-muted">{r.b}</div></div>{r.s}</li>)}</ul> : <div className="py-6 text-center text-muted text-[12.5px]">No open requests.</div>}
+        </Card>
+        <Card title="Announcements" action={<MoreLink to="hr-announce">All</MoreLink>}>
+          {anns.length ? <ul className="flex flex-col gap-3">{anns.map(a => <li key={a.id}><div className="flex items-center gap-1.5"><Pill tone={ANN_CATS[a.cat] || 'neu'}>{a.cat}</Pill><span className="text-[11px] text-muted">{fmtD(a.date)}</span></div><div className="text-[12.5px] font-semibold mt-1">{a.title}</div><div className="text-[11.5px] text-muted line-clamp-2">{a.body}</div></li>)}</ul> : <div className="text-muted text-[12.5px]">No announcements.</div>}
+        </Card>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-3 mt-3">
+        <Card title="My shift this week">
+          <ul className="flex flex-col gap-1.5">{WEEK.map(iso => { const hol = holidayOn(iso), lv = onLeave(me, iso); return <li key={iso} className={`flex items-center justify-between gap-3 text-[12.5px] ${iso === TODAY ? 'font-semibold text-acc' : ''}`}><span className="num">{`${dowOf(iso)} ${+iso.slice(8)} Nov`}</span>{hol ? <Pill tone="vio">{hol.name}</Pill> : dowOf(iso) === 'Sun' ? <span className="text-[11.5px] text-muted">Weekly off</span> : lv ? <Pill tone="warn">{lv.type + (lv.status === 'Pending' ? ' (pending)' : '')}</Pill> : <ShiftChip s={sh} />}</li>; })}</ul>
+        </Card>
+        <Card title="Upcoming holidays" action={<MoreLink to="hr-holidays">Calendar</MoreLink>}>
+          {hols.length ? <ul className="flex flex-col gap-2.5">{hols.map(x => <li key={x.id} className="flex items-center gap-3"><span className="w-10 h-10 rounded-[9px] bg-acc/10 grid place-items-center leading-none text-center"><span><span className="block text-[9.5px] font-semibold uppercase text-acc">{MON[+x.date.slice(5, 7) - 1]}</span><span className="block font-display text-[14px] font-semibold num">{+x.date.slice(8)}</span></span></span><span className="flex-1"><span className="block text-[12.5px] font-semibold">{x.name}</span><span className="block text-[11px] text-muted">{dowOf(x.date)} · {x.type}</span></span></li>)}</ul> : <div className="text-muted text-[12.5px]">No upcoming holidays.</div>}
+        </Card>
+        <Card title="Payslips" sub="Downloads a printable payslip" action={<MoreLink to="hr-docs">Documents</MoreLink>}>
+          <ul className="divide-y divide-line -my-1">{paidRuns().slice(0, 3).map(ym => <li key={ym} className="flex items-center gap-3 py-2"><Tile icon="file-text" color="green" /><div className="flex-1"><Link to={`/hr-payslip/${e.id}/${ym}`} className="block text-[12.5px] font-semibold hover:text-acc">{fmtMY(ym)}</Link><div className="text-[11.5px] text-muted num">Net {inr(payslipFor(me, ym).net)}</div></div><IconButton icon="download" label={`Download payslip for ${fmtMY(ym)}`} onClick={() => slip(ym)} /></li>)}</ul>
+        </Card>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-3 mt-3">
+        <Card title="Attendance history" sub="Late arrival and early departure are checked against your shift" className="lg:col-span-2" flush action={<Button icon="download" onClick={() => { exportMyAttendance(); toast('Downloaded myattendance.csv'); }}>Export</Button>}>
+          {mine.length ? <Table cols={['Date', 'In', 'Out', 'Break', 'Worked', '']}>{mine.map(a => <AttRow key={a.date} a={a} />)}</Table> : <EmptyRow>No check-ins recorded yet.</EmptyRow>}
+        </Card>
+        <div className="flex flex-col gap-3">
+          <Card title="My assets" action={<MoreLink to="hr-assets">Assets</MoreLink>}>
+            {assets.length ? <ul className="divide-y divide-line -my-1">{assets.map(a => <li key={a.tag} className="flex items-center gap-3 py-2"><Tile icon={assetIcon(a.type)} color="teal" /><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold truncate">{a.model}</div><div className="text-[11px] text-muted font-mono">{a.tag}</div></div><Pill tone={COND_TONE[a.cond]}>{a.cond}</Pill></li>)}</ul> : <div className="text-[12.5px] text-muted">No company assets with you.</div>}
+          </Card>
+          <Card title="My goals" action={<MoreLink to="hr-perf">Performance</MoreLink>}>
+            {goals.length ? <ul className="flex flex-col gap-3">{goals.map(g => <li key={g.id}><div className="flex justify-between gap-3 text-[12.5px]"><span className="font-semibold">{g.title}</span><span className="num text-muted">{g.prog}%</span></div><div className="mt-1"><Progress pct={g.prog} /></div></li>)}</ul> : <div className="text-[12.5px] text-muted">No goals set for this quarter.</div>}
+          </Card>
+        </div>
+      </div>
+      <div className="grid lg:grid-cols-3 gap-3 mt-3">
+        <Card title="Overtime" action={<Button icon="plus" onClick={() => openModal(<OtRequestModal />)}>Claim</Button>}>
+          {ots.length ? <ul className="divide-y divide-line -my-1">{ots.map(o => <Li key={o.id} a={`${fmtD(o.date)} · ${o.hrs} h`} b={o.reason} s={<Pill tone={OT_TONE[o.status]}>{o.status}</Pill>} extra={<RejNote reason={o.rejReason} />} />)}</ul> : <div className="text-[12.5px] text-muted">No overtime claimed.</div>}
+        </Card>
+        <Card title="Loans and advances" action={<Button icon="life-buoy" onClick={() => openModal(<TicketModal cat="Payroll query" subj="Request for a salary advance" />)}>Ask HR</Button>}>
+          {loans.length ? <ul className="divide-y divide-line -my-1">{loans.map(l => <Li key={l.id} a={l.type} b={`${inr(l.emi)} a month from ${fmtMY(l.start)}`} s={<span className="text-right"><span className="block text-[12.5px] font-semibold num">{inr(loanBal(l))}</span><span className="block text-[10.5px] text-muted">left of {inr(l.amt)}</span></span>} />)}</ul> : <div className="text-[12.5px] text-muted">None.</div>}
+        </Card>
+        <Card title="Changes to my records" action={e.id !== '—' ? <Button icon="file-pen" onClick={() => openModal(<CorrectionRequestModal id={e.id} />)}>Request</Button> : null}>
+          {pcs.length ? <ul className="divide-y divide-line -my-1">{pcs.map(r => <Li key={r.id} a={r.label} b={`${r.val} · ${fmtD(r.date)}`} s={<Pill tone={ST_TONE[r.status]}>{r.status}</Pill>} extra={<RejNote reason={r.rejReason} />} />)}</ul> : <div className="text-[12.5px] text-muted">Bank, PAN and similar details are changed by HR after checking proof.</div>}
+        </Card>
+      </div>
+    </>
+  );
+}
