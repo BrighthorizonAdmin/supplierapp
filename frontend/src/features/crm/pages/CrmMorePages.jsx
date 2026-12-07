@@ -9,6 +9,7 @@ import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
 import { usePermission } from '../../../routes/ProtectedRoute';
 import { SRCO, inr, lk } from '../store/leadModel';
+import { useColFilter, FilterToggle, FilterRow, NoMatchRow } from '../ui/ColFilter';
 
 /* shared */
 const useInsights = () => {
@@ -105,21 +106,24 @@ export const CrmTasksPage = () => {
   const { reloadLeads, reloadOpps } = useCrm();
   const [d, load] = useInsights();
   const [f, setF] = useState('Open');
-  const list = ((d && d.tasks) || []).filter((t) => f === 'All' || (f === 'Open' ? !t.done : t.done));
+  const cf = useColFilter('followups');
   const T = TODAY();
+  const list0 = ((d && d.tasks) || []).filter((t) => f === 'All' || (f === 'Open' ? !t.done : t.done));
+  const list = cf.apply(list0, (t, k) => ({ fu: `${t.type} ${t.summary || ''}`, cust: `${t.rec.name} ${t.rec.code || ''}`, owner: t.owner, due: t.done ? fdate(iso(t.doneAt || t.due)) : iso(t.due) === T ? `Today ${fdate(iso(t.due))}` : fdate(iso(t.due)), pri: t.priority ? PRI[t.priority] : '' }[k]));
   const done = async (t) => {
     try { await (t.rec.kind === 'opp' ? crmApi.oppDoneActivity(t.rec.id, t._id) : crmApi.doneActivity(t.rec.id, t._id)); toast(`${t.type} marked as done`); load(); reloadLeads(); reloadOpps(); }
     catch (e) { if (!isQuietError(e)) toast(errMsg(e)); }
   };
   return (
     <div className="fitroot">
-      <Head icon="list-checks" t="Follow-ups" sub="Every planned call, meeting and demo across leads and opportunities. Overdue ones show in red." acts={<Seg opts={['Open', 'Done', 'All']} value={f} onChange={setF} />} />
+      <Head icon="list-checks" t="Follow-ups" sub="Every planned call, meeting and demo across leads and opportunities. Overdue ones show in red." acts={<><FilterToggle on={cf.on} count={cf.count} onClick={() => cf.setOn(!cf.on)} /><Seg opts={['Open', 'Done', 'All']} value={f} onChange={setF} /></>} />
       <div className="fitbody" data-fs="">
         <Card fl>
-          {!d ? <Loading /> : list.length ? (
+          {!d ? <Loading /> : list.length || cf.active ? (
             <div className="tw"><table className="tbl">
-              <thead><tr><th /><th>Follow-up</th><th>Customer</th><th>Owner</th><th>Due</th><th>Priority</th></tr></thead>
-              <tbody>{list.map((t) => { const lt = !t.done && iso(t.due) < T; return (
+              <thead><tr><th /><th>Follow-up</th><th>Customer</th><th>Owner</th><th>Due</th><th>Priority</th></tr>
+              {cf.on && <FilterRow cf={cf} lead={1} cols={[['fu', 'Follow-up'], ['cust', 'Customer'], ['owner', 'Owner'], ['due', 'Due'], ['pri', 'Priority']]} />}</thead>
+              <tbody>{!list.length && <NoMatchRow span={6} onClear={cf.clear} />}{list.map((t) => { const lt = !t.done && iso(t.due) < T; return (
                 <tr key={t._id}>
                   <td><input type="checkbox" checked={t.done} disabled={t.done || !canWrite} onChange={() => done(t)} aria-label="Mark done" /></td>
                   <td><span className="row"><I n={TYPEIC[t.type] || 'calendar'} /><span style={t.done ? { textDecoration: 'line-through', color: 'var(--muted)' } : undefined}>{t.type}{t.summary && t.summary !== t.type ? ` · ${t.summary}` : ''}</span></span></td>
@@ -205,15 +209,16 @@ export const CrmCallsPage = () => {
   const [f, setF] = useState('Today');
   const t0 = periodStart('Today');
   const all = ((d && d.feed) || []).filter((x) => x.kind === 'call');
-  const rows = all.filter((x) => f === 'All' || new Date(x.at) >= t0);
   const parse = (txt) => ({ dur: (txt.match(/(\d{2}:\d{2})/) || [])[1] || '—', out: (txt.match(/outcome (.+?)(?:$| · )/) || [])[1] || txt.slice(0, 50) });
+  const cf = useColFilter('calls');
+  const rows = cf.apply(all.filter((x) => f === 'All' || new Date(x.at) >= t0), (x, k) => ({ contact: `${x.rec.name} ${x.rec.code || ''}`, emp: x.who, dur: parse(x.text).dur, out: parse(x.text).out, when: fdt(x.at) }[k]));
   const todayCalls = all.filter((x) => new Date(x.at) >= t0);
   const callers = new Set(todayCalls.map((x) => x.who));
   const noAnswer = todayCalls.filter((x) => /no answer/i.test(x.text)).length;
   const ns = (d && d.kpi.notStarted) || [];
   return (
     <div className="fitroot">
-      <Head icon="phone" t="Calls and quality" sub="Every call logged from a lead or opportunity, with its duration and outcome." acts={<Seg opts={['Today', 'All']} value={f} onChange={setF} />} />
+      <Head icon="phone" t="Calls and quality" sub="Every call logged from a lead or opportunity, with its duration and outcome." acts={<><FilterToggle on={cf.on} count={cf.count} onClick={() => cf.setOn(!cf.on)} /><Seg opts={['Today', 'All']} value={f} onChange={setF} /></>} />
       <div className="fitbody" data-fs="">
         <div className="grid g4">
           <Kpi i={0} l="Calls today" v={todayCalls.length} n={callers.size ? [...callers].slice(0, 3).join(', ') : 'No calls yet today'} />
@@ -223,10 +228,11 @@ export const CrmCallsPage = () => {
         </div>
         <div className="mt">
           <Card t={f === 'Today' ? 'Call log, today' : 'Call log'} sub="Call recording and quality scoring need cloud telephony connected" fl>
-            {!d ? <Loading /> : rows.length ? (
+            {!d ? <Loading /> : rows.length || cf.active ? (
               <div className="tw"><table className="tbl">
-                <thead><tr><th /><th>Contact</th><th>Employee</th><th>Duration</th><th>Outcome</th><th>When</th><th /></tr></thead>
-                <tbody>{rows.map((x, i) => { const p = parse(x.text); return (
+                <thead><tr><th /><th>Contact</th><th>Employee</th><th>Duration</th><th>Outcome</th><th>When</th><th /></tr>
+                {cf.on && <FilterRow cf={cf} lead={1} trail={1} cols={[['contact', 'Contact'], ['emp', 'Employee'], ['dur', 'Duration'], ['out', 'Outcome'], ['when', 'When']]} />}</thead>
+                <tbody>{!rows.length && <NoMatchRow span={7} onClear={cf.clear} />}{rows.map((x, i) => { const p = parse(x.text); return (
                   <tr key={i}><td><span className="pill info"><I n="phone-outgoing" /></span></td><td><b>{x.rec.name}</b><div className="sm muted">{x.rec.code}</div></td><td><Person n={x.who} /></td><td className="num">{p.dur}</td><td>{p.out}</td><td className="sm muted">{fdt(x.at)}</td>
                     <td><Btn t="Open" k="s xs" onClick={() => nav(recUrl(x.rec))} /></td></tr>
                 ); })}</tbody>
@@ -247,7 +253,8 @@ export const CrmTeamPage = () => {
   const myId = useSelector((s) => s.auth.user?._id) || '';
   const [d] = useInsights();
   const [open, setOpen] = useState(null);
-  const list = ((d && d.people) || []).filter((p) => seeAll || p._id === myId).sort((a, b) => b.sold - a.sold || b.leads - a.leads);
+  const cf = useColFilter('team');
+  const list = cf.apply(((d && d.people) || []).filter((p) => seeAll || p._id === myId).sort((a, b) => b.sold - a.sold || b.leads - a.leads), (p, k) => ({ name: p.name, won: lk(p.sold), deals: p.orders, leads: p.leads, opps: p.opps, calls: p.calls, wa: p.wa, mails: p.mails, resp: p.resp == null ? '' : `${p.resp} min`, late: p.fuLate }[k]));
   const score = (p) => {
     const f = [['Leads assigned', p.leads], ['Contacted', p.contacted], ['Opportunities', p.opps], ['Won', p.orders]];
     const top = Math.max(1, p.leads, p.opps);
@@ -264,13 +271,14 @@ export const CrmTeamPage = () => {
   };
   return (
     <div className="fitroot">
-      <Head icon="trophy" t={seeAll ? 'Team performance' : 'My performance'} sub={seeAll ? 'One scorecard per salesperson, built from the records they work in. Click a row for the full scorecard.' : 'Your own scorecard. Other people’s figures stay private.'} />
+      <Head icon="trophy" t={seeAll ? 'Team performance' : 'My performance'} sub={seeAll ? 'One scorecard per salesperson, built from the records they work in. Click a row for the full scorecard.' : 'Your own scorecard. Other people’s figures stay private.'} acts={seeAll && <FilterToggle on={cf.on} count={cf.count} onClick={() => cf.setOn(!cf.on)} />} />
       <div className="fitbody" data-fs="">
         <Card fl sub="Ranked by value won">
-          {!d ? <Loading /> : list.length ? (
+          {!d ? <Loading /> : list.length || cf.active ? (
             <div className="tw"><table className="tbl">
-              <thead><tr><th>#</th><th>Salesperson</th><th>Won</th><th className="r">Won deals</th><th className="r">Leads</th><th className="r">Opportunities</th><th className="r">Lead to opportunity</th><th className="r">Calls</th><th className="r">WhatsApp</th><th className="r">Emails</th><th>Response</th><th className="r">Overdue follow-ups</th></tr></thead>
-              <tbody>{list.map((p, i) => { const pc = p.pipeline + p.sold ? Math.round((p.sold / (p.pipeline + p.sold)) * 100) : 0; return (
+              <thead><tr><th>#</th><th>Salesperson</th><th>Won</th><th className="r">Won deals</th><th className="r">Leads</th><th className="r">Opportunities</th><th className="r">Lead to opportunity</th><th className="r">Calls</th><th className="r">WhatsApp</th><th className="r">Emails</th><th>Response</th><th className="r">Overdue follow-ups</th></tr>
+              {cf.on && seeAll && <FilterRow cf={cf} lead={1} cols={[['name', 'Salesperson'], ['won', 'Won'], ['deals', 'Won deals'], ['leads', 'Leads'], ['opps', 'Opportunities'], null, ['calls', 'Calls'], ['wa', 'WhatsApp'], ['mails', 'Emails'], ['resp', 'Response'], ['late', 'Overdue follow-ups']]} />}</thead>
+              <tbody>{!list.length && <NoMatchRow span={12} onClear={cf.clear} />}{list.map((p, i) => { const pc = p.pipeline + p.sold ? Math.round((p.sold / (p.pipeline + p.sold)) * 100) : 0; return (
                 <tr key={p._id} className="click" onClick={() => setOpen(p)}>
                   <td>{i + 1}</td><td><Person n={p.name} /></td>
                   <td><div style={{ minWidth: 130 }}><div className="row" style={{ justifyContent: 'space-between' }}><b className="num">{lk(p.sold)}</b><span className="sm muted">{pc}%</span></div><Bar p={pc} tone={pc > 50 ? 'good' : 'warn'} /></div></td>
@@ -298,16 +306,18 @@ export const CrmActivityPage = () => {
   const [d] = useInsights();
   const [v, setV] = useState('Team live');
   const [who, setWho] = useState(me);
+  const cf = useColFilter('activity');
   const people = (d && d.people) || [];
   const t0 = periodStart('Today');
   let body;
   if (!d) body = <Card><Loading /></Card>;
   else if (v === 'Team live') body = <Card t="Happening now" sub="Newest first. Every entry opens its lead or opportunity"><FeedList items={d.feed.slice(0, 60)} nav={nav} /></Card>;
   else if (v === 'Team day') body = (
-    <Card t="Today, by person" fl>
+    <Card t="Today, by person" fl act={<FilterToggle on={cf.on} count={cf.count} onClick={() => cf.setOn(!cf.on)} />}>
       <div className="tw"><table className="tbl">
-        <thead><tr><th>Employee</th><th>First activity</th><th>Last activity</th><th className="r">Calls</th><th className="r">Messages</th><th className="r">Changes</th></tr></thead>
-        <tbody>{people.filter((p) => seeAll || p.name === me).map((p) => <tr key={p._id}><td><Person n={p.name} /></td><td>{p.today.first ? ftime(p.today.first) : <span className="muted">No activity</span>}</td><td>{p.today.last ? ftime(p.today.last) : '—'}</td><td className="r num">{p.today.calls}</td><td className="r num">{p.today.msgs}</td><td className="r num">{p.today.changes}</td></tr>)}</tbody>
+        <thead><tr><th>Employee</th><th>First activity</th><th>Last activity</th><th className="r">Calls</th><th className="r">Messages</th><th className="r">Changes</th></tr>
+        {cf.on && <FilterRow cf={cf} cols={[['name', 'Employee'], ['first', 'First activity'], ['last', 'Last activity'], ['calls', 'Calls'], ['msgs', 'Messages'], ['ch', 'Changes']]} />}</thead>
+        <tbody>{cf.apply(people.filter((p) => seeAll || p.name === me), (p, k) => ({ name: p.name, first: p.today.first ? ftime(p.today.first) : 'No activity', last: p.today.last ? ftime(p.today.last) : '', calls: p.today.calls, msgs: p.today.msgs, ch: p.today.changes }[k])).map((p) => <tr key={p._id}><td><Person n={p.name} /></td><td>{p.today.first ? ftime(p.today.first) : <span className="muted">No activity</span>}</td><td>{p.today.last ? ftime(p.today.last) : '—'}</td><td className="r num">{p.today.calls}</td><td className="r num">{p.today.msgs}</td><td className="r num">{p.today.changes}</td></tr>)}</tbody>
       </table></div>
     </Card>
   );

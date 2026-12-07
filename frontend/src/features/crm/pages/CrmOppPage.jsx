@@ -32,6 +32,7 @@ const CrmOppPage = () => {
   const [dlg, setDlg] = useState(null);
   const [call, setCall] = useState(null);
   const [tagIn, setTagIn] = useState('');
+  const [nQ, setNQ] = useState(0); // CRM quotations raised on this opportunity
   const callT = useRef(null);
   useCrmPage('Opportunity', o && o.locked ? '' : 'f');
   const fail = useCallback((e) => { if (!isQuietError(e)) toast(errMsg(e)); }, [toast]);
@@ -39,6 +40,7 @@ const CrmOppPage = () => {
   useEffect(() => {
     setDlg(null); setCall(null); setO(null);
     crmApi.opp(id).then(setO).catch((e) => { fail(e); navigate('/crm/opps'); });
+    setNQ(0); crmApi.quotes({ opp: id }).then((l) => setNQ(l.length)).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
   useEffect(() => () => clearInterval(callT.current), []);
@@ -94,7 +96,7 @@ const CrmOppPage = () => {
   const onStage = (s) => { if (o.stage === s) return; if (s === 'Won') { setDlg({ k: 'won' }); return; } save({ stage: s }); toast(`Stage changed to ${s}. Saved to the Activity tab`); };
 
   /* ── top strip ── */
-  const smart = [['calendar', pl.length ? `${pl.length} planned` : 'No meeting', '', '--ch-act'], ['file-text', 'Quotations', 0, '--ch-note'], ['star', 'Similar leads', o.similarCount || 0, '--c-svc'], ['phone', 'Calls', nCalls, '--ch-call']];
+  const smart = [['calendar', pl.length ? `${pl.length} planned` : 'No meeting', '', '--ch-act'], ['file-text', 'Quotations', nQ, '--ch-note'], ['star', 'Similar leads', o.similarCount || 0, '--c-svc'], ['phone', 'Calls', nCalls, '--ch-call']];
   const top = (
     <div className="row wrap" style={{ gap: 12, marginBottom: 12 }}>
       <div className="row" style={{ minWidth: 0 }}>
@@ -105,7 +107,7 @@ const CrmOppPage = () => {
         </div>
       </div>
       <div className="sp" style={{ display: 'flex', justifyContent: 'center' }}>
-        <div className="smart">{smart.map(([ic, t, c, k]) => <button type="button" key={t} onClick={() => toast(`${t}${c !== '' ? ` (${c})` : ''}`)}><span className="sico" style={{ '--ch': `var(${k})` }}><I n={ic} /></span><span><span className="sm" style={{ fontWeight: 500 }}>{t}</span>{c !== '' && <b className="num">{c}</b>}</span></button>)}</div>
+        <div className="smart">{smart.map(([ic, t, c, k]) => <button type="button" key={t} onClick={() => (t === 'Quotations' ? navigate(`/crm/quotes?opp=${id}`) : toast(`${t}${c !== '' ? ` (${c})` : ''}`))}><span className="sico" style={{ '--ch': `var(${k})` }}><I n={ic} /></span><span><span className="sm" style={{ fontWeight: 500 }}>{t}</span>{c !== '' && <b className="num">{c}</b>}</span></button>)}</div>
       </div>
       <div className="row sm muted"><span className="num">{(idx >= 0 ? idx : 0) + 1} / {navList.length}</span><button type="button" className="ib" aria-label="Previous lead" onClick={() => rec(-1)}><I n="chevron-left" /></button><button type="button" className="ib" aria-label="Next lead" onClick={() => rec(1)}><I n="chevron-right" /></button></div>
     </div>
@@ -191,7 +193,7 @@ const CrmOppPage = () => {
     <div className="card" data-fs="">
       <div className="row wrap" style={{ padding: 12, borderBottom: '1px solid var(--line)' }}>
         {canWrite && <>
-          <Btn t="New quotation" ic="file-plus" k="p" onClick={() => navigate('/quotes/new')} />
+          <Btn t="New quotation" ic="file-plus" k="p" onClick={() => navigate(`/crm/quotes/new?opp=${id}`)} />
           <Btn t="Won" ic="trophy" k="s" onClick={() => onStage('Won')} />
           <Btn t="Lost" ic="circle-x" k="s" onClick={() => setDlg({ k: 'lost' })} />
           <Btn t="Tag" ic="user-plus" k="s" onClick={() => setDlg({ k: 'tag', handover: false })} />

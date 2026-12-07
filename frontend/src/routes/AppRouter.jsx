@@ -43,6 +43,10 @@ import CrmNextPage from '../features/crm/pages/CrmNextPage';
 import CrmOppsPage from '../features/crm/pages/CrmOppsPage';
 import CrmOppPage from '../features/crm/pages/CrmOppPage';
 import CrmPipelinePage from '../features/crm/pages/CrmPipelinePage';
+import CrmQuotesPage from '../features/crm/pages/CrmQuotesPage';
+import CrmQuotePage from '../features/crm/pages/CrmQuotePage';
+import CrmInvoicesPage from '../features/crm/pages/CrmInvoicesPage';
+import CrmInvoicePage from '../features/crm/pages/CrmInvoicePage';
 import { CrmDashboardPage, CrmTasksPage, CrmInboxPage, CrmCallsPage, CrmTeamPage, CrmActivityPage, CrmMobilePage, CrmSourcesPage } from '../features/crm/pages/CrmMorePages';
 import RoleManagementPage from '../features/usermanagement/pages/RoleManagement';
 import UserManagementPage from '../features/usermanagement/pages/UserManagement';
@@ -402,6 +406,10 @@ const AppRouter = () => {
           <Route path="opps" element={<CrmOppsPage />} />
           <Route path="opps/:id" element={<CrmOppPage />} />
           <Route path="pipeline" element={<CrmPipelinePage />} />
+          <Route path="quotes" element={<CrmQuotesPage />} />
+          <Route path="quotes/:id" element={<CrmQuotePage />} />
+          <Route path="invoices" element={<CrmInvoicesPage />} />
+          <Route path="invoices/:id" element={<CrmInvoicePage />} />
           <Route path="dashboard" element={<CrmDashboardPage />} />
           <Route path="tasks" element={<CrmTasksPage />} />
           <Route path="inbox" element={<CrmInboxPage />} />

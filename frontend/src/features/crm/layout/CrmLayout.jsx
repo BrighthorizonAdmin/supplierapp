@@ -11,7 +11,7 @@ import '../crm-layout.css';
 // CRM menu, exactly as the mockup's WS.crm.nav
 export const CRM_NAV = [
   ['Overview', [['dashboard', 'Dashboard', 'layout-dashboard']]],
-  ['Sell', [['leads', 'Leads', 'user-plus'], ['opps', 'Opportunities', 'target'], ['pipeline', 'Pipeline', 'columns-3'], ['tasks', 'Follow-ups', 'list-checks'], ['inbox', 'Inbox', 'inbox'], ['calls', 'Calls and quality', 'phone']]],
+  ['Sell', [['leads', 'Leads', 'user-plus'], ['opps', 'Opportunities', 'target'], ['pipeline', 'Pipeline', 'columns-3'], ['quotes', 'Quotations', 'file-text'], ['invoices', 'Invoices', 'receipt'], ['tasks', 'Follow-ups', 'list-checks'], ['inbox', 'Inbox', 'inbox'], ['calls', 'Calls and quality', 'phone']]],
   ['Team', [['team', 'Team performance', 'trophy'], ['activity', 'Activity', 'activity'], ['mobile', 'Field mobile app', 'smartphone']]],
   ['Setup', [['masters', 'Masters', 'database'], ['sources', 'Lead sources', 'plug']]],
 ];

@@ -4,10 +4,11 @@ import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Person, Btn, Head, Card, Seg, fdate, fdt, ftime, notStartedMin, TODAY, iso, MON3, ini, useToast, usePop } from '../ui/kit';
 import { SchedDlg, ImportDlg, LostDlg, MergeDlg, BulkMsgDlg } from '../ui/LeadDialogs';
-import { useCrm } from '../store/CrmStore';
+import { useCrm, NL0 } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
 import { usePermission } from '../../../routes/ProtectedRoute';
+import { FilterToggle } from '../ui/ColFilter';
 import { LST, LSTONE, NSRC, PRI, NCOLS, ODFILT, ODGRP, ODFAV, glab, odList, odv, nval, ncity, nsp, nteam, nacts, nstate, ncreated } from '../store/leadModel';
 
 const nsrc = (s) => <Pill t={s} tone={(NSRC[s] || [''])[0]} ic={(NSRC[s] || [])[1]} />;
@@ -174,6 +175,7 @@ const CrmLeadsPage = () => {
           <button type="button" className="oib" disabled={page === pages} onClick={() => patchNl({ page: page + 1 })} title="Next" aria-label="Next page"><I n="chevron-right" /></button>
           <button type="button" className="oib" disabled={page === pages} onClick={() => patchNl({ page: pages })} title="Last page" aria-label="Last page"><I n="chevrons-right" /></button>
         </div>
+        {v === 'list' && <FilterToggle on={!!st.cfOn} count={Object.values(st.cf || {}).filter((x) => String(x || '').trim()).length} onClick={() => patchNl({ cfOn: !st.cfOn, cf: st.cfOn ? {} : st.cf, page: 1 })} />}
         <div className="ovs">{VIEWS.map(([val, ic, l]) => <button type="button" key={val} className={v === val ? 'on' : ''} onClick={() => { patchNl({ view: val }); setPop(null); }} title={l} aria-label={`${l} view`}><I n={ic} /></button>)}</div>
       </div>
     </div>
@@ -211,6 +213,14 @@ const CrmLeadsPage = () => {
   const colPop = pop === 'cols' && (
       <div className="odrop ocolp" data-pop style={{ textAlign: 'left', position: 'absolute', right: 12, top: 118, zIndex: 30, maxHeight: 'calc(100% - 130px)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
         <div className="sm muted" style={{ padding: '2px 4px 6px' }}>Show, hide and arrange columns</div>
+        <div className="ocolr" style={{ justifyContent: 'space-between' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, fontWeight: 600 }}>
+            <input type="checkbox" id="oc-all" checked={st.order.every((k) => st.vis[k])} ref={(el) => { if (el) el.indeterminate = st.order.some((k) => st.vis[k]) && !st.order.every((k) => st.vis[k]); }}
+              onChange={(e) => patchNl({ vis: e.target.checked ? Object.fromEntries(st.order.map((k) => [k, 1])) : { name: 1 } })} /> Select all
+          </label>
+          <button type="button" className="btn g xs" onClick={() => patchNl({ vis: { ...NL0.vis }, order: [...NL0.order] })} title="Back to the default columns">Reset</button>
+        </div>
+        <div className="osep" />
         {st.order.map((k, i) => (
           <div key={k} className="ocolr">
             <input type="checkbox" id={`oc-${k}`} checked={!!st.vis[k]} onChange={(e) => patchNl({ vis: { ...st.vis, [k]: e.target.checked ? 1 : 0 } })} />
