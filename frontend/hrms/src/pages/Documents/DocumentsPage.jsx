@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useStore, update, audit, notify } from '../../store/store.js';
-import { isHR } from '../../utils/hr.js';
+import { isHR, inScope, canUseTemplates } from '../../utils/hr.js';
 import { DOC_CATS, PAL, TODAY } from '../../data/constants.js';
 import { addDays, daysBetween, fmtD, fmtDY } from '../../utils/format.js';
 import { openModal, toast, useUiKey } from '../../utils/ui.js';
@@ -15,18 +15,19 @@ import Icon from '../../components/common/Icon.jsx';
 import Button, { IconButton } from '../../components/common/Button.jsx';
 import SearchBox, { matches } from '../../components/common/SearchBox.jsx';
 import { Progress } from '../../components/common/misc.jsx';
-import { UploadDocModal, DocVersionModal } from '../../components/modals/DocumentModals.jsx';
+import { UploadDocModal, DocVersionModal, OfferLetterModal } from '../../components/modals/DocumentModals.jsx';
 import { TicketModal } from '../../components/modals/HelpdeskModals.jsx';
 
 const ICONS = [['file-pen', 'blue'], ['contact', 'red'], ['award', 'green'], ['book-open', 'indigo'], ['receipt', 'orange']];
 
-// Employees > Documents tab (HR): every employee document, policies and expiring files
+// Employees > Documents tab (Admin, HR, managers): letter templates, employee documents, policies and expiring files.
+// HR and Admin see every document; a manager sees their own, company-wide and their team's unrestricted ones.
 export default function DocumentsPanel() {
   const { db, user } = useStore();
   const me = user.name;
   const [cat, setCat] = useUiKey('doc-cat', 'All');
   const [q, setQ] = useState('');
-  const vis = db.docs.filter(d => d.emp === 'All' || isHR() || d.emp === me);
+  const vis = db.docs.filter(d => d.emp === 'All' || isHR() || d.emp === me || (!d.restricted && inScope(d.emp)));
   const list = vis.filter(d => cat === 'All' || d.cat === cat).filter(d => matches(q, d.title, d.emp === 'All' ? 'Everyone' : d.emp, d.cat, d.by)).sort((a, b) => b.date.localeCompare(a.date));
   const cnt = c => vis.filter(d => d.cat === c).length;
   const exp = vis.filter(d => d.expiry && d.expiry <= addDays(TODAY, 60)).sort((a, b) => a.expiry.localeCompare(b.expiry));
@@ -42,6 +43,7 @@ export default function DocumentsPanel() {
 
   return (
     <>
+      {canUseTemplates() ? <Templates /> : null}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-3">
         {DOC_CATS.map((c, i) => <button key={c} type="button" className={`panel p-3.5 text-left hover:ring-2 hover:ring-acc/30 ${cat === c ? 'ring-2 ring-acc' : ''}`} onClick={() => setCat(cat === c ? 'All' : c)}><Tile icon={ICONS[i][0]} color={ICONS[i][1]} /><div className="text-[12.5px] font-semibold mt-2">{c}</div><div className="text-[11.5px] text-muted num">{cnt(c)} file{cnt(c) === 1 ? '' : 's'}</div></button>)}
       </div>
@@ -69,6 +71,26 @@ export default function DocumentsPanel() {
         </Card>
       </div>
     </>
+  );
+}
+
+// letter templates: fill in a few details and the letter is generated (Admin, HR and managers only)
+const TEMPLATES = [
+  { id: 'offer-intern', title: 'Internship offer letter', sub: 'Name, start and end date. Position, stipend and reporting are prefilled.', icon: 'file-pen-line', color: 'indigo', open: () => openModal(<OfferLetterModal />) }
+];
+function Templates() {
+  return (
+    <Card title="Templates" sub="Generate standard letters. Only Admin, HR and managers can see these." className="mb-3">
+      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-3">
+        {TEMPLATES.map(t => (
+          <div key={t.id} className="rounded-[12px] p-3.5 shadow-[0_0_0_1px_var(--hair)] flex items-start gap-3">
+            <Tile icon={t.icon} color={t.color} />
+            <div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold">{t.title}</div><div className="text-[11.5px] text-muted mt-0.5">{t.sub}</div>
+              <Button kind="p !h-7 mt-2.5" icon="wand-sparkles" onClick={t.open}>Generate</Button></div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }
 

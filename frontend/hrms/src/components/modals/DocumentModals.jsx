@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import Modal, { FieldGrid } from '../common/Modal.jsx';
 import Field from '../common/Field.jsx';
 import { getDB, getUser, update, audit, notify } from '../../store/store.js';
-import { empNames } from '../../utils/hr.js';
+import { empNames, empByName, inScope } from '../../utils/hr.js';
+import { OFFER_DEFAULTS, offerLetterHTML, openLetter, durationLabel } from '../../utils/letters.js';
 import { ANN_CATS, DEPTS, DOC_CATS, TODAY } from '../../data/constants.js';
 import { toast } from '../../utils/ui.js';
 import { DOCFILES, RESTRICTED_CATS, sizeLabel } from '../../utils/docs.js';
@@ -67,6 +69,52 @@ export function AnnouncementModal() {
         <Field name="body" label="Message" type="textarea" req span />
         <Field name="pinned" label="Pin to the top" type="select" options={[['no', 'No'], ['yes', 'Yes']]} />
       </FieldGrid>
+    </Modal>
+  );
+}
+
+// Templates > Internship offer letter: name, start and end date are enough; the rest is prefilled and editable.
+// When the name matches an employee the letter is also filed under their Offer & appointment documents.
+export function OfferLetterModal({ name = '' }) {
+  const [start, setStart] = useState(''), [end, setEnd] = useState('');
+  const dur = start && end && end > start ? durationLabel(start, end) : '';
+  const onSubmit = d => {
+    const nm = (d.name || '').trim().replace(/\s+/g, ' ');
+    if (!nm) { toast('Enter the candidate name'); return false; }
+    if (!d.start || !d.end) { toast('Choose the start and end dates'); return false; }
+    if (d.end <= d.start) { toast('The end date must be after the start date'); return false; }
+    const now = new Date(), issued = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`; // the real date, not the mockup's fixed TODAY
+    const data = { ...OFFER_DEFAULTS, ...Object.fromEntries(Object.entries(d).filter(([, v]) => String(v).trim() !== '')), name: nm, issued };
+    const html = offerLetterHTML(data), file = `Offer letter - ${nm}.html`;
+    const url = openLetter(html, file);
+    const emp = empByName(nm), filed = !!emp && inScope(nm);
+    update(db => {
+      if (filed) {
+        const id = 'D' + (++db.seq.doc); DOCFILES[id] = { url, name: file };
+        db.docs.unshift({ id, emp: nm, cat: 'Offer & appointment', title: `Offer letter · ${data.position}`, date: TODAY, by: getUser().name, size: sizeLabel(html.length), restricted: false });
+        audit(db, 'Documents', `Generated offer letter for ${nm} (${data.start} to ${data.end})`, id);
+      } else audit(db, 'Documents', `Generated offer letter for ${nm} (${data.start} to ${data.end})`);
+    });
+    return filed ? `Offer letter generated and saved to ${nm}'s documents` : 'Offer letter generated';
+  };
+  return (
+    <Modal wide title="Generate offer letter" sub="Enter the name and internship dates. The letter opens in a new tab to print or save as PDF." submit="Generate letter" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="name" label="Candidate name" req span value={name} ph="Full name, e.g. Deepika Reddi" hint="If this matches an employee, the letter is also saved to their documents." />
+        <Field name="start" label="Start date" type="date" req onChange={e => setStart(e.target.value)} />
+        <Field name="end" label="End date" type="date" req min={start || undefined} onChange={e => setEnd(e.target.value)} hint={dur ? `Internship duration: ${dur}` : start && end ? 'End date must be after the start date' : ''} />
+      </FieldGrid>
+      <details className="mt-4 group">
+        <summary className="cursor-pointer text-[12.5px] font-medium text-muted hover:text-ink">Letter details (prefilled)</summary>
+        <div className="mt-3"><FieldGrid>
+          <Field name="position" label="Position" value={OFFER_DEFAULTS.position} />
+          <Field name="dept" label="Department" value={OFFER_DEFAULTS.dept} />
+          <Field name="reportTo" label="Reporting to" value={OFFER_DEFAULTS.reportTo} />
+          <Field name="location" label="Location" value={OFFER_DEFAULTS.location} />
+          <Field name="stipend" label="Stipend per month (₹)" type="number" min="0" value={OFFER_DEFAULTS.stipend} />
+          <Field name="confirmed" label="Salary after confirmation (₹)" type="number" min="0" value={OFFER_DEFAULTS.confirmed} />
+        </FieldGrid></div>
+      </details>
     </Modal>
   );
 }

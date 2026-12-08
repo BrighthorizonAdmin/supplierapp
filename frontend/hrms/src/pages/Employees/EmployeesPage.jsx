@@ -15,7 +15,7 @@ import DocumentsPanel from '../Documents/DocumentsPage.jsx';
 import { BulkUpdateModal } from '../../components/modals/EmployeeChangeModals.jsx';
 import { useStore, update, audit } from '../../store/store.js';
 import { DEPTS, EMP_FIELDS, ST_TONE } from '../../data/constants.js';
-import { inScope, isHR, empDocs, todayStatus, empByName, histAdd } from '../../utils/hr.js';
+import { inScope, isHR, canUseTemplates, empDocs, todayStatus, empByName, histAdd } from '../../utils/hr.js';
 import { fmtDY } from '../../utils/format.js';
 import { downloadCSV } from '../../utils/csv.js';
 import { openModal, toast, useUiKey } from '../../utils/ui.js';
@@ -70,11 +70,11 @@ export default function EmployeesPage() {
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
       <nav className="flex gap-1 mb-3 border-b border-line overflow-x-auto scroll-thin" aria-label="Employee views">
-        {[['active', 'Active', groups.active.length], ['notice', 'Notice period', groups.notice.length], ['resigned', 'Resigned', groups.resigned.length], ...(isHR() ? [['documents', 'Documents', db.docs.filter(d => d.emp !== 'All').length]] : [])].map(([k, label, c]) => (
+        {[['active', 'Active', groups.active.length], ['notice', 'Notice period', groups.notice.length], ['resigned', 'Resigned', groups.resigned.length], ...(canUseTemplates() ? [['documents', 'Documents', db.docs.filter(d => d.emp !== 'All' && (isHR() || !d.restricted && inScope(d.emp))).length]] : [])].map(([k, label, c]) => (
           <button key={k} type="button" onClick={() => { setShow(k); setDept('All'); }} className={`px-3 py-2 text-[13px] font-medium whitespace-nowrap border-b-2 -mb-px ${show === k ? 'border-acc text-ink' : 'border-transparent text-muted hover:text-ink'}`}>{label} <span className="text-[11px] text-muted">{c}</span></button>
         ))}
       </nav>
-      {show === 'documents' && isHR() ? <DocumentsPanel /> : <>
+      {show === 'documents' && canUseTemplates() ? <DocumentsPanel /> : <>
       <Card flush>
         <div className="p-4 flex flex-wrap items-center gap-2 border-b border-line">
           <SearchBox placeholder="Search by name, ID or designation" id="empSearch" value={q} onChange={setQ} />

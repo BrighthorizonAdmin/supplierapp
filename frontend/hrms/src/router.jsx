@@ -27,7 +27,7 @@ import AccessPage from './pages/Access/AccessPage.jsx';
 import { setNavigator } from './utils/nav.js';
 import LoginPage from './pages/Auth/LoginPage.jsx';
 import SelectPage from './pages/Auth/SelectPage.jsx';
-import { canOpen, empByName, isHR } from './utils/hr.js';
+import { canOpen, empByName, canUseTemplates } from './utils/hr.js';
 import { setUiKey } from './utils/ui.js';
 import { useStore } from './store/store.js';
 
@@ -44,10 +44,10 @@ function OldExit() {
   const e = empByName(user.name);
   return <Navigate to={e ? `/hr-employees/${e.id}/resignation` : '/hr-me'} replace />;
 }
-// the old Documents page: HR land on Employees > Documents, everyone else on their own Documents tab
+// the old Documents page: Admin, HR and managers land on Employees > Documents, everyone else on their own Documents tab
 function OldDocs() {
   const { user } = useStore();
-  if (isHR()) { setUiKey('emp-show', 'documents'); return <Navigate to="/hr-employees" replace />; }
+  if (canUseTemplates()) { setUiKey('emp-show', 'documents'); return <Navigate to="/hr-employees" replace />; }
   const e = empByName(user.name);
   return <Navigate to={e ? `/hr-employees/${e.id}/documents` : '/hr-me'} replace />;
 }

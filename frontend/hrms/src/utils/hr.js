@@ -6,7 +6,9 @@ import { daysBetween, addDays, monthsBetween, fmtMY } from './format.js';
 
 const DB = () => getDB();
 export const isHR = () => getRole() === 'admin' || getRole() === 'hr';
-export const canOpen = id => !HR_ACCESS[id] || HR_ACCESS[id].includes(getRole());
+// letter templates (Employees > Documents): Admin, HR and managers
+export const canUseTemplates = () => isHR() || getRole() === 'manager';
+export const canOpen =id => !HR_ACCESS[id] || HR_ACCESS[id].includes(getRole());
 
 /* ── employees ── */
 export const empByName = n => DB().emp.find(e => e.name === n);
