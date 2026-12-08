@@ -34,7 +34,7 @@ const CrmOppsPage = () => {
     let l = opps.filter((o) => o.stage !== 'Lost' && (f === 'All' || o.stage === f));
     if (myAct && myId) l = l.filter((o) => String(o.salesperson?._id || o.salesperson || '') === String(myId) || (o.activities || []).some((a) => String(a.assignedTo?._id || a.assignedTo || '') === String(myId)));
     if (q) { const qq = q.toLowerCase(); l = l.filter((o) => [o.name, o.contactName, o.email, o.phone, o.salesperson?.name, o.city, o.oppCode].join(' ').toLowerCase().includes(qq)); }
-    return cf.apply(l, (o, k) => ({ sp: o.salesperson?.name || 'Unassigned', name: [o.name, o.oppCode, o.phone, o.city].join(' '), contact: o.contactName, email: o.locked ? '' : o.email, rev: o.expectedRevenue || 0, stage: o.stage, upd: o.lastUpdate ? fdate(iso(o.lastUpdate)) : '', by: o.lastBy || 'System' }[k]));
+    return cf.apply(l, (o, k) => ({ sp: o.salesperson?.name || 'Unassigned', name: o.name, contact: o.contactName, email: o.locked ? '' : o.email, rev: o.expectedRevenue || 0, stage: o.stage, upd: o.lastUpdate || '', by: o.lastBy || 'System' }[k]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opps, f, q, myAct, myId, cf.f]);
   const tot = list.length;

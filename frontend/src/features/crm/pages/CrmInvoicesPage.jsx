@@ -66,7 +66,7 @@ const CrmInvoicesPage = () => {
     if (rest.length) l = l.filter((x) => rest.some((k) => FN[k](x)));
     if (fav) { const fx = FAV.find((x) => x[0] === fav); if (fx) l = l.filter(fx[2]); }
     if (q) { const qq = q.toLowerCase(); l = l.filter((x) => [x.number, x.quotationNumber, x.customerName, x.customerRef, x.salesperson?.name, x.city].join(' ').toLowerCase().includes(qq)); }
-    l = cf.apply(l, (x, k) => ({ num: x.number, cust: x.customerName, grade: x.grade, ref: x.customerRef, idate: fdate(iso(x.invoiceDate)), due: x.dueDate ? `${fdate(iso(x.dueDate))} ${dueRel(x.dueDate)}` : '', so: x.quotationNumber, act: (x.activities || []).map((a) => `${a.type} ${a.summary}`).join(' '), sp: x.salesperson?.name, team: x.invoiceBranch, untaxed: x.untaxed, total: x.total, pay: x.status === 'Posted' ? pay(x) : '', status: x.status }[k]));
+    l = cf.apply(l, (x, k) => ({ num: x.number, cust: x.customerName, grade: x.grade, ref: x.customerRef, idate: x.invoiceDate, due: x.dueDate || '', so: x.quotationNumber, act: (x.activities || []).filter((a) => !a.done).map((a) => a.summary || a.type).join(', '), sp: x.salesperson?.name, team: x.invoiceBranch, untaxed: x.untaxed, total: x.total, pay: x.status === 'Posted' ? pay(x) : '', status: x.status }[k]));
     if (g) l = [...l].sort((a, b) => String(gv(a, g)).localeCompare(String(gv(b, g))));
     return l;
     // eslint-disable-next-line react-hooks/exhaustive-deps

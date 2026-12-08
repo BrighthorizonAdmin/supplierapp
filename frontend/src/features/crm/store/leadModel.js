@@ -21,7 +21,34 @@ export const nval = (n, k) => ({
   name: n.name, contact: n.contactName, email: n.email, phone: n.phone, city: ncity(n), country: 'India', sp: nsp(n), team: nteam(n), source: n.source,
   campaign: n.campaign, medium: n.medium, stage: n.stage, priority: PRI[n.priority] || '', prob: n.probability, created: ncreated(n), company: ncompany(n),
   product: n.product, received: n.receivedAt || n.createdAt || '', next: (nacts(n).map((a) => a.d).sort()[0]) || '',
+  dealType: n.dealType, industry: n.industry, territory: n.territory, lostReason: n.lostReason, closed: nclosed(n), code: n.leadCode,
 })[k];
+
+// every field a custom filter / custom group can use: [key, label, type]
+export const NFIELDS = [['name', 'Lead', 't'], ['code', 'Lead ID', 't'], ['contact', 'Contact name', 't'], ['email', 'Email', 't'], ['phone', 'Phone', 't'], ['company', 'Company', 't'],
+  ['city', 'City', 't'], ['sp', 'Salesperson', 't'], ['team', 'Sales Team', 't'], ['stage', 'Stage', 't'], ['source', 'Source', 't'], ['campaign', 'Campaign', 't'], ['medium', 'Medium', 't'],
+  ['product', 'Requirement', 't'], ['priority', 'Priority', 't'], ['dealType', 'Type of Deal', 't'], ['industry', 'Industry', 't'], ['territory', 'Sales Territory', 't'], ['lostReason', 'Lost Reason', 't'],
+  ['prob', 'Probability', 'n'], ['created', 'Created on', 'd'], ['received', 'Received on', 'd'], ['next', 'Next activity', 'd'], ['closed', 'Closed on', 'd']];
+export const NOPS = { t: [['has', 'contains'], ['not', 'does not contain'], ['is', 'is equal to'], ['isnt', 'is not equal to'], ['set', 'is set'], ['unset', 'is not set']],
+  n: [['eq', '='], ['gt', 'greater than'], ['lt', 'less than'], ['set', 'is set'], ['unset', 'is not set']],
+  d: [['on', 'is on'], ['after', 'is after'], ['before', 'is before'], ['between', 'is between'], ['set', 'is set'], ['unset', 'is not set']] };
+// one custom filter rule {k, op, v, v2}
+export const custOk = (n, c) => {
+  const fd = NFIELDS.find((x) => x[0] === c.k); if (!fd) return true;
+  let x = nval(n, c.k);
+  const empty = x === undefined || x === null || x === '';
+  if (c.op === 'set') return !empty;
+  if (c.op === 'unset') return empty;
+  if (fd[2] === 'n') { const a = Number(x) || 0, b = Number(c.v) || 0; return c.op === 'gt' ? a > b : c.op === 'lt' ? a < b : a === b; }
+  if (fd[2] === 'd') { if (empty) return false; x = iso(x); return c.op === 'on' ? x === c.v : c.op === 'after' ? x > c.v : c.op === 'before' ? x < c.v : x >= (c.v || '0000') && x <= (c.v2 || '9999'); }
+  const a = String(x ?? '').toLowerCase(), b = String(c.v ?? '').trim().toLowerCase();
+  return c.op === 'not' ? !a.includes(b) : c.op === 'is' ? a === b : c.op === 'isnt' ? a !== b : a.includes(b);
+};
+export const custLabel = (c) => {
+  const fd = NFIELDS.find((x) => x[0] === c.k) || [c.k, c.k, 't']; const op = (NOPS[fd[2]].find((x) => x[0] === c.op) || [c.op, c.op])[1];
+  const fmt = (v) => (fd[2] === 'd' && v ? fdate(v) : v);
+  return ['set', 'unset'].includes(c.op) ? `${fd[1]} ${op}` : c.op === 'between' ? `${fd[1]} between ${fmt(c.v)} and ${fmt(c.v2)}` : `${fd[1]} ${op} "${fmt(c.v)}"`;
+};
 
 /* date grouping for Group By > Creation Date / Closed Date: Year, Quarter, Month, Week, Day */
 export const dpart = (s, p) => {
@@ -41,41 +68,43 @@ export const odv = (n, k) => { const m = /^c([rl])-(year|quarter|month|week|day)
 
 // relative month filters (mockup used fixed "November 2026 / October 2026 / Q4 2026")
 const ym = (off) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() + off); return { k: iso(d).slice(0, 7), l: `${MON3[d.getMonth()]} ${d.getFullYear()}` }; };
-const QSTART = () => { const d = new Date(); return iso(new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1)); };
-const QLAB = () => { const d = new Date(); return `Q${Math.floor(d.getMonth() / 3) + 1} ${d.getFullYear()}`; };
+const dateOpts = (p) => { const Y = new Date().getFullYear(); return [...[0, -1, -2].map((o) => [`${p}:m:${ym(o).k}`, ym(o).l]), ...[1, 2, 3, 4].map((q) => [`${p}:q:${Y}-${q}`, `Q${q} ${Y}`]), [`${p}:y:${Y}`, `${Y}`], [`${p}:y:${Y - 1}`, `${Y - 1}`]]; };
+const dateHit = (d, key) => { if (!d) return false; const [, kind, v] = key.split(':'); if (kind === 'm') return d.startsWith(v); if (kind === 'y') return d.startsWith(v); const [y, q] = v.split('-'); const m = Number(d.slice(5, 7)); return d.startsWith(y) && Math.ceil(m / 3) === Number(q); };
 export const ODFILT = () => [['my', 'My Activities'], ['unassigned', 'Unassigned'], null, ['lost', 'Lost'], null,
-  ['crdate', 'Creation Date', [['cr-m0', ym(0).l], ['cr-m1', ym(-1).l], ['cr-q', QLAB()]]],
-  ['cldate', 'Closed Date', [['cl-m0', ym(0).l], ['cl-m1', ym(-1).l]]], null,
+  ['crdate', 'Creation Date', dateOpts('cr')],
+  ['cldate', 'Closed Date', dateOpts('cl')], null,
   ['late', 'Late Activities'], ['today', 'Today Activities'], ['future', 'Future Activities'], null, ['archived', 'Archived']];
+export const fsections = () => { const out = []; let cur = []; ODFILT().forEach((x) => { if (!x) { if (cur.length) out.push(cur); cur = []; return; } if (x[2]) { if (cur.length) out.push(cur); out.push(x[2].map((y) => y[0])); cur = []; } else cur.push(x[0]); }); if (cur.length) out.push(cur); return out; };
 const DPARTS = [['year', 'Year'], ['quarter', 'Quarter'], ['month', 'Month'], ['week', 'Week'], ['day', 'Day']];
 export const ODGRP = [['sp', 'Salesperson'], ['team', 'Sales Team'], ['city', 'City'], ['country', 'Country'], ['company', 'Company'], ['campaign', 'Campaign'], ['medium', 'Medium'], ['source', 'Source'], null,
   ['gcr', 'Creation Date', DPARTS.map(([p, l]) => [`cr-${p}`, l])], ['gcl', 'Closed Date', DPARTS.map(([p, l]) => [`cl-${p}`, l])]];
 export const glab = (g) => {
   if (g === 'stage') return 'Stage';
   for (const x of ODGRP) { if (!x) continue; if (x[0] === g) return x[1]; if (x[2]) { const s = x[2].find((y) => y[0] === g); if (s) return `${x[1]}: ${s[1]}`; } }
-  return g;
+  const fd = NFIELDS.find((x) => x[0] === g); return fd ? fd[1] : g;
 };
 export const ODFAV = [['affil', 'Affiliated Leads', (n) => !!n.referredBy], ['unq', 'Unqualified Leads', (n) => n.stage === 'Raw'], ['calling', 'Calling Data', (n) => n.source === 'Excel Upload'],
   ['inb', 'Inbound Inquiries', (n) => n.source === 'Inbound Enquiry'], ['inbl', 'Inbound Leads', (n) => ['Inbound Enquiry', 'Website'].includes(n.source)], ['bystage', 'Leads By Stages', null],
   ['lostl', 'Lost Leads', null], ['noowner', 'New Inbound Inquiries without Partner', (n) => !n.referredBy && n.source === 'Inbound Enquiry'], ['event', 'Event Suspect Leads', (n) => n.source === 'Event']];
 
 export function odList(leads, st, meName) {
-  const f = st.f;
-  const other = f.filter((x) => !['lost', 'archived'].includes(x) && !x.startsWith('cl-'));
+  const f = st.f || [];
   let l = leads.filter((n) => !n.converted);
+  // Archived / Lost switch the list to those leads; a Closed Date filter means lost leads (closed = lost date)
   if (f.includes('archived')) l = l.filter((n) => n.archived);
-  else if (f.includes('lost') || f.some((x) => x.startsWith('cl-'))) l = l.filter((n) => n.lost && !n.archived);
+  else if (f.includes('lost') || f.some((x) => x.startsWith('cl:'))) l = l.filter((n) => n.lost && !n.archived);
   else l = l.filter((n) => !n.archived && !n.lost);
   const T = TODAY();
-  const m0 = ym(0).k; const m1 = ym(-1).k; const q = QSTART();
   const PRD = {
     my: (n) => nsp(n) === meName || nacts(n).some((a) => a.u === meName), unassigned: (n) => !n.salesperson,
     late: (n) => nacts(n).some((a) => a.d < T), today: (n) => nacts(n).some((a) => a.d === T), future: (n) => nacts(n).some((a) => a.d > T),
-    'cr-m0': (n) => ncreated(n).startsWith(m0), 'cr-m1': (n) => ncreated(n).startsWith(m1), 'cr-q': (n) => ncreated(n) >= q,
   };
-  if (other.length) l = l.filter((n) => other.some((x) => (PRD[x] ? PRD[x](n) : true)));
-  const cl = f.filter((x) => x.startsWith('cl-'));
-  if (cl.length) l = l.filter((n) => cl.some((x) => nclosed(n).startsWith(x === 'cl-m0' ? m0 : m1)));
+  const hit = (n, x) => (x.startsWith('cr:') ? dateHit(ncreated(n), x) : x.startsWith('cl:') ? dateHit(nclosed(n), x) : PRD[x] ? PRD[x](n) : true);
+  fsections().forEach((sec) => {
+    const on = f.filter((x) => sec.includes(x) && !['lost', 'archived'].includes(x));
+    if (on.length) l = l.filter((n) => on.some((x) => hit(n, x)));
+  });
+  (st.cust || []).forEach((c) => { l = l.filter((n) => custOk(n, c)); });
   if (st.lstg && st.lstg !== 'All') l = l.filter((n) => n.stage === st.lstg);
   if (st.fav) { const fv = ODFAV.find((x) => x[0] === st.fav); if (fv && fv[2]) l = l.filter(fv[2]); }
   if (st.q) { const qq = st.q.toLowerCase(); l = l.filter((n) => [n.name, n.contactName, n.email, n.phone, ncompany(n), ncity(n), nsp(n), n.leadCode].join(' ').toLowerCase().includes(qq)); }

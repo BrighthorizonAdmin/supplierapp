@@ -40,7 +40,7 @@ const CrmQuotesPage = () => {
   const list = useMemo(() => {
     let l = all.filter((x) => (f === 'All' || x.stage === f) && (!mine || !myId || String(x.salesperson?._id || x.salesperson || '') === String(myId)));
     if (q) { const qq = q.toLowerCase(); l = l.filter((x) => [x.number, x.customerName, x.attention, x.salesperson?.name, x.opportunity?.name].join(' ').toLowerCase().includes(qq)); }
-    return cf.apply(l, (x, k) => ({ num: x.number, date: `${fdate(iso(x.createdAt))} ${ftime(x.createdAt)}`, cust: [x.customerName, x.attention].join(' '), opp: [x.opportunity?.name, x.opportunity?.oppCode].join(' '), sp: x.salesperson?.name, act: (x.activities || []).map((a) => `${a.type} ${a.summary}`).join(' '), tax: x.taxType, total: x.total, status: x.stage, inv: (x.invoices || []).map((i) => i.number).join(' ') }[k]));
+    return cf.apply(l, (x, k) => ({ num: x.number, date: x.createdAt, cust: x.customerName, opp: x.opportunity?.name, sp: x.salesperson?.name, act: (x.activities || []).filter((a) => !a.done).map((a) => a.summary || a.type).join(', '), tax: x.taxType, total: x.total, status: x.stage, inv: (x.invoices || []).map((i) => i.number).join(', ') }[k]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [all, f, q, mine, myId, cf.f]);
   const tot = list.length;

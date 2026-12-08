@@ -109,7 +109,7 @@ export const CrmTasksPage = () => {
   const cf = useColFilter('followups');
   const T = TODAY();
   const list0 = ((d && d.tasks) || []).filter((t) => f === 'All' || (f === 'Open' ? !t.done : t.done));
-  const list = cf.apply(list0, (t, k) => ({ fu: `${t.type} ${t.summary || ''}`, cust: `${t.rec.name} ${t.rec.code || ''}`, owner: t.owner, due: t.done ? fdate(iso(t.doneAt || t.due)) : iso(t.due) === T ? `Today ${fdate(iso(t.due))}` : fdate(iso(t.due)), pri: t.priority ? PRI[t.priority] : '' }[k]));
+  const list = cf.apply(list0, (t, k) => ({ fu: `${t.type} ${t.summary || ''}`, cust: t.rec.name, owner: t.owner, due: t.done ? (t.doneAt || t.due) : t.due, pri: t.priority ? PRI[t.priority] : '' }[k]));
   const done = async (t) => {
     try { await (t.rec.kind === 'opp' ? crmApi.oppDoneActivity(t.rec.id, t._id) : crmApi.doneActivity(t.rec.id, t._id)); toast(`${t.type} marked as done`); load(); reloadLeads(); reloadOpps(); }
     catch (e) { if (!isQuietError(e)) toast(errMsg(e)); }
@@ -211,7 +211,7 @@ export const CrmCallsPage = () => {
   const all = ((d && d.feed) || []).filter((x) => x.kind === 'call');
   const parse = (txt) => ({ dur: (txt.match(/(\d{2}:\d{2})/) || [])[1] || '—', out: (txt.match(/outcome (.+?)(?:$| · )/) || [])[1] || txt.slice(0, 50) });
   const cf = useColFilter('calls');
-  const rows = cf.apply(all.filter((x) => f === 'All' || new Date(x.at) >= t0), (x, k) => ({ contact: `${x.rec.name} ${x.rec.code || ''}`, emp: x.who, dur: parse(x.text).dur, out: parse(x.text).out, when: fdt(x.at) }[k]));
+  const rows = cf.apply(all.filter((x) => f === 'All' || new Date(x.at) >= t0), (x, k) => ({ contact: x.rec.name, emp: x.who, dur: parse(x.text).dur, out: parse(x.text).out, when: x.at }[k]));
   const todayCalls = all.filter((x) => new Date(x.at) >= t0);
   const callers = new Set(todayCalls.map((x) => x.who));
   const noAnswer = todayCalls.filter((x) => /no answer/i.test(x.text)).length;
@@ -254,7 +254,7 @@ export const CrmTeamPage = () => {
   const [d] = useInsights();
   const [open, setOpen] = useState(null);
   const cf = useColFilter('team');
-  const list = cf.apply(((d && d.people) || []).filter((p) => seeAll || p._id === myId).sort((a, b) => b.sold - a.sold || b.leads - a.leads), (p, k) => ({ name: p.name, won: lk(p.sold), deals: p.orders, leads: p.leads, opps: p.opps, calls: p.calls, wa: p.wa, mails: p.mails, resp: p.resp == null ? '' : `${p.resp} min`, late: p.fuLate }[k]));
+  const list = cf.apply(((d && d.people) || []).filter((p) => seeAll || p._id === myId).sort((a, b) => b.sold - a.sold || b.leads - a.leads), (p, k) => ({ name: p.name, won: p.sold, deals: p.orders, leads: p.leads, opps: p.opps, calls: p.calls, wa: p.wa, mails: p.mails, resp: p.resp == null ? '' : p.resp, late: p.fuLate }[k]));
   const score = (p) => {
     const f = [['Leads assigned', p.leads], ['Contacted', p.contacted], ['Opportunities', p.opps], ['Won', p.orders]];
     const top = Math.max(1, p.leads, p.opps);
