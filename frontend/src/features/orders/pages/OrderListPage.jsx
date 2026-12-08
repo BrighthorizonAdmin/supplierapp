@@ -437,7 +437,7 @@ const filteredOrders = useMemo(() => {
                     <td className="px-4 py-3.5">
                       <StatusCell order={order} onView={goToOrder} onConfirm={(id) => dispatch(confirmOrder(id))} onReject={(id) => dispatch(cancelOrder({ id, reason: 'Rejected by admin' }))} />
                     </td>
-
+ 
                   </tr>
                 ))}
               </tbody>

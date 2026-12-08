@@ -35,3 +35,19 @@
 .crmx .sec .lf.lwrap{height:auto;min-height:38px;padding:5px 0}
 .crmx .sec .lf.lwrap .lf-v{flex-wrap:wrap;white-space:normal;overflow:visible;row-gap:4px}
 .crmx .sec .lf.lwrap .lf-v .lf-in{flex:1 1 90px;min-width:90px}
+/* sticky list header: column names + filter row stick together as one block (no overlap while scrolling) */
+.crmx.fitl .fitcard table thead{position:sticky;top:0;z-index:3}
+.crmx.fitl .fitcard table thead th{position:static;top:auto}
+.crmx.fitl .fitcard table thead th[data-pop]{position:relative}
+/* search box: filter tags wrap inside the box (no spill-over); the panel opens just under the box */
+.crmx .ldrow .osb{height:auto;min-height:32px;padding:3px 0 3px 8px;row-gap:4px}
+.crmx .osb .ofac{height:auto;min-height:22px;max-width:100%;white-space:normal;line-height:1.35;padding:2px 3px 2px 6px}
+.crmx .osb .ofac button{flex:none}
+.crmx .osb>.odrop.osp{top:calc(100% + 2px)}
+.crmx .osb .osp input.field{flex:none;width:100%;height:28px;background:var(--fill);border-radius:8px;padding:0 10px;font-size:13px}
+/* Leads toolbar: stage tabs take only the room they need; the search box grows sideways into the rest */
+.crmx .ldrow>.sp{display:none}
+.crmx .ldrow .ltool{flex:1 1 640px}
+.crmx .ldrow .ocpc{flex:1 1 520px;max-width:none;min-width:320px}
+.crmx .ldrow .ocpc .osb{max-width:none;width:100%}
+.crmx .osb .ofac{white-space:nowrap}

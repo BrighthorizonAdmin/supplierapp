@@ -4,11 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Person, Btn, Head, Card, Seg, fdate, fdt, ftime, notStartedMin, TODAY, iso, MON3, ini, useToast, usePop } from '../ui/kit';
 import { SchedDlg, ImportDlg, LostDlg, MergeDlg, BulkMsgDlg } from '../ui/LeadDialogs';
-import { useCrm } from '../store/CrmStore';
+import { useCrm, NL0 } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
 import { usePermission } from '../../../routes/ProtectedRoute';
-import { LST, LSTONE, NSRC, PRI, NCOLS, ODFILT, ODGRP, ODFAV, glab, odList, odv, nval, ncity, nsp, nteam, nacts, nstate, ncreated } from '../store/leadModel';
+import { cfPass, cfValuesFor, ColMenu, FilterToggle } from '../ui/ColFilter';
+import { LST, LSTONE, NSRC, PRI, NCOLS, ODFILT, ODGRP, ODFAV, NFIELDS, NOPS, custLabel, fsections, glab, odList, odv, nval, ncity, nsp, nteam, nacts, nstate, ncreated } from '../store/leadModel';
 
 const nsrc = (s) => <Pill t={s} tone={(NSRC[s] || [''])[0]} ic={(NSRC[s] || [])[1]} />;
 const OAVC = ['var(--acc)', '#017e84', '#a24689', '#2c7be5', '#e9a03b', '#00a09d', '#d23f3a', '#6c757d'];
@@ -39,16 +40,21 @@ const CrmLeadsPage = () => {
   const [selIds, setSelIds] = useState([]);
   const [pop, setPop, togglePop] = usePop();
   const [dx, setDx] = useState({});
+  const [cfx, setCfx] = useState({ k: 'city', op: 'has', v: '', v2: '' }); // Add Custom Filter form
+  const [favName, setFavName] = useState('');
+  const [myFavs, setMyFavs] = useState(() => { try { return JSON.parse(localStorage.getItem('crm-lead-favs') || '[]'); } catch (e) { return []; } });
+  const saveFavs = (l) => { setMyFavs(l); try { localStorage.setItem('crm-lead-favs', JSON.stringify(l)); } catch (e) { /* private mode */ } };
   const [gc, setGc] = useState({});
   const [pv, setPv] = useState('source');
   const [dlg, setDlg] = useState(null);
 
   // column filters (list view) on top of the search / filters / favourites
-  const rows = useMemo(() => {
-    const l = odList(leads, st, me);
-    const cf = Object.entries(st.cf || {}).filter(([, v]) => v);
-    return cf.length ? l.filter((n) => cf.every(([k, v]) => String(k === 'received' ? fdt(nval(n, k)) : nval(n, k) ?? '').toLowerCase().includes(v.toLowerCase()))) : l;
-  }, [leads, st, me]);
+  // spreadsheet-style: each column keeps the ticked values (st.cf[k] = list of values; empty = all)
+  const cfUsed = Object.entries(st.cf || {}).filter(([, v]) => Array.isArray(v) && v.length);
+  const base = useMemo(() => odList(leads, st, me), [leads, st, me]);
+  const rows = useMemo(() => (cfUsed.length ? base.filter((n) => cfUsed.every(([k, v]) => cfPass(nval(n, k), v))) : base),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base, st.cf]);
   const tot = rows.length;
   const pages = Math.max(1, Math.ceil(tot / st.per));
   const page = Math.min(st.page, pages);
@@ -80,9 +86,11 @@ const CrmLeadsPage = () => {
   /* ── control panel ── */
   const facets = (
     <>
-      {st.f.length > 0 && <span className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{st.f.map(flab).join(' or ')}<button type="button" onClick={() => patchNl({ f: [] })} aria-label="Remove filters"><I n="x" /></button></span>}
+      {fsections().map((sec) => { const on = st.f.filter((x) => sec.includes(x)); if (!on.length) return null; const head = fil.find((x) => x && x[2] && x[2].some((y) => y[0] === on[0])); return (
+        <span key={sec[0]} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{head ? `${head[1]}: ${on.map((x) => head[2].find((y) => y[0] === x)[1]).join(' or ')}` : on.map(flab).join(' or ')}<button type="button" onClick={() => patchNl({ f: st.f.filter((x) => !sec.includes(x)), page: 1 })} aria-label="Remove this filter"><I n="x" /></button></span>); })}
+      {(st.cust || []).map((c, i) => <span key={`c${i}`} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{custLabel(c)}<button type="button" onClick={() => patchNl({ cust: st.cust.filter((_, j) => j !== i), page: 1 })} aria-label="Remove custom filter"><I n="x" /></button></span>)}
       {st.g && <span className="ofac"><span style={{ color: '#017e84', display: 'flex' }}><I n="layers" /></span>{glab(st.g)}<button type="button" onClick={() => patchNl({ g: '' })} aria-label="Remove grouping"><I n="x" /></button></span>}
-      {st.fav && <span className="ofac"><span style={{ color: '#e9a03b', display: 'flex' }}><I n="star" /></span>{ODFAV.find((x) => x[0] === st.fav)[1]}<button type="button" onClick={() => patchNl({ fav: '' })} aria-label="Remove favourite"><I n="x" /></button></span>}
+      {st.fav && <span className="ofac"><span style={{ color: '#e9a03b', display: 'flex' }}><I n="star" /></span>{(ODFAV.find((x) => x[0] === st.fav) || [])[1] || (myFavs.find((x) => x.id === st.fav) || {}).name || st.fav}<button type="button" onClick={() => patchNl({ fav: '' })} aria-label="Remove favourite"><I n="x" /></button></span>}
     </>
   );
   const searchBox = (
@@ -94,16 +102,32 @@ const CrmLeadsPage = () => {
         <div className="odrop osp">
           <div><h6><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>Filters</h6>
             {fil.map((x, i) => (!x ? <div key={`s${i}`} className="osep" /> : x[2] ? dxBtn(x, x[2].some((y) => st.f.includes(y[0]))) : fi('f', x[0], x[1], st.f.includes(x[0]))))}
-            <div className="osep" /><button type="button" className="oi" onClick={() => toast('Custom filter: choose a field, a condition and a value')}>Add Custom Filter</button>
+            <div className="osep" /><button type="button" className={`oi ${(st.cust || []).length ? 'on' : ''}`} onClick={() => setDx((d) => ({ ...d, cust: !d.cust }))}>Add Custom Filter<I n={dx.cust ? 'chevron-up' : 'chevron-down'} /></button>
+            {dx.cust && (() => { const fd = NFIELDS.find((x) => x[0] === cfx.k) || NFIELDS[0]; const ops = NOPS[fd[2]]; const op = ops.some((o) => o[0] === cfx.op) ? cfx.op : ops[0][0]; const needV = !['set', 'unset'].includes(op); const typ = fd[2] === 'd' ? 'date' : fd[2] === 'n' ? 'number' : 'text';
+              const add = () => { if (needV && !String(cfx.v).trim()) { toast('Enter a value'); return; } patchNl({ cust: [...(st.cust || []), { k: fd[0], op, v: cfx.v, v2: cfx.v2 }], page: 1 }); setCfx((x) => ({ ...x, v: '', v2: '' })); };
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '6px 6px 8px' }}>
+                  <select className="field" style={{ height: 28 }} value={fd[0]} onChange={(e) => setCfx((x) => ({ ...x, k: e.target.value, op: '', v: '', v2: '' }))} aria-label="Field">{NFIELDS.map((x) => <option key={x[0]} value={x[0]}>{x[1]}</option>)}</select>
+                  <select className="field" style={{ height: 28 }} value={op} onChange={(e) => setCfx((x) => ({ ...x, op: e.target.value }))} aria-label="Condition">{ops.map((o) => <option key={o[0]} value={o[0]}>{o[1]}</option>)}</select>
+                  {needV && <input className="field" style={{ height: 28 }} type={typ} value={cfx.v} placeholder="Value" aria-label="Value" onChange={(e) => setCfx((x) => ({ ...x, v: e.target.value }))} onKeyDown={(e) => e.key === 'Enter' && add()} />}
+                  {needV && op === 'between' && <input className="field" style={{ height: 28 }} type="date" value={cfx.v2} aria-label="To date" onChange={(e) => setCfx((x) => ({ ...x, v2: e.target.value }))} />}
+                  <button type="button" className="btn p xs" onClick={add}><I n="plus" />Apply filter</button>
+                </div>
+              ); })()}
           </div>
           <div><h6><span style={{ color: '#017e84', display: 'flex' }}><I n="layers" /></span>Group By</h6>
             {ODGRP.map((x, i) => (!x ? <div key={`g${i}`} className="osep" /> : x[2] ? dxBtn(x, x[2].some((y) => y[0] === st.g)) : fi('g', x[0], x[1], st.g === x[0])))}
-            <div className="osep" /><button type="button" className="oi" onClick={() => toast('Group by a custom property of the lead')}>Properties<I n="chevron-down" /></button>
-            <div className="osep" /><button type="button" className="oi" onClick={() => toast('Group by any other field of the lead')}>Add Custom Group<I n="chevron-down" /></button>
+            <div className="osep" /><button type="button" className={`oi ${['stage', 'priority', 'product', 'dealType', 'industry', 'lostReason'].includes(st.g) ? 'on' : ''}`} onClick={() => setDx((d) => ({ ...d, props: !d.props }))}>Properties<I n={dx.props ? 'chevron-up' : 'chevron-down'} /></button>
+            {dx.props && [['stage', 'Stage'], ['priority', 'Priority'], ['product', 'Requirement'], ['dealType', 'Type of Deal'], ['industry', 'Industry'], ['lostReason', 'Lost Reason']].map(([val, l]) => fi('g', val, l, st.g === val, 'sub'))}
+            <div className="osep" /><button type="button" className="oi" onClick={() => setDx((d) => ({ ...d, cgrp: !d.cgrp }))}>Add Custom Group<I n={dx.cgrp ? 'chevron-up' : 'chevron-down'} /></button>
+            {dx.cgrp && <div style={{ padding: '6px 6px 8px' }}><select className="field" style={{ height: 28 }} value={NFIELDS.some((x) => x[0] === st.g) ? st.g : ''} onChange={(e) => patchNl({ g: e.target.value, page: 1 })} aria-label="Group by field"><option value="">Choose a field…</option>{NFIELDS.filter((x) => x[2] !== 'd').map((x) => <option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></div>}
           </div>
           <div><h6><span style={{ color: '#e9a03b', display: 'flex' }}><I n="star" /></span>Favorites</h6>
             {ODFAV.map(([val, l]) => <div key={val} className="row" style={{ gap: 0 }}>{fi('fav', val, l, st.fav === val)}<button type="button" className="oib" onClick={() => toast('This favourite is built in and cannot be deleted')} aria-label={`Delete ${l}`}><I n="trash-2" /></button></div>)}
-            <div className="osep" /><button type="button" className="oi" onClick={() => toast('The current search, filters and grouping are saved as a favourite')}>Save current search<I n="chevron-down" /></button>
+            {myFavs.map((x) => <div key={x.id} className="row" style={{ gap: 0 }}><button type="button" className={`oi ${st.fav === x.id ? 'on' : ''}`} onClick={() => patchNl(st.fav === x.id ? { fav: '' } : { ...x.s, fav: x.id, page: 1 })}>{x.name}</button><button type="button" className="oib" onClick={() => { saveFavs(myFavs.filter((y) => y.id !== x.id)); if (st.fav === x.id) patchNl({ fav: '' }); toast(`${x.name} deleted`); }} aria-label={`Delete ${x.name}`}><I n="trash-2" /></button></div>)}
+            <div className="osep" /><button type="button" className="oi" onClick={() => setDx((d) => ({ ...d, save: !d.save }))}>Save current search<I n={dx.save ? 'chevron-up' : 'chevron-down'} /></button>
+            {dx.save && (() => { const save = () => { const name = favName.trim(); if (!name) { toast('Give the search a name'); return; } const id = `my-${Date.now()}`; saveFavs([...myFavs, { id, name, s: { f: st.f, g: st.g, q: st.q, lstg: st.lstg, cust: st.cust || [], cf: st.cf } }]); patchNl({ fav: id }); setFavName(''); setDx((d) => ({ ...d, save: false })); toast(`Saved as ${name}`); };
+              return <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '6px 6px 8px' }}><input className="field" style={{ height: 28 }} value={favName} placeholder="Name, e.g. Hyderabad December leads" aria-label="Favourite name" onChange={(e) => setFavName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} /><button type="button" className="btn p xs" onClick={save}><I n="star" />Save</button></div>; })()}
           </div>
         </div>
       )}
@@ -174,6 +198,7 @@ const CrmLeadsPage = () => {
           <button type="button" className="oib" disabled={page === pages} onClick={() => patchNl({ page: page + 1 })} title="Next" aria-label="Next page"><I n="chevron-right" /></button>
           <button type="button" className="oib" disabled={page === pages} onClick={() => patchNl({ page: pages })} title="Last page" aria-label="Last page"><I n="chevrons-right" /></button>
         </div>
+        {v === 'list' && <FilterToggle on={!!st.cfOn} count={cfUsed.length} onClick={() => patchNl({ cfOn: !st.cfOn, cf: st.cfOn ? {} : st.cf, page: 1 })} />}
         <div className="ovs">{VIEWS.map(([val, ic, l]) => <button type="button" key={val} className={v === val ? 'on' : ''} onClick={() => { patchNl({ view: val }); setPop(null); }} title={l} aria-label={`${l} view`}><I n={ic} /></button>)}</div>
       </div>
     </div>
@@ -211,6 +236,14 @@ const CrmLeadsPage = () => {
   const colPop = pop === 'cols' && (
       <div className="odrop ocolp" data-pop style={{ textAlign: 'left', position: 'absolute', right: 12, top: 118, zIndex: 30, maxHeight: 'calc(100% - 130px)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
         <div className="sm muted" style={{ padding: '2px 4px 6px' }}>Show, hide and arrange columns</div>
+        <div className="ocolr" style={{ justifyContent: 'space-between' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, flex: 1, fontWeight: 600 }}>
+            <input type="checkbox" id="oc-all" checked={st.order.every((k) => st.vis[k])} ref={(el) => { if (el) el.indeterminate = st.order.some((k) => st.vis[k]) && !st.order.every((k) => st.vis[k]); }}
+              onChange={(e) => patchNl({ vis: e.target.checked ? Object.fromEntries(st.order.map((k) => [k, 1])) : { name: 1 } })} /> Select all
+          </label>
+          <button type="button" className="btn g xs" onClick={() => patchNl({ vis: { ...NL0.vis }, order: [...NL0.order] })} title="Back to the default columns">Reset</button>
+        </div>
+        <div className="osep" />
         {st.order.map((k, i) => (
           <div key={k} className="ocolr">
             <input type="checkbox" id={`oc-${k}`} checked={!!st.vis[k]} onChange={(e) => patchNl({ vis: { ...st.vis, [k]: e.target.checked ? 1 : 0 } })} />
@@ -254,7 +287,7 @@ const CrmLeadsPage = () => {
             {cols.map((k) => <th key={k} className="srt" onClick={() => patchNl({ sk: k, sd: st.sk === k ? -st.sd : 1 })}>{COLS[k]}<span className="ar">{st.sk === k ? (st.sd > 0 ? '▲' : '▼') : ''}</span></th>)}
             <th style={{ width: 34, textAlign: 'right', position: 'relative' }} data-pop><button type="button" className="oib" onClick={() => togglePop('cols')} title="Optional columns" aria-label="Optional columns"><I n="sliders-horizontal" /></button></th>
           </tr>
-          {st.cfOn && <tr className="ocf"><th />{cols.map((k) => <th key={k}><input value={st.cf[k] || ''} placeholder="Filter" aria-label={`Filter ${COLS[k]}`} onChange={(e) => patchNl({ cf: { ...st.cf, [k]: e.target.value }, page: 1 })} /></th>)}<th /></tr>}
+          {st.cfOn && <tr className="ocf"><th />{cols.map((k) => <th key={k}><ColMenu label={COLS[k]} sel={Array.isArray(st.cf[k]) ? st.cf[k] : []} values={() => cfValuesFor(base, nval, st.cf, k)} onSel={(v) => patchNl({ cf: { ...st.cf, [k]: v }, page: 1 })} sortDir={st.sk === k ? st.sd : 0} onSort={(d) => patchNl(d ? { sk: k, sd: d } : { sk: 'created', sd: -1 })} /></th>)}<th /></tr>}
         </thead>
         <tbody>{body.length ? body : <tr><td colSpan={span}><div className="empty">{leadsLoaded ? 'No leads found. Try removing a filter.' : 'Loading…'}</div></td></tr>}</tbody>
       </table></div>

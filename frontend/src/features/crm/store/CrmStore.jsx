@@ -7,10 +7,10 @@ const Ctx = createContext(null);
 export const useCrm = () => useContext(Ctx);
 
 // UI state that the mockup keeps between screens (S.nl / S.od): filters, grouping, view, page...
-const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
+export const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
   // list columns (requirement doc: Lead, Email, City, Country, Salesperson, Sales Team; more can be shown)
   order: ['name', 'email', 'city', 'country', 'sp', 'team', 'product', 'source', 'stage', 'next', 'received', 'created', 'contact', 'phone', 'campaign', 'priority', 'prob'],
-  vis: { name: 1, email: 1, city: 1, country: 1, sp: 1, team: 1 }, cf: {}, cfOn: false };
+  vis: { name: 1, email: 1, city: 1, country: 1, sp: 1, team: 1 }, cf: {}, cfOn: true, cust: [] };
 
 export const CrmStore = ({ children }) => {
   const [leads, setLeads] = useState([]);

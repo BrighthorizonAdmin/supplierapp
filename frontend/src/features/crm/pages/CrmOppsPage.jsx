@@ -1,5 +1,6 @@
 // Buvvas CRM — Opportunities list (port of the mockup's V['crm-opps']).
 import { useMemo, useState } from 'react';
+import { useColFilter, FilterToggle, FilterRow, NoMatchRow } from '../ui/ColFilter';
 import { useNavigate } from 'react-router-dom';
 import { I, Pill, Person, Btn, Head, Seg, Drawer, Note, fdate, iso, useToast } from '../ui/kit';
 import { useSelector } from 'react-redux';
@@ -27,13 +28,15 @@ const CrmOppsPage = () => {
   const [page, setPage] = useState(1);
   const [sel, setSel] = useState([]);
   const [msg, setMsg] = useState(null); // { ids, em }
+  const cf = useColFilter('opps');
 
   const list = useMemo(() => {
     let l = opps.filter((o) => o.stage !== 'Lost' && (f === 'All' || o.stage === f));
     if (myAct && myId) l = l.filter((o) => String(o.salesperson?._id || o.salesperson || '') === String(myId) || (o.activities || []).some((a) => String(a.assignedTo?._id || a.assignedTo || '') === String(myId)));
     if (q) { const qq = q.toLowerCase(); l = l.filter((o) => [o.name, o.contactName, o.email, o.phone, o.salesperson?.name, o.city, o.oppCode].join(' ').toLowerCase().includes(qq)); }
-    return l;
-  }, [opps, f, q, myAct, myId]);
+    return cf.apply(l, (o, k) => ({ sp: o.salesperson?.name || 'Unassigned', name: o.name, contact: o.contactName, email: o.locked ? '' : o.email, rev: o.expectedRevenue || 0, stage: o.stage, upd: o.lastUpdate || '', by: o.lastBy || 'System' }[k]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opps, f, q, myAct, myId, cf.f]);
   const tot = list.length;
   const pages = Math.max(1, Math.ceil(tot / PER));
   const pg = Math.min(page, pages);
@@ -72,19 +75,22 @@ const CrmOppsPage = () => {
           <button type="button" className="oib" disabled={pg === pages} onClick={() => setPage(pg + 1)} aria-label="Next page"><I n="chevron-right" /></button>
           <button type="button" className="oib" disabled={pg === pages} onClick={() => setPage(pages)} aria-label="Last page"><I n="chevrons-right" /></button>
         </div>
+        <FilterToggle on={cf.on} count={cf.count} onClick={() => { cf.setOn(!cf.on); setPage(1); }} />
         <div className="ovs"><button type="button" className="on" title="List" aria-label="List view"><I n="list" /></button><button type="button" title="Kanban (Pipeline)" aria-label="Kanban view" onClick={() => navigate('/crm/pipeline')}><I n="layout-grid" /></button></div>
       </div>
     </div>
   );
 
   const toggle = (id, on) => setSel((s) => (on ? [...new Set([...s, id])] : s.filter((x) => x !== id)));
-  const table = rows.length ? (
+  const table = rows.length || cf.active ? (
     <div className="tw" data-fs=""><table className="tbl">
       <thead><tr>
         <th><input type="checkbox" id="op-all" checked={all} onChange={(e) => setSel((s) => (e.target.checked ? [...new Set([...s, ...rows.map((o) => o._id)])] : s.filter((x) => !rows.some((o) => o._id === x))))} aria-label="Select all" /></th>
         <th>Salesperson</th><th>Opportunity</th><th>Contact Name</th><th>Email</th><th className="r">Expected Revenue</th><th>Stage</th><th>Type</th><th>Last Stage Update</th><th>Messages</th><th>Last Updated by</th><th />
-      </tr></thead>
-      <tbody>{rows.map((o) => {
+      </tr>
+      {cf.on && <FilterRow cf={cf} lead={1} trail={1} onChange={() => setPage(1)} cols={[['sp', 'Salesperson'], ['name', 'Opportunity'], ['contact', 'Contact Name'], ['email', 'Email'], ['rev', 'Expected Revenue'], ['stage', 'Stage'], null, ['upd', 'Last Stage Update'], null, ['by', 'Last Updated by']]} />}
+      </thead>
+      <tbody>{!rows.length && <NoMatchRow span={12} onClear={cf.clear} />}{rows.map((o) => {
         const d = o.lastUpdate ? new Date(o.lastUpdate) : null;
         return (
           <tr key={o._id} className={`click ${o.locked ? 'lock' : ''}`} onClick={() => open(o)}>
