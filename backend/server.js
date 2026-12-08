@@ -282,6 +282,8 @@ const seedDefaultRoles = async () => {
 const startServer = async () => {
   await connectDB();
   await seedDefaultRoles();
+  await require('./modules/inventory/serialStock.service').raiseStockToSerials()
+    .catch((err) => logger.error(`Stock / serial check failed: ${err.message}`));
   const httpServer = http.createServer(app);
   initSocket(httpServer);
 
