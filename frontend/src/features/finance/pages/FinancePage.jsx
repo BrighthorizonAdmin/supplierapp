@@ -7,12 +7,10 @@ import {
 } from 'recharts';
 import {
   Download, Calendar, CheckCircle, Clock, AlertCircle,
-  MoreVertical, TrendingUp, ChevronDown, Wallet, IndianRupee, HandCoins, CreditCard,
+  MoreVertical, TrendingUp, ChevronDown,
 } from 'lucide-react';
 import { format, subDays, subMonths, subYears } from 'date-fns';
 import api from '../../../services/api';
-import PageHeader from '../../../components/ui/PageHeader';
-import KPICard from '../../../components/ui/KPICard';
  
 const PERIODS = [
   { label: 'Last 30 Days', value: '30d' },
@@ -170,52 +168,111 @@ const FinancePage = () => {
   ];
  
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
  
-      <PageHeader icon={Wallet} title="Finance overview" subtitle="Revenue, outstanding dues and cash flow">
-        {/* Period filter dropdown */}
-        <div className="relative" ref={periodMenuRef}>
+      {/* ── Header ── */}
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-slate-900">Finance Overview</h1>
+        <div className="flex items-center gap-2">
+          {/* Period filter dropdown */}
+          <div className="relative" ref={periodMenuRef}>
+            <button
+              onClick={() => setShowPeriodMenu((v) => !v)}
+              className="btn-secondary flex items-center gap-2 text-sm py-2 px-3"
+            >
+              <Calendar size={14} /> {periodLabel} <ChevronDown size={12} />
+            </button>
+            {showPeriodMenu && (
+              <div className="absolute right-0 top-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg z-10 min-w-[150px]">
+                {PERIODS.map((p) => (
+                  <button
+                    key={p.value}
+                    onClick={() => { setPeriod(p.value); setShowPeriodMenu(false); }}
+                    className={`w-full text-left px-4 py-2.5 text-sm hover:bg-slate-50 first:rounded-t-xl last:rounded-b-xl ${period === p.value ? 'font-semibold text-primary-600' : 'text-slate-700'}`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+ 
+          {/* Export CSV */}
           <button
-            onClick={() => setShowPeriodMenu((v) => !v)}
-            className="btn-secondary flex items-center gap-2 text-sm py-2 px-3"
+            onClick={handleExport}
+            disabled={exporting}
+            className="btn-secondary flex items-center gap-2 text-sm py-2 px-3 disabled:opacity-50"
           >
-            <Calendar size={14} /> {periodLabel} <ChevronDown size={12} />
+            <Download size={14} /> {exporting ? 'Exporting…' : 'Export'}
           </button>
-          {showPeriodMenu && (
-            <div className="absolute right-0 top-full mt-1 card shadow-lg z-10 min-w-[150px]">
-              {PERIODS.map((p) => (
-                <button
-                  key={p.value}
-                  onClick={() => { setPeriod(p.value); setShowPeriodMenu(false); }}
-                  className={`w-full text-left px-4 py-2.5 text-sm hover:bg-slate-50 first:rounded-t-xl last:rounded-b-xl ${period === p.value ? 'font-semibold text-primary-600' : 'text-slate-700'}`}
-                >
-                  {p.label}
-                </button>
-              ))}
-            </div>
-          )}
+        </div>
+      </div>
+ 
+      {/* ── KPI cards ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+ 
+        {/* 1 – Total Revenue (highlighted card) */}
+        <div className="bg-primary-600 rounded-2xl p-5 text-white shadow-sm">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-primary-200 mb-2">
+            Total Revenue
+          </p>
+          <p className="text-2xl font-bold leading-tight mb-3">
+            {fmt(stats?.totalRevenue)}
+          </p>
+          <div className="flex items-center gap-1 text-xs text-primary-200">
+            <TrendingUp size={12} />
+            <span>+14.2% vs last month</span>
+          </div>
         </div>
  
-        <button onClick={handleExport} disabled={exporting} className="btn-primary">
-          <Download size={15} /> {exporting ? 'Exporting…' : 'Export'}
-        </button>
-      </PageHeader>
-
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-        <KPICard title="Total revenue" value={fmt(stats?.totalRevenue)} icon={IndianRupee} color="blue" subtitle="+14.2% vs last month" />
-        <KPICard title="Outstanding" value={fmt(outstanding)} icon={Clock} color="yellow" subtitle="+8.3% pending" />
-        <KPICard title="Paid this month" value={fmt(stats?.netRevenue)} icon={HandCoins} color="green" subtitle="+11.8% vs last month" />
-        <KPICard title="Credit available" value={fmt((stats?.totalRevenue || 0) - (stats?.netRevenue || 0))} icon={CreditCard} color="purple" subtitle="Limit unchanged" />
+        {/* 2 – Outstanding */}
+        <div className="card p-5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">
+            Outstanding
+          </p>
+          <p className="text-2xl font-bold text-slate-900 leading-tight mb-3">
+            {fmt(outstanding)}
+          </p>
+          <div className="flex items-center gap-1 text-xs text-green-600">
+            <TrendingUp size={12} />
+            <span>+8.3% Pending</span>
+          </div>
+        </div>
+ 
+        {/* 3 – Paid This Month */}
+        <div className="card p-5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">
+            Paid This Month
+          </p>
+          <p className="text-2xl font-bold text-slate-900 leading-tight mb-3">
+            {fmt(stats?.netRevenue)}
+          </p>
+          <div className="flex items-center gap-1 text-xs text-green-600">
+            <TrendingUp size={12} />
+            <span>+11.8% vs last month</span>
+          </div>
+        </div>
+ 
+        {/* 4 – Credit Available */}
+        <div className="card p-5">
+          <p className="text-[10px] font-bold uppercase tracking-widest text-slate-400 mb-2">
+            Credit Available
+          </p>
+          <p className="text-2xl font-bold text-slate-900 leading-tight mb-3">
+            {fmt((stats?.totalRevenue || 0) - (stats?.netRevenue || 0))}
+          </p>
+          <p className="text-xs text-slate-400">Limit unchanged</p>
+        </div>
       </div>
-
+ 
       {/* ── Cash Flow + Payment Status ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
  
         {/* Cash Flow chart */}
-        <div className="card p-4 lg:col-span-3">
+        <div className="card p-5 lg:col-span-3">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="section-title">Cash Flow</h2>
+              <h2 className="font-semibold text-slate-900">Cash Flow</h2>
               <p className="text-xs text-slate-400 mt-0.5">Last 6 months</p>
             </div>
             <div className="flex items-center bg-slate-100 rounded-lg p-1 gap-0.5">
@@ -255,9 +312,9 @@ const FinancePage = () => {
         </div>
  
         {/* Payment Status */}
-        <div className="card p-4 lg:col-span-2">
+        <div className="card p-5 lg:col-span-2">
           <div className="mb-4">
-            <h2 className="section-title">Payment Status</h2>
+            <h2 className="font-semibold text-slate-900">Payment Status</h2>
             <p className="text-xs text-slate-400 mt-0.5">Last 6 months</p>
           </div>
           <div className="space-y-3">
@@ -282,8 +339,8 @@ const FinancePage = () => {
  
       {/* ── Recent Transactions ── */}
       <div className="card overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-4 border-b border-slate-100">
-          <h2 className="section-title">Recent Transactions</h2>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+          <h2 className="font-semibold text-slate-900">Recent Transactions</h2>
           <button className="text-sm font-medium text-primary-600 hover:underline" onClick={() => navigate('/payments')}>
             View All
           </button>
@@ -301,7 +358,7 @@ const FinancePage = () => {
                   {['Transaction ID','Date',/* 'Description', */'Type','Amount','Status'/* ,'Actions' */].map((h) => (
                     <th
                       key={h}
-                      className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wide whitespace-nowrap"
+                      className="px-5 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wide whitespace-nowrap"
                     >
                       {h}
                     </th>
@@ -311,7 +368,7 @@ const FinancePage = () => {
               <tbody className="divide-y divide-slate-100">
                 {transactions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">
+                    <td colSpan={7} className="px-5 py-12 text-center text-slate-400 text-sm">
                       No transactions found
                     </td>
                   </tr>
@@ -321,19 +378,19 @@ const FinancePage = () => {
                     <tr key={txn._id} className="hover:bg-slate-50 transition-colors">
  
                       {/* Transaction ID */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-5 py-3.5">
                         <span className="font-mono text-xs font-semibold text-slate-700">
                           {txn.paymentNumber || `#${txn._id?.slice(-8)}`}
                         </span>
                       </td>
  
                       {/* Date */}
-                      <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">
+                      <td className="px-5 py-3.5 text-slate-600 whitespace-nowrap">
                         {txn.createdAt ? format(new Date(txn.createdAt), 'dd MMM yyyy') : '—'}
                       </td>
  
                       {/* Description */}
-                      {/* <td className="px-4 py-3.5">
+                      {/* <td className="px-5 py-3.5">
                         <p className="font-medium text-slate-800">{txn.dealerId?.businessName || '—'}</p>
                         {txn.invoiceId?.invoiceNumber && (
                           <p className="text-xs text-slate-400 mt-0.5">Invoice: {txn.invoiceId.invoiceNumber}</p>
@@ -341,19 +398,19 @@ const FinancePage = () => {
                       </td> */}
  
                       {/* Type (method) */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-5 py-3.5">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize bg-blue-100 text-blue-700">
                           {txn.method || 'payment'}
                         </span>
                       </td>
  
                       {/* Amount */}
-                      <td className="px-4 py-3.5 font-semibold text-slate-800 whitespace-nowrap">
+                      <td className="px-5 py-3.5 font-semibold text-slate-800 whitespace-nowrap">
                         {fmt(txn.amount)}
                       </td>
  
                       {/* Status */}
-                      <td className="px-4 py-3.5">
+                      <td className="px-5 py-3.5">
                         <span className={`text-xs font-semibold ${
                           statusKey === 'confirmed' ? 'text-green-600' :
                           statusKey === 'pending'   ? 'text-amber-600' :
@@ -367,7 +424,7 @@ const FinancePage = () => {
                       </td>
  
                       {/* Actions */}
-                      {/* <td className="px-4 py-3.5">
+                      {/* <td className="px-5 py-3.5">
                         <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors">
                           <MoreVertical size={15} />
                         </button>
@@ -381,7 +438,7 @@ const FinancePage = () => {
         )}
  
         {/* Pagination footer */}
-        <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100">
+        <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100">
           <p className="text-xs text-slate-500">
             {transactions.length === 0 ? '0' : `${(txnPage - 1) * TXN_LIMIT + 1}–${Math.min(txnPage * TXN_LIMIT, txnTotal)}`} of {txnTotal} items
           </p>

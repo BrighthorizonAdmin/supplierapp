@@ -154,7 +154,7 @@ const ImageUploader = ({ images, onChange, onDeleteExisting, onSetPrimaryExistin
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors
+        className={`border-2 border-dashed rounded-lg p-5 text-center cursor-pointer transition-colors
           ${dragging ? 'border-primary-500 bg-primary-50' : 'border-gray-300 hover:border-primary-400 hover:bg-gray-50'}`}
       >
         <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFiles} />
@@ -345,7 +345,7 @@ const InterfaceGroupEditor = ({ group, onUpdate, onRemoveGroup }) => {
           />
         </div>
         {error && <p className="text-red-500 text-xs">{error}</p>}
-        <button type="button" onClick={addOption} className="btn-primary text-sm py-1.5 px-4">
+        <button type="button" onClick={addOption} className="btn-primary inline-flex items-center justify-center gap-2 text-sm text-sm py-1.5 px-4">
           + Add Option
         </button>
       </div>
@@ -677,7 +677,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
   return (
     <Modal isOpen={true} onClose={() => navigate('/products')} title={isEdit ? 'Edit Product' : 'Add New Product'} size="xl">
-      <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-3.5">
+      <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-5">
         {/* ── Tabs ── */}
         <div className="-mt-1 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1" role="tablist">
           {FORM_TABS.map(({ key, label, icon: Icon }) => {
@@ -691,7 +691,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                 aria-selected={active}
                 onClick={() => setTab(key)}
                 className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${
-                  active ? 'bg-white font-semibold text-primary-700 shadow-card' : 'text-slate-600 hover:text-slate-900'
+                  active ? 'bg-white font-semibold text-primary-700 shadow-sm' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <Icon size={15} />
@@ -705,8 +705,8 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
         </div>
 
         {/* ══ Details ══ */}
-        <div className={tab === 'details' ? 'space-y-3.5' : 'hidden'}>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className={tab === 'details' ? 'space-y-5' : 'hidden'}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
 
           {/* ── Left ── */}
           <div className="flex flex-col gap-4">
@@ -976,10 +976,10 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
         </div>
 
         {/* ══ SEO & images ══ */}
-        <div className={tab === 'seo' ? 'space-y-3.5' : 'hidden'}>
+        <div className={tab === 'seo' ? 'space-y-5' : 'hidden'}>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">Search preview</p>
-            <p className="truncate text-[13px] text-emerald-700">buvvas.com › products › {(nameValue || 'product').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}</p>
+            <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Search preview</p>
+            <p className="truncate text-sm text-emerald-700">buvvas.com › products › {(nameValue || 'product').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}</p>
             <p className="truncate text-lg leading-snug text-[#1a0dab]">{previewTitle}</p>
             <p className="line-clamp-2 text-sm text-slate-600">{previewDescription}</p>
           </div>
@@ -1102,7 +1102,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
               type="button"
               disabled={faqFields.length >= MAX_FAQS}
               onClick={() => appendFaq({ question: '', answer: '' })}
-              className="btn-secondary"
+              className="btn-secondary inline-flex items-center justify-center gap-2 text-sm"
             >
               <Plus size={15} /> Add FAQ
             </button>
@@ -1125,7 +1125,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                   <div key={field.id} className="rounded-xl border border-slate-200 bg-white p-3">
                     <div className="mb-2 flex items-center gap-2">
                       <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-700">{index + 1}</span>
-                      <span className="flex-1 text-xs font-semibold uppercase tracking-[0.07em] text-slate-400">Question</span>
+                      <span className="flex-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Question</span>
                       <button type="button" disabled={index === 0} onClick={() => moveFaq(index, index - 1)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30" title="Move up">↑</button>
                       <button type="button" disabled={index === faqFields.length - 1} onClick={() => moveFaq(index, index + 1)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30" title="Move down">↓</button>
                       <button type="button" onClick={() => removeFaq(index)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" title="Remove FAQ">
@@ -1161,8 +1161,8 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
         {/* ── Actions ── */}
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
-          <button type="button" onClick={() => navigate('/products')} className="btn-secondary">Cancel</button>
-          <button type="submit" disabled={loading} className="btn-primary">
+          <button type="button" onClick={() => navigate('/products')} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm">Cancel</button>
+          <button type="submit" disabled={loading} className="btn-primary inline-flex items-center justify-center gap-2 text-sm">
             {loading ? 'Saving...' : isEdit ? 'Update Product' : 'Add Product'}
           </button>
         </div>

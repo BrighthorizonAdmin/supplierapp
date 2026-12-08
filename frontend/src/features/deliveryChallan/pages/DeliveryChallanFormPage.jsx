@@ -176,14 +176,14 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
     <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl flex flex-col" style={{ maxHeight: '85vh' }}>
 
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h2 className="text-lg font-bold text-gray-800">Add Items to Bill</h2>
           <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
             <X size={18} className="text-gray-500" />
           </button>
         </div>
 
-        <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-200">
+        <div className="flex items-center gap-3 px-6 py-3 border-b border-gray-200">
           <div className={`flex-1 flex items-center gap-2 border rounded-lg px-3 py-2 transition-colors ${showScan ? 'border-indigo-400 bg-indigo-50' : 'border-gray-300 focus-within:border-indigo-400'}`}>
             {showScan ? <QrCode size={14} className="text-indigo-500 flex-shrink-0" /> : <Search size={14} className="text-gray-400 flex-shrink-0" />}
             <input
@@ -226,7 +226,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
           )}
         </div>
         {showScan && scanError && (
-          <div className="px-5 py-2 bg-red-50 border-b border-red-100">
+          <div className="px-6 py-2 bg-red-50 border-b border-red-100">
             <p className="text-xs text-red-500">{scanError}</p>
           </div>
         )}
@@ -242,7 +242,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-white z-10">
                 <tr className="border-b border-gray-200">
-                  <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500">Item Name</th>
+                  <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500">Item Name</th>
                   <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 w-32">Item Code</th>
                   <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 w-28">Stock</th>
                   <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 w-28">Sales Price</th>
@@ -258,7 +258,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                       const atMax = p.currentStockQty != null && qty >= remaining;
                       return (
                         <tr key={pid} className="bg-indigo-50">
-                          <td className="px-5 py-3 font-medium text-gray-800">{p.name}</td>
+                          <td className="px-6 py-3 font-medium text-gray-800">{p.name}</td>
                           <td className="px-4 py-3 text-center text-gray-500 text-xs">{p.productCode || '-'}</td>
                           <td className="px-4 py-3 text-center text-xs">
                             {p.currentStockQty != null ? <span className={remaining <= 0 ? 'text-red-500 font-semibold' : 'text-gray-500'}>{remaining} PCS</span> : '-'}
@@ -276,7 +276,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                       );
                     })
                   : filtered.length === 0
-                  ? <tr><td colSpan={5} className="px-5 py-8 text-center text-sm text-gray-400">No products found</td></tr>
+                  ? <tr><td colSpan={5} className="px-6 py-8 text-center text-sm text-gray-400">No products found</td></tr>
                   : filtered.map((p) => {
                       const qty        = selections[p._id] || 0;
                       const remaining  = getRemainingStock(p);
@@ -284,7 +284,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                       const outOfStock = p.currentStockQty != null && remaining <= 0;
                       return (
                         <tr key={p._id} className={`transition-colors ${qty > 0 ? 'bg-indigo-50' : outOfStock ? 'opacity-50' : 'hover:bg-gray-50'}`}>
-                          <td className="px-5 py-3 font-medium text-gray-800">{p.name}</td>
+                          <td className="px-6 py-3 font-medium text-gray-800">{p.name}</td>
                           <td className="px-4 py-3 text-center text-gray-500 text-xs">{p.productCode || '-'}</td>
                           <td className="px-4 py-3 text-center text-xs">
                             {p.currentStockQty != null ? <span className={remaining <= 0 ? 'text-red-500 font-semibold' : 'text-gray-500'}>{remaining} PCS</span> : '-'}
@@ -320,7 +320,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
           )}
         </div>
 
-        <div className="flex items-center justify-between px-5 py-4 border-t border-gray-200">
+        <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200">
           <div className="flex items-center gap-4 text-xs text-gray-400">
             <span className="font-semibold text-gray-500">Keyboard Shortcuts:</span>
             {showScan
@@ -333,11 +333,11 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
           </div>
           <div className="flex items-center gap-3">
             <span className="text-sm text-gray-400">{selectedCount} Item(s) Selected</span>
-            <button onClick={onClose} className="px-4 py-2 text-sm font-semibold text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">Cancel [ESC]</button>
+            <button onClick={onClose} className="px-5 py-2 text-sm font-semibold text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">Cancel [ESC]</button>
             <button
               onClick={handleAdd}
               disabled={selectedCount === 0}
-              className={`px-4 py-2 text-sm font-bold rounded-lg transition-colors ${selectedCount > 0 ? 'bg-gray-800 text-white hover:bg-gray-700' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}
+              className={`px-5 py-2 text-sm font-bold rounded-lg transition-colors ${selectedCount > 0 ? 'bg-gray-800 text-white hover:bg-gray-700' : 'bg-gray-200 text-gray-400 cursor-not-allowed'}`}
             >
               Add to Bill [F7]
             </button>
@@ -655,21 +655,21 @@ export default function DeliveryChallanFormPage() {
   };
 
   return (
-    <div className="flex flex-col overflow-hidden" style={{ height: '100%' }}>
+    <div className="bg-gray-50 flex flex-col overflow-hidden" style={{ height: 'calc(100vh - 148px)' }}>
 
       {/* Top bar */}
-      <div className="mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-4 py-3.5 shadow-card">
+      <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between flex-shrink-0 shadow-sm">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/delivery-challan')} className="btn-ghost p-2">
+          <button onClick={() => navigate('/delivery-challan')} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 transition-colors">
             <ArrowLeft size={18} />
           </button>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">{isEdit ? 'Edit delivery challan' : 'Create delivery challan'}</h1>
+          <h1 className="text-lg font-bold text-gray-800">{isEdit ? 'Edit Delivery Challan' : 'Create Delivery Challan'}</h1>
         </div>
         <div className="flex items-center gap-2">
           {isEdit && (
             <>
               <select
-                className="input w-auto"
+                className="text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none bg-white focus:border-indigo-400"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
               >
@@ -677,17 +677,17 @@ export default function DeliveryChallanFormPage() {
                 <option value="closed">Closed</option>
               </select>
               <button onClick={() => navigate(`/delivery-challan/${id}/print`)}
-                className="btn-secondary">
+                className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
                 <Printer size={14} /> Print
               </button>
             </>
           )}
           <button onClick={() => handleSave(true)} disabled={loading}
-            className="btn-secondary">
+            className="px-4 py-2 text-sm font-semibold text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50 transition-colors">
             Save &amp; New
           </button>
           <button onClick={() => handleSave(false)} disabled={loading}
-            className="btn-primary">
+            className="px-5 py-2 text-sm font-bold text-white bg-indigo-500 rounded-lg hover:bg-indigo-600 disabled:opacity-50 shadow transition-colors">
             {loading ? 'Saving…' : 'Save'}
           </button>
         </div>
@@ -697,7 +697,7 @@ export default function DeliveryChallanFormPage() {
 
         {/* Bill To + Ship To + Meta */}
         <div className="bg-white border-b border-gray-200 flex">
-          <div className="flex-1 p-5 border-r border-gray-200">
+          <div className="flex-1 p-6 border-r border-gray-200">
             <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Bill To</div>
             {errors.dealer && <p className="text-xs text-red-500 mb-2">{errors.dealer}</p>}
             {!dealer ? (
@@ -710,7 +710,7 @@ export default function DeliveryChallanFormPage() {
                     <span className="text-blue-500 font-semibold text-sm">+ Add Party</span>
                   </div>
                 ) : (
-                  <div className="absolute left-0 top-0 z-50 w-80 card shadow-2xl overflow-hidden">
+                  <div className="absolute left-0 top-0 z-50 w-80 bg-white border border-gray-200 rounded-xl shadow-2xl overflow-hidden">
                     <div className="p-2 border-b border-gray-100">
                       <div className="flex items-center gap-2 border border-gray-300 rounded-lg px-3 py-2 focus-within:border-indigo-400">
                         <input
@@ -779,7 +779,7 @@ export default function DeliveryChallanFormPage() {
           </div>
 
           {/* Ship To */}
-          <div className="flex-1 p-5 border-r border-gray-200">
+          <div className="flex-1 p-6 border-r border-gray-200">
             <div className="flex items-center justify-between mb-3">
               <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Ship To</div>
               <label className="flex items-center gap-1.5 cursor-pointer text-xs text-gray-500">
@@ -803,7 +803,7 @@ export default function DeliveryChallanFormPage() {
           </div>
 
           {/* Meta */}
-          <div className="w-80 p-4 flex-shrink-0">
+          <div className="w-80 p-5 flex-shrink-0">
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
                 <label className="text-xs text-gray-500 font-semibold block mb-1">Challan No:</label>
@@ -847,7 +847,7 @@ export default function DeliveryChallanFormPage() {
 
         {/* Items Table */}
         <div className="bg-white border-b border-gray-200">
-          {errors.items && <p className="text-xs text-red-500 px-4 pt-3">{errors.items}</p>}
+          {errors.items && <p className="text-xs text-red-500 px-5 pt-3">{errors.items}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm" style={{ minWidth: 920 }}>
               <thead>
@@ -975,7 +975,7 @@ export default function DeliveryChallanFormPage() {
         <div className="bg-white flex flex-wrap">
 
           {/* Left */}
-          <div className="flex-1 p-5 border-r border-gray-200" style={{ minWidth: 300, maxWidth: 780 }}>
+          <div className="flex-1 p-6 border-r border-gray-200" style={{ minWidth: 300, maxWidth: 780 }}>
             {!showNotes ? (
               <button onClick={() => setShowNotes(true)} className="flex items-center gap-1 text-sm font-semibold text-indigo-500 hover:underline mb-4">
                 <Plus size={14} /> Add Notes
@@ -1029,7 +1029,7 @@ export default function DeliveryChallanFormPage() {
           </div>
 
           {/* Right: Summary */}
-          <div className="flex-1 p-5" style={{ minWidth: 320 }}>
+          <div className="flex-1 p-6" style={{ minWidth: 320 }}>
 
             {/* Additional Charges */}
             <div className="border-b border-gray-100 pb-2 mb-1">

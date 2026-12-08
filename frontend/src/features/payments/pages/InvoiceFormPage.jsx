@@ -4,13 +4,14 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { createInvoice, updateInvoice, fetchInvoiceById, manageEditInvoice } from '../paymentSlice';
 import api from '../../../services/api';
+import AddPartyModal from '../components/AddPartyModal';
 import { fetchSettings } from '../../notifications/settingsSlice';
 import { resolveStateCode, isInterState, derivedGstRate, gstSummaryRows } from '../../../utils/gst';
 import { fetchDealers } from '../../dealer/dealerSlice';
 import { fetchProducts } from '../../products/productSlice';
 import {
   ArrowLeft, Settings, Plus, Trash2, X, Calendar, Search,
-  Edit2, Barcode, ChevronDown, CheckCircle2, Circle,
+  Barcode, ChevronDown, CheckCircle2, Circle,
 } from 'lucide-react';
 import { format, addDays, parseISO } from 'date-fns';
 
@@ -61,6 +62,24 @@ const calcSummary = (items, addlCharges, invoiceDisc, amtReceived, roundOff) => 
   return { totalDisc, taxableAmt, totalTax, addlAmt, extraDisc, roundOffAmt, total, balance, taxBreakdown };
 };
 
+const EMPTY_ADDRESS = { street:'', city:'', state:'', pincode:'' };
+const formatAddress = (a) => [a?.street, a?.city, a?.state, a?.pincode].filter(Boolean).join(', ');
+
+// A party's address on file. Dealer-app dealers may keep it in top-level fields instead of `address`.
+const addressOnFile = (d) => {
+  if (!d) return null;
+  const nested = d.address && typeof d.address === 'object' ? d.address : {};
+  const addr = {
+    street:  nested.street  || (typeof d.address === 'string' ? d.address : ''),
+    city:    nested.city    || d.city    || '',
+    state:   nested.state   || d.state   || '',
+    pincode: nested.pincode || d.pincode || d.pinCode || '',
+  };
+  return formatAddress(addr) ? addr : null;
+};
+
+const nameKey = (name) => String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
 // ── Reusable Modal wrapper ────────────────────────────────────────────────────
 const Modal = ({ open, onClose, title, children, size = 'md' }) => {
   useEffect(() => {
@@ -74,13 +93,13 @@ const Modal = ({ open, onClose, title, children, size = 'md' }) => {
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className={`relative bg-white rounded-2xl shadow-2xl w-full ${w[size]} max-h-[90vh] overflow-y-auto`}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
           <h3 className="text-base font-bold text-gray-800">{title}</h3>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors">
             <X size={18} />
           </button>
         </div>
-        <div className="p-5">{children}</div>
+        <div className="p-6">{children}</div>
       </div>
     </div>
   );
@@ -187,11 +206,7 @@ export default function InvoiceFormPage() {
   const [selectedModalItems,setSelectedModalItems]= useState({}); // { productId: qty }
 
   // ── Shipping address modal ────────────────────────────────────────────────
-  const [shipAddresses, setShipAddresses]   = useState([]); // built from dealer
-  const [selectedShipId, setSelectedShipId] = useState(null);
-  const [editingShipIdx, setEditingShipIdx] = useState(null);
-  const [newShipAddress, setNewShipAddress] = useState({ label:'', street:'', city:'', state:'', pincode:'' });
-  const [showAddShip,    setShowAddShip]    = useState(false);
+  const [shipForm, setShipForm] = useState(EMPTY_ADDRESS);
 
   // ── Bank account modal state ──────────────────────────────────────────────
   const [bankForm, setBankForm] = useState({
@@ -205,6 +220,13 @@ export default function InvoiceFormPage() {
   // Party in place before Change Party, so leaving without a pick brings it back
   const prevPartyRef = useRef(null);
   const partyLabel = (d) => d?.businessName || d?.name || d?.ownerName || '';
+  // Customers saved from earlier invoices (not dealers). A picked one is held in
+  // `dealer` like any other party, marked isCustomer.
+  const [customers, setCustomers] = useState([]);
+  const [showAddParty, setShowAddParty] = useState(false);
+  const loadCustomers = () => api.get('/invoices/customers')
+    .then(({ data }) => setCustomers((data.data || []).map((c) => ({ ...c, isCustomer: true }))))
+    .catch(() => {});
   const restoreParty = () => {
     const prev = prevPartyRef.current;
     if (!prev) return;
@@ -212,7 +234,7 @@ export default function InvoiceFormPage() {
     // the dealer-change effect would rebuild Ship To from the dealer — keep the saved one
     keepSavedShipRef.current = true;
     setDealer(prev.dealer); setDealerSearch(prev.search); setShowDealerDrop(false);
-    setShipAddress(prev.shipAddress); setShipAddresses(prev.shipAddresses); setSelectedShipId(prev.selectedShipId);
+    setShipAddress(prev.shipAddress);
   };
   const dealerRef = useRef(null);
 
@@ -244,6 +266,7 @@ export default function InvoiceFormPage() {
   // ── Fetch ─────────────────────────────────────────────────────────────────
   useEffect(() => {
     dispatch(fetchDealers({ limit: 500 }));
+    if (!isEdit) loadCustomers();
     dispatch(fetchProducts({ limit: 1000 }));
     dispatch(fetchSettings());
     if (isEdit) dispatch(fetchInvoiceById(id));
@@ -297,15 +320,12 @@ export default function InvoiceFormPage() {
     // Shipping address from delivery address
     if (fromOrder.deliveryAddress) {
       const addr = {
-        id: 'order',
         label: fromOrder.dealerId?.businessName || 'Delivery Address',
         street: fromOrder.deliveryAddress.fullAddress || fromOrder.deliveryAddress.street || '',
         city:   fromOrder.deliveryAddress.city || '',
         state:  fromOrder.deliveryAddress.state || '',
         pincode: fromOrder.deliveryAddress.postalCode || '',
       };
-      setShipAddresses([addr]);
-      setSelectedShipId('order');
       keepSavedShipRef.current = Boolean(fromOrder.dealerId && typeof fromOrder.dealerId === 'object');
       setShipAddress(addr);
     }
@@ -316,18 +336,13 @@ export default function InvoiceFormPage() {
     }
   }, [location.state, isEdit]);
 
-  // ── Build ship addresses when dealer changes ──────────────────────────────
+  // ── Ship to the party's address on file when the party changes ────────────
   useEffect(() => {
     // Edit prefill sets dealer + saved shipping address together — don't let
     // this dealer-change reset clobber the saved address on that first pass.
     if (keepSavedShipRef.current) { keepSavedShipRef.current = false; return; }
-    if (!dealer) { setShipAddresses([]); setSelectedShipId(null); setShipAddress(null); return; }
-    const addr = dealer.address;
-    const list = addr
-      ? [{ id: 'default', label: dealer.businessName, street: addr.street||'', city: addr.city||'', state: addr.state||'', pincode: addr.pincode||'' }]
-      : [];
-    setShipAddresses(list);
-    if (list.length > 0) { setSelectedShipId('default'); setShipAddress(list[0]); }
+    const addr = addressOnFile(dealer);
+    setShipAddress(addr ? { label: partyLabel(dealer), ...addr } : null);
   }, [dealer]);
 
   // ── Prefill edit ──────────────────────────────────────────────────────────
@@ -372,8 +387,6 @@ export default function InvoiceFormPage() {
     if (inv.shippingAddress?.city || inv.shippingAddress?.street) {
       keepSavedShipRef.current = Boolean(d && typeof d === 'object'); // only when setDealer ran above
       setShipAddress(inv.shippingAddress);
-      setShipAddresses([{ ...inv.shippingAddress, id: 'saved' }]);
-      setSelectedShipId('saved');
     }
     // Line items — invoices auto-created from dealer-app orders have 0% on
     // every line while the tax sits at invoice level; recalculating with 0%
@@ -482,19 +495,13 @@ export default function InvoiceFormPage() {
   };
 
   // ── Shipping modal helpers ────────────────────────────────────────────────
-  const addNewShippingAddress = () => {
-    if (!newShipAddress.city && !newShipAddress.street) return;
-    const newAddr = { ...newShipAddress, id: `addr_${Date.now()}` };
-    setShipAddresses((p) => [...p, newAddr]);
-    setSelectedShipId(newAddr.id);
-    setShipAddress(newAddr);
-    setNewShipAddress({ label:'', street:'', city:'', state:'', pincode:'' });
-    setShowAddShip(false);
+  const openShipModal = () => {
+    setShipForm({ ...EMPTY_ADDRESS, ...(shipAddress || addressOnFile(dealer) || {}) });
+    setShowShipModal(true);
   };
-
-  const confirmShipAddress = () => {
-    const found = shipAddresses.find((a) => a.id === selectedShipId);
-    if (found) setShipAddress(found);
+  const saveShipAddress = () => {
+    const addr = Object.fromEntries(Object.keys(EMPTY_ADDRESS).map((k) => [k, String(shipForm[k] || '').trim()]));
+    setShipAddress(formatAddress(addr) ? { label: partyLabel(dealer) || dealerSearch.trim(), ...addr } : null);
     setShowShipModal(false);
   };
 
@@ -552,12 +559,12 @@ export default function InvoiceFormPage() {
   const handleSave = async (asDraft, andNew) => {
     if (!validate()) return;
     const payload = {
-      dealerId:     dealer?._id||'',
+      dealerId:     dealer && !dealer.isCustomer ? dealer._id : undefined,
       partyName:    partyLabel(dealer)||dealerSearch.trim(),
       invoiceNumber: settings.invoicePrefix
         ? `${invoicePrefix||''}-${invoiceSequence||1}`
         : (invoiceNo || undefined),
-      partyAddress: dealer ? [dealer.address?.street,dealer.address?.city,dealer.address?.state,dealer.address?.pincode].filter(Boolean).join(', ') : '',
+      partyAddress: formatAddress(dealer ? addressOnFile(dealer) : shipAddress),
       partyGST:     dealer?.gstNumber||dealer?.gstin||'',
       partyPhone:   dealer?.phone||'',
       invoiceDate,
@@ -618,6 +625,7 @@ export default function InvoiceFormPage() {
     if (result.error) savingRef.current = false;
     if (!result.error) {
       if (andNew) {
+        loadCustomers(); // the one just invoiced may be new
         setDealer(null); setDealerSearch(''); setItems([{...EMPTY_ITEM}]); setProdSearch({}); setStockSerials({});
         setNotes(''); setWarrantyPeriod(''); setSalesmanName(''); setInvoiceDisc(0); setAmtReceived(0); setMarkPaid(false);
         setShowDisc(false); setShowNotes(false); setInvoiceNo(''); setInvoiceDate(today);
@@ -628,36 +636,46 @@ export default function InvoiceFormPage() {
   };
 
   // ── Filtered lists ────────────────────────────────────────────────────────
-  // Party list: active dealers only
-  const filteredDealers = (dealers||[]).filter((d)=>d?.status==='active').filter((d)=>{const q=(dealerSearch||'').toLowerCase();return !q||partyLabel(d).toLowerCase().includes(q)||String(d?.phone||'').includes(q)||String(d?.dealerCode||'').toLowerCase().includes(q);}).slice(0,8);
+  // Party list: active dealers, plus customers saved from earlier invoices
+  const parties = [...(dealers||[]).filter((d)=>d?.status==='active'), ...customers];
+  const partyQuery = nameKey(dealerSearch);
+  const filteredDealers = parties.filter((d)=>!partyQuery||nameKey(partyLabel(d)).includes(partyQuery)||String(d?.phone||'').includes(partyQuery)||String(d?.dealerCode||'').toLowerCase().includes(partyQuery)).slice(0,8);
+  const exactParties = partyQuery ? parties.filter((d)=>nameKey(partyLabel(d))===partyQuery) : [];
+  // A typed name that is not on file: saved as a new customer together with the invoice
+  const isNewCustomer = !isEdit && !linkedOrderId && !dealer && Boolean(partyQuery) && exactParties.length===0;
+  // Only new customers' addresses are entered here (or a saved customer's, while none is on file)
+  const canEditShip = isNewCustomer || Boolean(dealer?.isCustomer && !addressOnFile(dealer));
+  const pickParty = (d) => {
+    setDealer(d); setDealerSearch(partyLabel(d));
+    if (d?.bankDetails) setBankAccount(d.bankDetails);
+    prevPartyRef.current = null; setShowDealerDrop(false); setErrors((er)=>({...er,dealer:''}));
+  };
   // Empty box or just focused: every product; typing narrows it down
   const getFilteredProds = (idx) => { const q=(prodQuery[idx]||'').toLowerCase().trim(); const list=(products||[]).filter((p)=>!q||p?.name?.toLowerCase().includes(q)||p?.productCode?.toLowerCase().includes(q)); return list.slice(0,100); };
 
-  const shipAddrDisplay = shipAddress
-    ? [shipAddress.street, shipAddress.city, shipAddress.state, shipAddress.pincode].filter(Boolean).join(', ')
-    : (dealer ? [dealer.address?.street, dealer.address?.city, dealer.address?.state].filter(Boolean).join(', ') : '');
+  const shipAddrDisplay = formatAddress(shipAddress);
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  RENDER
   // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <div className="h-full flex flex-col overflow-hidden">
+    <div className="h-screen bg-gray-50 flex flex-col overflow-hidden">
 
       {/* ── Top bar ── */}
-      <div className="relative z-50 mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-4 py-3.5 shadow-card">
+      <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between flex-shrink-0 shadow-sm z-50">
         <div className="flex items-center gap-3">
-          <button onClick={()=>navigate('/invoices')} className="btn-ghost p-2" title="Back to invoices"><ArrowLeft size={18}/></button>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">{isEdit?(selectedInvoice?.dbeInvoiceId?'Edit Dealer Invoice (also updates DealerKart)':'Edit Sales Invoice'):'Create Sales Invoice'}</h1>
+          <button onClick={()=>navigate('/invoices')} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 transition-colors"><ArrowLeft size={18}/></button>
+          <h1 className="text-lg font-bold text-gray-800">{isEdit?(selectedInvoice?.dbeInvoiceId?'Edit Dealer Invoice (also updates DealerKart)':'Edit Sales Invoice'):'Create Sales Invoice'}</h1>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={()=>setShowSettingsModal(true)} className="btn-secondary">
+          <button onClick={()=>setShowSettingsModal(true)} className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
             <Settings size={15}/> Settings <span className="w-1.5 h-1.5 rounded-full bg-red-500 ml-0.5"/>
           </button>
           {/* Save & New only when creating — on edit it would save a generated invoice as a draft */}
           {!isEdit && (
-            <button onClick={()=>handleSave(true,true)} disabled={loading} className="btn-secondary text-primary-700">Save & New</button>
+            <button onClick={()=>handleSave(true,true)} disabled={loading} className="px-4 py-2 text-sm font-semibold text-blue-600 border border-blue-300 rounded-lg hover:bg-blue-50 disabled:opacity-50 transition-colors">Save & New</button>
           )}
-          <button onClick={()=>handleSave(false,false)} disabled={loading} className="btn-primary">{loading?'Saving…':'Save'}</button>
+          <button onClick={()=>handleSave(false,false)} disabled={loading} className="px-5 py-2 text-sm font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 shadow transition-colors">{loading?'Saving…':'Save'}</button>
         </div>
       </div>
 
@@ -672,11 +690,17 @@ export default function InvoiceFormPage() {
             <div className="grid grid-cols-2 divide-x divide-gray-200">
 
               {/* Bill To */}
-              <div className="p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Bill To</span>
+              <div className="p-5">
+                <div className="flex items-center gap-2 mb-3">
+                  <span className="mr-auto text-xs font-semibold text-gray-400 uppercase tracking-wider">Bill To</span>
+                  {!isEdit && !dealer && (
+                    <button type="button" onMouseDown={(e)=>e.preventDefault()} onClick={()=>{setShowDealerDrop(false);setShowAddParty(true);}}
+                      className="flex items-center gap-1 px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
+                      <Plus size={12}/> Add Party
+                    </button>
+                  )}
                   {dealer && (
-                    <button onClick={()=>{prevPartyRef.current={dealer,search:dealerSearch,shipAddress,shipAddresses,selectedShipId};setDealer(null);setDealerSearch('');setTimeout(()=>setShowDealerDrop(true),50);}}
+                    <button onClick={()=>{prevPartyRef.current={dealer,search:dealerSearch,shipAddress};setDealer(null);setDealerSearch('');setTimeout(()=>setShowDealerDrop(true),50);}}
                       className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
                       Change Party
                     </button>
@@ -694,7 +718,7 @@ export default function InvoiceFormPage() {
                     <p className="font-bold text-gray-900 text-base leading-snug">{partyLabel(dealer)}</p>
                     {dealer.ownerName && <p className="text-sm text-gray-500 mt-0.5">{dealer.ownerName}</p>}
                     {dealer.phone     && <p className="text-sm text-gray-500">{dealer.phone}</p>}
-                    {dealer.address?.city && <p className="text-sm text-gray-500">{[dealer.address.street,dealer.address.city,dealer.address.state,dealer.address.pincode].filter(Boolean).join(', ')}</p>}
+                    {addressOnFile(dealer) && <p className="text-sm text-gray-500">{formatAddress(addressOnFile(dealer))}</p>}
                     {(dealer.gstNumber || dealer.gstin) && <p className="text-xs text-gray-400 mt-1">GSTIN: {dealer.gstNumber || dealer.gstin}</p>}
                     <button onClick={()=>{setDealer(null);setDealerSearch('');}} className="absolute top-0 right-0 p-1 text-gray-300 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><X size={14}/></button>
                   </div>
@@ -706,45 +730,52 @@ export default function InvoiceFormPage() {
                       value={dealerSearch}
                       onChange={(e)=>{setDealerSearch(e.target.value);setShowDealerDrop(true);setErrors((er)=>({...er,dealer:''}));}}
                       onFocus={()=>setShowDealerDrop(true)}
-                      onBlur={(e)=>{ if (!e.target.value.trim()) restoreParty(); }}
+                      onBlur={(e)=>{
+                        if (!e.target.value.trim()) { restoreParty(); return; }
+                        setShowDealerDrop(false);
+                        // Typed the full name of someone already on file: use them, don't add a duplicate
+                        if (!isEdit && exactParties.length===1) pickParty(exactParties[0]);
+                      }}
                     />
                     {showDealerDrop && filteredDealers.length>0 && (
-                      <div className="absolute z-50 left-0 mt-1 w-80 card shadow-2xl overflow-hidden">
+                      <div className="absolute z-50 left-0 mt-1 w-80 bg-white border border-gray-200 rounded-xl shadow-2xl overflow-hidden">
                         {filteredDealers.map((d)=>(
                           <button key={d._id} onMouseDown={(e)=>e.preventDefault()}
-                            onClick={()=>{setDealer(d);
-                              setDealerSearch(partyLabel(d));
-                              if (d?.bankDetails) {
-                                setBankAccount(d.bankDetails);
-                              }
-                              prevPartyRef.current=null;setDealerSearch(partyLabel(d));setShowDealerDrop(false);setErrors((er)=>({...er,dealer:''}));}}
+                            onClick={()=>pickParty(d)}
                             className="w-full text-left px-4 py-2.5 hover:bg-blue-50 border-b border-gray-100 last:border-0 transition-colors">
                             <p className="text-sm font-semibold text-gray-800">{partyLabel(d)}</p>
-                            <p className="text-xs text-gray-400">{d.dealerCode}{d.phone?` · ${d.phone}`:''}</p>
+                            <p className="text-xs text-gray-400">{d.isCustomer ? ['Customer', d.phone, d.address?.city].filter(Boolean).join(' · ') : <>{d.dealerCode}{d.phone?` · ${d.phone}`:''}</>}</p>
                             {(d.gstNumber || d.gstin) && <p className="text-xs text-gray-400">GSTIN: {d.gstNumber || d.gstin}</p>}
                           </button>
                         ))}
                       </div>
+                    )}
+                    {isNewCustomer && (
+                      <p className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-gray-500">
+                        <span className="badge-green">New customer</span> Will be saved with this invoice
+                      </p>
                     )}
                   </div>
                 )}
               </div>
 
               {/* Ship To */}
-              <div className="p-4">
+              <div className="p-5">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Ship To</span>
-                  <button onClick={()=>setShowShipModal(true)} className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
-                    Change Shipping Address
-                  </button>
+                  {canEditShip && (
+                    <button onClick={openShipModal} className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
+                      {shipAddrDisplay ? 'Edit Shipping Address' : 'Add Shipping Address'}
+                    </button>
+                  )}
                 </div>
-                {dealer ? (
+                {dealer || shipAddrDisplay ? (
                   <div>
-                    <p className="font-bold text-gray-900 text-base">{shipAddress?.label || dealer.businessName}</p>
+                    <p className="font-bold text-gray-900 text-base">{(isNewCustomer ? dealerSearch.trim() : shipAddress?.label) || partyLabel(dealer)}</p>
                     {shipAddrDisplay && <p className="text-sm text-gray-500 mt-0.5">Address: {shipAddrDisplay}</p>}
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-400 italic">Same as billing address</p>
+                  <p className="text-sm text-gray-400 italic">{isNewCustomer ? 'No address added' : 'Same as billing address'}</p>
                 )}
               </div>
             </div>
@@ -787,7 +818,7 @@ export default function InvoiceFormPage() {
                               onFocus={()=>{setProdQuery((q)=>({...q,[idx]:''}));setShowProdDrop((p)=>({...p,[idx]:true}));}}
                             />
                             {showProdDrop[idx] && filteredProd.length>0 && (
-                              <div className="absolute z-40 left-0 mt-0.5 w-72 max-h-72 overflow-y-auto card shadow-2xl">
+                              <div className="absolute z-40 left-0 mt-0.5 w-72 max-h-72 overflow-y-auto bg-white border border-gray-200 rounded-xl shadow-2xl">
                                 {filteredProd.map((p)=>(
                                   <button key={p._id} onMouseDown={(e)=>e.preventDefault()} onClick={()=>pickProduct(idx,p)}
                                     className="w-full text-left px-3 py-2.5 hover:bg-blue-50 border-b border-gray-100 last:border-0 transition-colors">
@@ -954,7 +985,7 @@ export default function InvoiceFormPage() {
           </div>
 
           {/* Warranty Period */}
-          <div className="bg-white border-b border-gray-200 px-4 py-3">
+          <div className="bg-white border-b border-gray-200 px-5 py-3">
             <div className="flex items-center gap-3">
               <label className="text-sm font-semibold text-gray-600 w-36 shrink-0">Warranty Period</label>
               <input
@@ -968,7 +999,7 @@ export default function InvoiceFormPage() {
           </div>
 
           {/* Salesman Name */}
-          <div className="bg-white border-b border-gray-200 px-4 py-3">
+          <div className="bg-white border-b border-gray-200 px-5 py-3">
             <div className="flex items-center gap-3">
               <label className="text-sm font-semibold text-gray-600 w-36 shrink-0">Salesman Name</label>
               <input
@@ -982,8 +1013,8 @@ export default function InvoiceFormPage() {
           </div>
 
           {/* Notes + Terms + Add New Account */}
-          <div className="bg-white border-b border-gray-200 px-4 py-4 space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+          <div className="bg-white border-b border-gray-200 px-5 py-4 space-y-4">
+            <div className="grid grid-cols-2 gap-6">
               <div>
                 {!showNotes ? (
                   <button onClick={()=>setShowNotes(true)} className="flex items-center gap-1 text-sm font-semibold text-blue-600 hover:underline">
@@ -1352,69 +1383,55 @@ export default function InvoiceFormPage() {
             <button onClick={()=>{setShowItemModal(false);setSelectedModalItems({});}} className="px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel [ESC]</button>
             <button onClick={addModalItemsToInvoice}
               disabled={Object.keys(selectedModalItems).length===0}
-              className="px-4 py-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              className="px-5 py-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
               Add to Bill [F7]
             </button>
           </div>
         </div>
       </Modal>
 
+      {showAddParty && (
+        <AddPartyModal
+          initialName={dealerSearch.trim()}
+          onClose={()=>setShowAddParty(false)}
+          onAdded={(party)=>{
+            const added = { ...party, isCustomer: true };
+            setCustomers((list)=>[...list, added]);
+            pickParty(added);
+            setShowAddParty(false);
+          }}
+        />
+      )}
+
       {/* ══════════════════════════════════════════════════════════════════════
-           MODAL 2 — Change Shipping Address
+           MODAL 2 — Shipping Address (new customers)
       ══════════════════════════════════════════════════════════════════════ */}
-      <Modal open={showShipModal} onClose={()=>setShowShipModal(false)} title="Change Shipping Address" size="md">
-        {!dealer ? (
-          <p className="text-sm text-gray-500 text-center py-6">Please select a party first to manage shipping addresses.</p>
-        ) : (
-          <div className="space-y-3">
-            <div className="grid grid-cols-[1fr_auto_auto] gap-x-4 items-center border-b border-gray-100 pb-2 mb-2">
-              <span className="text-xs font-semibold text-gray-400 uppercase">Address</span>
-              <span className="text-xs font-semibold text-gray-400 uppercase">Edit</span>
-              <span className="text-xs font-semibold text-gray-400 uppercase">Select</span>
+      <Modal open={showShipModal} onClose={()=>setShowShipModal(false)} title="Shipping Address" size="md">
+        <form onSubmit={(e)=>{e.preventDefault();saveShipAddress();}} className="space-y-3">
+          <p className="text-sm text-gray-500">Saved for <b className="text-gray-800">{partyLabel(dealer) || dealerSearch.trim()}</b> with this invoice, and used on their next invoices.</p>
+          <div>
+            <label className="label" htmlFor="ship-street">Street</label>
+            <input id="ship-street" autoFocus className="input" value={shipForm.street} onChange={(e)=>setShipForm((p)=>({...p,street:e.target.value}))}/>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label" htmlFor="ship-city">City</label>
+              <input id="ship-city" className="input" value={shipForm.city} onChange={(e)=>setShipForm((p)=>({...p,city:e.target.value}))}/>
             </div>
-            {shipAddresses.map((addr)=>(
-              <div key={addr.id} className="grid grid-cols-[1fr_auto_auto] gap-x-4 items-start py-2 border-b border-gray-100 last:border-0">
-                <div>
-                  <p className="font-semibold text-gray-800 text-sm">{addr.label || dealer.businessName}</p>
-                  <p className="text-xs text-gray-500 mt-0.5">{[addr.street,addr.city,addr.state,addr.pincode].filter(Boolean).join(', ')}</p>
-                </div>
-                <button className="p-1.5 text-gray-400 hover:text-blue-500 mt-0.5"><Edit2 size={15}/></button>
-                <button onClick={()=>setSelectedShipId(addr.id)} className="p-1.5 mt-0.5">
-                  {selectedShipId===addr.id
-                    ? <div className="w-4 h-4 rounded-full border-2 border-blue-600 flex items-center justify-center"><div className="w-2 h-2 rounded-full bg-blue-600"/></div>
-                    : <div className="w-4 h-4 rounded-full border-2 border-gray-300"/>}
-                </button>
-              </div>
-            ))}
-
-            {/* Add new address */}
-            {!showAddShip ? (
-              <button onClick={()=>setShowAddShip(true)} className="flex items-center gap-1 text-sm font-semibold text-blue-600 hover:underline mt-2">
-                <Plus size={14}/> Add New Shipping Address
-              </button>
-            ) : (
-              <div className="mt-3 space-y-2 p-4 bg-gray-50 rounded-xl border border-gray-200">
-                <p className="text-sm font-semibold text-gray-700 mb-2">New Shipping Address</p>
-                <input className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400" placeholder="Label (e.g. Warehouse)" value={newShipAddress.label} onChange={(e)=>setNewShipAddress((p)=>({...p,label:e.target.value}))}/>
-                <input className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400" placeholder="Street" value={newShipAddress.street} onChange={(e)=>setNewShipAddress((p)=>({...p,street:e.target.value}))}/>
-                <div className="grid grid-cols-2 gap-2">
-                  <input className="text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400" placeholder="City" value={newShipAddress.city} onChange={(e)=>setNewShipAddress((p)=>({...p,city:e.target.value}))}/>
-                  <input className="text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400" placeholder="State" value={newShipAddress.state} onChange={(e)=>setNewShipAddress((p)=>({...p,state:e.target.value}))}/>
-                </div>
-                <input className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400" placeholder="Pincode" value={newShipAddress.pincode} onChange={(e)=>setNewShipAddress((p)=>({...p,pincode:e.target.value}))}/>
-                <div className="flex gap-2 mt-2">
-                  <button onClick={addNewShippingAddress} className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700">Add</button>
-                  <button onClick={()=>setShowAddShip(false)} className="px-4 py-2 border border-gray-200 text-sm font-medium rounded-lg hover:bg-gray-50">Cancel</button>
-                </div>
-              </div>
-            )}
-
-            <div className="flex gap-3 mt-4 pt-4 border-t border-gray-200">
-              <button onClick={()=>setShowShipModal(false)} className="flex-1 py-2.5 border border-gray-200 text-sm font-medium rounded-xl hover:bg-gray-50">Cancel</button>
-              <button onClick={confirmShipAddress} className="flex-1 py-2.5 bg-blue-600 text-white text-sm font-bold rounded-xl hover:bg-blue-700">Done</button>
+            <div>
+              <label className="label" htmlFor="ship-state">State</label>
+              <input id="ship-state" className="input" value={shipForm.state} onChange={(e)=>setShipForm((p)=>({...p,state:e.target.value}))}/>
             </div>
           </div>
-        )}
+          <div>
+            <label className="label" htmlFor="ship-pincode">Pincode</label>
+            <input id="ship-pincode" inputMode="numeric" maxLength={6} className="input" value={shipForm.pincode} onChange={(e)=>setShipForm((p)=>({...p,pincode:e.target.value.replace(/\D/g,'')}))}/>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={()=>setShowShipModal(false)} className="btn-secondary">Cancel</button>
+            <button type="submit" className="btn-primary">Save address</button>
+          </div>
+        </form>
       </Modal>
 
       {/* ══════════════════════════════════════════════════════════════════════

@@ -1,8 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { fetchSettings, saveSettings } from '../settingsSlice';
-import PageHeader from '../../../components/ui/PageHeader';
-import { Settings } from 'lucide-react';
 
 const Toggle = ({ checked, onChange }) => (
   <button
@@ -85,7 +83,10 @@ const NotificationPage = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader icon={Settings} title="Settings" subtitle="Company details, default dealer rules and global settings" />
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Dealer Management Settings</h1>
+        <p className="text-sm text-slate-500 mt-0.5">Configure default rules and global settings for all dealers</p>
+      </div>
 
       <div className="card">
         <div className="border-b border-slate-100 px-4 flex items-center overflow-x-auto">
@@ -97,7 +98,7 @@ const NotificationPage = () => {
           ))}
         </div>
 
-        <div className="p-5">
+        <div className="p-6">
           {activeTab === 0 && (
             <div className="max-w-2xl space-y-8">
               {/* Company Details */}
@@ -216,7 +217,7 @@ const NotificationPage = () => {
             <div className="grid grid-cols-2 gap-10">
               <div>
                 <h3 className="font-semibold text-slate-800 mb-5">General Dealer Settings</h3>
-                <div className="space-y-4">
+                <div className="space-y-5">
                   <div className="flex items-center justify-between">
                     <label className="text-sm text-slate-600">Default Dealer Status</label>
                     <select value={settings.defaultStatus} onChange={(e) => set('defaultStatus', e.target.value)}
@@ -275,8 +276,8 @@ const NotificationPage = () => {
 
           {activeTab === 2 && (
             <div className="max-w-lg">
-              <h3 className="font-semibold text-slate-800 mb-4">Credit & Financial Defaults</h3>
-              <div className="space-y-4">
+              <h3 className="font-semibold text-slate-800 mb-6">Credit & Financial Defaults</h3>
+              <div className="space-y-5">
                 <div className="flex items-center justify-between">
                   <label className="text-sm text-slate-600">Default Credit limit</label>
                   <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden w-36">
@@ -314,8 +315,8 @@ const NotificationPage = () => {
 
           {activeTab === 3 && (
             <div className="max-w-lg">
-              <h3 className="font-semibold text-slate-800 mb-4">Order & Pricing controls</h3>
-              <div className="space-y-4">
+              <h3 className="font-semibold text-slate-800 mb-6">Order & Pricing controls</h3>
+              <div className="space-y-5">
                 <div className="flex items-center justify-between">
                   <label className="text-sm text-slate-600">Minimum Order Value</label>
                   <div className="flex items-center border border-slate-200 rounded-lg overflow-hidden w-36">
@@ -454,7 +455,7 @@ const NotificationPage = () => {
           )}
         </div>
 
-        <div className="border-t border-slate-100 px-5 py-4 flex justify-end gap-3">
+        <div className="border-t border-slate-100 px-6 py-4 flex justify-end gap-3">
           {/* <button onClick={handleCancel} disabled={saving} className="btn-secondary">Cancel</button> */}
           <button onClick={handleSave} disabled={saving} className="btn-primary">
             {saving ? 'Saving...' : 'Save Settings'}

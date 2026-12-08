@@ -213,8 +213,8 @@ export default function InvoiceDetailPage() {
   return (
     <div>
       {/* Action bar */}
-      <div className="mb-5 print:hidden flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-5 py-3.5 shadow-card">
-        <button onClick={() => navigate('/invoices')} className="flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900">
+      <div className="flex items-center justify-between mb-6 print:hidden">
+        <button onClick={() => navigate('/invoices')} className="flex items-center gap-1.5 text-slate-600 hover:text-slate-900 text-sm font-medium">
           <ArrowLeft size={16} /> Back to Invoices
         </button>
         <div className="flex gap-2">
@@ -271,7 +271,7 @@ export default function InvoiceDetailPage() {
       )}
 
       {/* Invoice Document */}
-      <div ref={printRef} className="print-doc bg-white max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full"
+      <div ref={printRef} className="bg-white max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full"
         style={{ fontFamily: 'Arial, sans-serif', fontSize: '13px', border: '1px solid #ccc' }}>
 
         {/* Header */}

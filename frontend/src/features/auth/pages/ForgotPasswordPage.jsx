@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import AuthLayout from '../components/AuthLayout';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../../../services/api';
 import { Mail } from 'lucide-react';
@@ -28,8 +27,18 @@ const ForgotPasswordPage = () => {
   };
 
   return (
-    <AuthLayout icon={Mail} title="Forgot your password?" subtitle="Enter your registered email to continue">
-          <form onSubmit={handleSubmit} className="space-y-4">
+    <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-primary-900 flex items-center justify-center p-4">
+      <div className="w-full max-w-md">
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary-600 rounded-2xl mb-4">
+            <Mail className="text-white" size={28} />
+          </div>
+          <h1 className="text-2xl font-bold text-white">Forgot Password?</h1>
+          <p className="text-slate-400 mt-1">Enter your registered email to continue</p>
+        </div>
+
+        <div className="bg-white rounded-2xl shadow-2xl p-8">
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label className="label">Email address</label>
               <input
@@ -42,12 +51,12 @@ const ForgotPasswordPage = () => {
             </div>
 
             {error && (
-              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <div className="bg-red-50 border border-red-200 text-red-700 text-sm p-3 rounded-lg">
                 {error}
               </div>
             )}
 
-            <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
+            <button type="submit" disabled={loading} className="btn-primary w-full py-3">
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
                   <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
@@ -64,7 +73,9 @@ const ForgotPasswordPage = () => {
               </Link>
             </div>
           </form>
-    </AuthLayout>
+        </div>
+      </div>
+    </div>
   );
 };
 

@@ -119,7 +119,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
           <h3 className="text-sm font-semibold text-slate-800">Technical specifications</h3>
           <p className="text-xs text-slate-400">Shown in the "Technical specifications" table on the website product page.</p>
         </div>
-        <button type="button" disabled={fields.length >= MAX_SPECS} onClick={() => append({ ...EMPTY_ROW })} className="btn-secondary">
+        <button type="button" disabled={fields.length >= MAX_SPECS} onClick={() => append({ ...EMPTY_ROW })} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm">
           <Plus size={15} /> Add row
         </button>
       </div>
@@ -142,7 +142,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
                 </optgroup>
               )}
             </select>
-            <button type="button" disabled={!copyFrom} onClick={handleCopy} className="btn-secondary">Copy</button>
+            <button type="button" disabled={!copyFrom} onClick={handleCopy} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm">Copy</button>
           </div>
           <p className="text-[11px] text-slate-400">Best for variants — copies names and values.</p>
         </div>
@@ -153,7 +153,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
             type="button"
             disabled={!category || categoryKeys.length === 0}
             onClick={handleCategoryKeys}
-            className="btn-secondary w-full"
+            className="btn-secondary inline-flex items-center justify-center gap-2 text-sm w-full"
           >
             {category
               ? categoryKeys.length ? `Use ${categoryKeys.length} names from ${category}` : `No ${category} specs yet`
@@ -164,7 +164,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
 
         <div className="space-y-1.5">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-600"><ClipboardPaste size={13} /> Paste from datasheet</p>
-          <button type="button" onClick={() => setPasteOpen((o) => !o)} className="btn-secondary w-full">
+          <button type="button" onClick={() => setPasteOpen((o) => !o)} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm w-full">
             {pasteOpen ? 'Close paste box' : 'Paste a spec list'}
           </button>
           <p className="text-[11px] text-slate-400">One per line: "Print speed: 300 mm/s" or copied table rows.</p>
@@ -184,7 +184,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
             <p className="text-xs text-slate-500">
               {parseSpecText(pasteText).length} row{parseSpecText(pasteText).length === 1 ? '' : 's'} detected · names already listed get their value updated
             </p>
-            <button type="button" onClick={handlePaste} className="btn-primary">Add to table</button>
+            <button type="button" onClick={handlePaste} className="btn-primary inline-flex items-center justify-center gap-2 text-sm">Add to table</button>
           </div>
         </div>
       )}
@@ -201,7 +201,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
         </button>
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200">
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_76px] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.07em] text-slate-500">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_88px_76px] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             <span>Specification</span><span>Value</span><span>Unit</span><span />
           </div>
           <div className="divide-y divide-slate-100">

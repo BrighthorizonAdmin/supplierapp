@@ -174,21 +174,21 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
   //  SCREEN LAYOUT (toolbar + print preview card)
   // ═══════════════════════════════════════════════════════════════════
   return (
-    <div className="pb-10">
+    <div className="min-h-screen bg-gray-100 pb-10">
 
       {/* ── Toolbar ── */}
       {isExpiredLocked && (
-        <div className="mb-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-sm text-orange-700">
+        <div className="bg-orange-50 border-b border-orange-200 px-6 py-2 text-sm text-orange-700">
           This quote expired on {fmtDt(q.expiryDate)}. To reuse it, click <b>Edit</b> and set a new validity date — it will go back to Draft.
         </div>
       )}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-4 py-3.5 shadow-card">
+      <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between shadow-sm sticky top-0 z-10">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/quotes')} className="btn-ghost p-2" title="Back to quotes">
+          <button onClick={() => navigate('/quotes')} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 transition-colors">
             <ArrowLeft size={18} />
           </button>
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-slate-900">{q.quoteNumber}</h1>
+            <h1 className="text-base font-bold text-gray-900">{q.quoteNumber}</h1>
             <span className={`text-xs font-semibold px-2 py-0.5 rounded-full capitalize ${STATUS_COLORS[q.status] || 'bg-gray-100 text-gray-600'}`}>
               {STATUS_LABELS[q.status] || q.status}
             </span>
@@ -202,7 +202,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
                 value={q.status}
                 onChange={(e) => handleStatusChange(e.target.value)}
                 title="Change status (also updates the Dealer app)"
-                className="input w-auto font-semibold capitalize"
+                className="px-3 py-2 text-sm font-semibold border border-gray-300 rounded-lg bg-white text-gray-700 hover:bg-gray-50 transition-colors capitalize"
               >
                 {STATUS_OPTIONS.map((s) => (
                   <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
@@ -210,7 +210,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
               </select>
               <button
                 onClick={() => navigate(`/quotes/${id}/edit`)}
-                className="btn-secondary"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 transition-colors"
               >
                 <Edit2 size={14} /> Edit
               </button>
@@ -222,7 +222,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
                 value={q.status}
                 onChange={(e) => handleStatusChange(e.target.value)}
                 title={isExpiredLocked ? 'Expired — edit and set a new validity date to renew' : 'Change status'}
-                className="input w-auto font-semibold capitalize"
+                className="px-3 py-2 text-sm font-semibold border border-gray-300 rounded-lg bg-white text-gray-700 hover:bg-gray-50 transition-colors capitalize"
               >
                 {STATUS_OPTIONS.map((s) => (
                   <option key={s} value={s}
@@ -233,13 +233,13 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
               </select>
               <button
                 onClick={() => navigate(`/quotes/${id}/edit`)}
-                className="btn-secondary"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-gray-300 rounded-lg hover:bg-gray-50 text-gray-700 transition-colors"
               >
                 <Edit2 size={14} /> Edit
               </button>
               <button
                 onClick={handleDelete}
-                className="btn-secondary border-red-200 text-red-600 hover:bg-red-50"
+                className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-red-200 rounded-lg hover:bg-red-50 text-red-500 transition-colors"
               >
                 <Trash2 size={14} /> Delete
               </button>
@@ -247,7 +247,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
           )}
           <button
             onClick={handlePrint}
-            className="btn-primary"
+            className="flex items-center gap-1.5 px-5 py-2 text-sm font-bold bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow transition-colors"
           >
             <Printer size={14} /> Print / Download PDF
           </button>
@@ -256,7 +256,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
 
       {/* ── Print-ready quotation card ── */}
       <div className="max-w-4xl mx-auto mt-6 px-4 pb-10">
-        <div ref={printRef} className="print-doc" style={{ background: '#fff', fontFamily: 'Arial, sans-serif', fontSize: '12px', color: '#111827', border: '1px solid #d1d5db' }}>
+        <div ref={printRef} style={{ background: '#fff', fontFamily: 'Arial, sans-serif', fontSize: '12px', color: '#111827', border: '1px solid #d1d5db' }}>
 
           {/* 1 ── Top strip ── */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 16px' }}>

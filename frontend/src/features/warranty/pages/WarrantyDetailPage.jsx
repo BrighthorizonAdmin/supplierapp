@@ -4,7 +4,6 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { fetchWarrantyById, updateWarrantyStatus } from '../warrantySlice';
 import { format } from 'date-fns';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
-import PageHeader from '../../../components/ui/PageHeader';
 
 const STATUS_COLORS = {
   pending:  'bg-yellow-100 text-yellow-800 border-yellow-200',
@@ -49,27 +48,34 @@ export default function WarrantyDetailPage() {
   const isPending = req.status === 'pending';
 
   return (
-    <div className="mx-auto max-w-5xl">
-      <div className="mb-5">
-        <PageHeader
-          compact
-          icon={ShieldCheck}
-          title={req.claimNumber}
-          subtitle={`Invoice: ${req.invoiceNumber || '—'}`}
-          badge={(
-            <span className={`px-2.5 py-1 rounded-md text-xs font-semibold border ${STATUS_COLORS[req.status] || 'bg-slate-100 text-slate-600'}`}>
-              {req.status?.charAt(0).toUpperCase() + req.status?.slice(1)}
-            </span>
-          )}
-          back={{ label: 'Warranty requests', onClick: () => navigate('/warranty') }}
-        />
+    <div className="p-6 max-w-4xl mx-auto">
+      {/* Back */}
+      <button
+        onClick={() => navigate('/warranty')}
+        className="flex items-center gap-1.5 text-slate-500 hover:text-slate-800 text-sm mb-5"
+      >
+        <ArrowLeft size={16} /> Back to Warranty Requests
+      </button>
+
+      {/* Title bar */}
+      <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center gap-3">
+          <ShieldCheck size={22} className="text-blue-600" />
+          <div>
+            <h1 className="text-xl font-bold text-slate-800">{req.claimNumber}</h1>
+            <p className="text-sm text-slate-500">Invoice: {req.invoiceNumber || '—'}</p>
+          </div>
+        </div>
+        <span className={`px-3 py-1 rounded-full text-sm font-semibold border ${STATUS_COLORS[req.status] || 'bg-slate-100 text-slate-600'}`}>
+          {req.status?.charAt(0).toUpperCase() + req.status?.slice(1)}
+        </span>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Left column */}
-        <div className="space-y-4">
+        <div className="space-y-5">
           {/* Dealer */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Dealer</h3>
             <p className="font-semibold text-slate-800">{req.dealerId?.businessName || '—'}</p>
             <p className="text-sm text-slate-500 mt-0.5">{req.dealerId?.dealerCode || ''}</p>
@@ -78,14 +84,14 @@ export default function WarrantyDetailPage() {
           </div>
 
           {/* Customer */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Customer</h3>
             <p className="font-semibold text-slate-800">{req.customerName || '—'}</p>
             {req.customerPhone && <p className="text-sm text-slate-500 mt-0.5">📞 {req.customerPhone}</p>}
           </div>
 
           {/* Invoice info */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Invoice Info</h3>
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
@@ -121,15 +127,15 @@ export default function WarrantyDetailPage() {
         </div>
 
         {/* Right column */}
-        <div className="space-y-4">
+        <div className="space-y-5">
           {/* Issue */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Issue Description</h3>
             <p className="text-sm text-slate-700 leading-relaxed">{req.issueDescription || '—'}</p>
           </div>
 
           {/* Items */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Claimed Items</h3>
             {req.items?.length > 0 ? (
               <div className="space-y-2">
@@ -154,7 +160,7 @@ export default function WarrantyDetailPage() {
 
           {/* Supplier action */}
           {isPending ? (
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
               <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Take Action</h3>
               <textarea
                 value={notes}
@@ -178,7 +184,7 @@ export default function WarrantyDetailPage() {
             </div>
           ) : (
             req.supplierNotes && (
-              <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+              <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2">Supplier Notes</h3>
                 <p className="text-sm text-slate-700 leading-relaxed">{req.supplierNotes}</p>
               </div>

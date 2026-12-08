@@ -6,8 +6,7 @@ import Pagination from '../../../components/ui/Pagination';
 import { Plus, Search, Package, Pencil, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight } from 'lucide-react';
 import { getProductImageUrl } from '../../../utils/productImage';
 import { productDescriptionText } from '../../../utils/productDescription';
-import PageHeader from '../../../components/ui/PageHeader';
-import { STOCK_STATUS_META, getStockStatus as stockStatusFor } from '../../../utils/stockLevels';
+import { STOCK_STATUS_META, getStockStatus } from '../../../utils/stockLevels';
 
 // Build a URL from a single image object (handles Windows backslashes, leading "./")
 const buildSrc = getProductImageUrl;
@@ -88,16 +87,12 @@ const ImageCarousel = ({ srcs, name }) => {
 };
 // ─── Product Card ─────────────────────────────────────────────────────────────
 
-// Stock status uses the app-wide rule: 0 = out of stock, 1–15 = low stock, more = in stock.
-const getStockStatus = (cur = 0) => stockStatusFor(cur);
-
+// Stock thresholds:
+//   No Stock  → currentStockQty <= 0
+//   Low Stock → > 0 but ≤ 25% of openingStockQty (or ≤ 10 when no opening qty set)
+//   In Stock  → everything else
 const StockBadge = ({ product }) => {
-  const cur = product.currentStockQty ?? 0;
-  const open = product.openingStockQty ?? 0;
-  const status = getStockStatus(cur, open);
-
-  const meta = STOCK_STATUS_META[status];
-
+  const meta = STOCK_STATUS_META[getStockStatus(product.currentStockQty)];
   return <span className={meta.badge} title={meta.rule}>{meta.label}</span>;
 };
 
@@ -105,7 +100,7 @@ const ProductCard = ({ product, onEdit, onToggleStatus, togglingId }) => {
   const srcs = getImageSrcs(product);
   const cur = product.currentStockQty ?? 0;
   const open = product.openingStockQty ?? 0;
-  const status = getStockStatus(cur, open);
+  const status = getStockStatus(cur);
   const isActive = product.isActive !== false;
   const isToggling = togglingId === product._id;
   const description = productDescriptionText(product.description);
@@ -219,16 +214,23 @@ const ProductListPage = () => {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
 
-      <PageHeader icon={Package} title="Product catalog" subtitle="Products, prices and stock shown to dealers and on the website">
-        <button onClick={() => navigate('/products/new')} className="btn-primary">
-          <Plus size={16} /> Add product
-        </button>
-      </PageHeader>
+      {/* ── Header ── */}
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold text-slate-900">Product Catalog</h1>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => navigate('/products/new')}
+            className="btn-primary flex items-center gap-2 text-sm py-2 px-4"
+          >
+            <Plus size={14} /> Add Product
+          </button>
+        </div>
+      </div>
 
       {/* ── Filters ── */}
-      <div className="card flex flex-wrap gap-3 p-4">
+      <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-48">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input

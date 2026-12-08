@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Tag, Plus, Check, X, Pencil } from 'lucide-react';
 import { fetchHsnCategories, createHsnCategory, updateHsnCategory } from '../hsnSlice';
-import PageHeader from '../../../components/ui/PageHeader';
 
 const HsnPage = () => {
   const dispatch = useDispatch();
@@ -39,18 +38,23 @@ const HsnPage = () => {
   };
 
   return (
-    <div className="space-y-4">
-      <PageHeader icon={Tag} title="HSN codes" subtitle="Product categories and the HSN codes used on invoices">
+    <div className="p-6 space-y-6 max-w-3xl mx-auto">
+      {/* Header */}
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-gray-800">HSN Codes</h1>
+          <p className="text-sm text-gray-500 mt-0.5">Manage product categories and their HSN codes</p>
+        </div>
         {!showAdd && (
-          <button onClick={() => setShowAdd(true)} className="btn-primary">
-            <Plus size={16} /> Add category
+          <button onClick={() => setShowAdd(true)} className="btn-primary flex items-center gap-2">
+            <Plus size={16} /> Add New Category
           </button>
         )}
-      </PageHeader>
+      </div>
 
       {/* Add form */}
       {showAdd && (
-        <div className="card border-primary-200 bg-primary-50/40 p-4 space-y-4">
+        <div className="bg-blue-50 border border-blue-200 rounded-xl p-5 space-y-4">
           <p className="text-sm font-semibold text-blue-800">New Category</p>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -74,12 +78,12 @@ const HsnPage = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            <button onClick={handleAdd} disabled={adding} className="btn-primary text-sm py-1.5 px-4">
+            <button onClick={handleAdd} disabled={adding} className="btn-primary text-sm py-1.5 px-5">
               {adding ? 'Saving...' : 'Save Category'}
             </button>
             <button
               onClick={() => { setShowAdd(false); setNewName(''); setNewHsn(''); setNewErr(''); }}
-              className="btn-secondary text-sm py-1.5 px-4"
+              className="btn-secondary text-sm py-1.5 px-5"
             >
               Cancel
             </button>
@@ -88,13 +92,13 @@ const HsnPage = () => {
       )}
 
       {/* Table */}
-      <div className="card overflow-hidden shadow-sm">
+      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden shadow-sm">
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
-              <th className="text-left px-4 py-3 font-semibold text-gray-600">Category</th>
-              <th className="text-left px-4 py-3 font-semibold text-gray-600">HSN Code</th>
-              <th className="text-left px-4 py-3 font-semibold text-gray-600">Actions</th>
+              <th className="text-left px-5 py-3 font-semibold text-gray-600">Category</th>
+              <th className="text-left px-5 py-3 font-semibold text-gray-600">HSN Code</th>
+              <th className="text-left px-5 py-3 font-semibold text-gray-600">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -111,7 +115,7 @@ const HsnPage = () => {
             )}
             {list.map(cat => (
               <tr key={cat._id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
-                <td className="px-4 py-3.5">
+                <td className="px-5 py-3.5">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-blue-100 flex items-center justify-center flex-shrink-0">
                       <Tag size={13} className="text-blue-600" />
@@ -119,7 +123,7 @@ const HsnPage = () => {
                     <span className="font-medium text-gray-800">{cat.name}</span>
                   </div>
                 </td>
-                <td className="px-4 py-3.5">
+                <td className="px-5 py-3.5">
                   {editingId === cat._id ? (
                     <input
                       className="input py-1.5 text-sm w-40"
@@ -137,7 +141,7 @@ const HsnPage = () => {
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3.5">
+                <td className="px-5 py-3.5">
                   {editingId === cat._id ? (
                     <div className="flex items-center gap-3">
                       <button

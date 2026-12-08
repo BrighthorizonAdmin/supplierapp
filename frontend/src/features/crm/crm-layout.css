@@ -35,3 +35,9 @@
 .crmx .sec .lf.lwrap{height:auto;min-height:38px;padding:5px 0}
 .crmx .sec .lf.lwrap .lf-v{flex-wrap:wrap;white-space:normal;overflow:visible;row-gap:4px}
 .crmx .sec .lf.lwrap .lf-v .lf-in{flex:1 1 90px;min-width:90px}
+
+/* While the CRM is open the browser window itself never scrolls (CrmLayout adds the class) */
+html.bv-lock, html.bv-lock body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+@media print { html.bv-lock, html.bv-lock body { height: auto; overflow: visible; } }
+.crmx * { scrollbar-width: none; }
+.crmx *::-webkit-scrollbar { display: none; }

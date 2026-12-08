@@ -15,21 +15,21 @@ export const getStockStatus = (qty) => {
 
 export const STOCK_STATUS_META = {
   'in-stock': {
-    label: 'In stock',
+    label: 'In Stock',
     badge: 'badge-green',
     dot: 'bg-emerald-500',
     bar: 'bg-emerald-500',
     rule: `More than ${LOW_STOCK_THRESHOLD} pieces`,
   },
   'low-stock': {
-    label: 'Low stock',
+    label: 'Low Stock',
     badge: 'badge-yellow',
     dot: 'bg-amber-500',
     bar: 'bg-amber-500',
     rule: `1 – ${LOW_STOCK_THRESHOLD} pieces left`,
   },
   'out-of-stock': {
-    label: 'Out of stock',
+    label: 'Out of Stock',
     badge: 'badge-red',
     dot: 'bg-red-500',
     bar: 'bg-red-500',

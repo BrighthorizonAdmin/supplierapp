@@ -50,6 +50,7 @@ const { router: websiteVisitorRoutes, publicRouter: websiteVisitorPublicRoutes }
 const ledgerRoutes         = require('./modules/ledger/ledger.routes');
 const customerLedgerRoutes = require('./modules/customerLedger/customerLedger.routes');
 const crmRoutes            = require('./modules/crm/crm.routes');
+const productDownloadRoutes = require('./modules/productDownloads/productDownload.routes');
 
 const app = express();
 
@@ -63,8 +64,10 @@ app.use(helmet({
 // applies to /uploads and the API routes stay protected.
 app.use('/uploads', cors({ origin: '*' }), (req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  // Drivers are always saved, never opened, by the browser.
+  if (req.path.startsWith('/drivers/')) res.setHeader('Content-Disposition', 'attachment');
   next();
-}, express.static(env.UPLOAD_PATH));
+}, express.static(env.UPLOAD_PATH, { dotfiles: 'ignore' })); // .partial/ holds unfinished uploads
 
 // Proxy dealer document files to D-BE — mirrors the Vite dev proxy for production.
 // The frontend uses /dealer-uploads/... URLs. In dev, Vite rewrites them to D-BE.
@@ -151,6 +154,9 @@ const apiLimiter = rateLimit({
   max: 500,
   standardHeaders: true,
   legacyHeaders: false,
+  // A large driver is sent as many small chunks (signed-in users only, see productDownloads);
+  // counting them would lock the office out of the app after a couple of uploads.
+  skip: (req) => req.method === 'PUT' && /^\/product-downloads\/[^/]+\/uploads\/[^/]+$/.test(req.path),
 });
 
 app.use('/api/auth', authLimiter);
@@ -192,6 +198,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/dealers', dealerRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/products', productRoutes);
+app.use('/api/product-downloads', productDownloadRoutes);
 app.use('/api/flash-sales', flashSaleRoutes);
 app.use('/api/warehouses', warehouseRoutes);
 app.use('/api/inventory', inventoryRoutes);

@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import { fetchChallans, deleteChallan } from '../deliveryChallanSlice';
-import { Search, Eye, Edit2, Trash2, FileText, ChevronDown, Calendar, Printer, Truck, Plus } from 'lucide-react';
+import { Search, Eye, Edit2, Trash2, FileText, ChevronDown, Calendar, Printer } from 'lucide-react';
 import { format } from 'date-fns';
-import PageHeader from '../../../components/ui/PageHeader';
 
 const STATUS_COLORS = {
   open:   'bg-green-100 text-green-700',
@@ -55,16 +54,21 @@ export default function DeliveryChallanListPage() {
   };
 
   return (
-    <div className="flex flex-col gap-3.5" style={{ height: '100%' }}>
-      <PageHeader icon={Truck} title="Delivery challan" subtitle="Goods sent out without an invoice, with print-ready challans">
-        <button onClick={() => navigate('/delivery-challan/new')} className="btn-primary">
-          <Plus size={16} /> Create challan
-        </button>
-      </PageHeader>
+    <div className="bg-white flex flex-col overflow-hidden" style={{ height: 'calc(100vh - 148px)' }}>
 
-      <div className="card flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* Top bar */}
+      <div className="bg-white border-b border-gray-200 px-6 py-4 flex items-center justify-between flex-shrink-0">
+        <h1 className="text-xl font-bold text-gray-900">Delivery Challan</h1>
+        <button
+          onClick={() => navigate('/delivery-challan/new')}
+          className="px-5 py-2.5 bg-indigo-600 text-white text-sm font-bold rounded-xl hover:bg-indigo-700 shadow transition-colors"
+        >
+          Create Delivery Challan
+        </button>
+      </div>
+
       {/* Filters bar */}
-      <div className="border-b border-slate-100 px-4 py-3 flex items-center gap-3">
+      <div className="bg-white border-b border-gray-200 px-6 py-3 flex items-center gap-3">
 
         {/* Search toggle */}
         <button
@@ -87,7 +91,7 @@ export default function DeliveryChallanListPage() {
         <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white hover:bg-gray-50 transition-colors">
           <Calendar size={14} className="text-gray-500 flex-shrink-0" />
           <select
-            className="appearance-none pr-1 text-sm text-gray-700 outline-none bg-transparent cursor-pointer"
+            className="text-sm text-gray-700 outline-none bg-transparent cursor-pointer"
             value={dateRange}
             onChange={(e) => { setDateRange(e.target.value); setPage(1); }}
           >
@@ -99,7 +103,7 @@ export default function DeliveryChallanListPage() {
         {/* Status filter */}
         <div className="flex items-center gap-2 border border-gray-200 rounded-lg px-3 py-2 bg-white hover:bg-gray-50 transition-colors">
           <select
-            className="appearance-none pr-1 text-sm text-gray-700 outline-none bg-transparent cursor-pointer"
+            className="text-sm text-gray-700 outline-none bg-transparent cursor-pointer"
             value={statusFilt}
             onChange={(e) => { setStatusFilt(e.target.value); setPage(1); }}
           >
@@ -126,29 +130,29 @@ export default function DeliveryChallanListPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-600">Date</th>
-                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-600">Delivery Challan Number</th>
-                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-600">Party Name</th>
-                <th className="px-4 py-3.5 text-right text-xs font-semibold text-gray-600">Amount</th>
-                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-600">Status</th>
-                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-600">Actions</th>
+                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-600">Date</th>
+                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-600">Delivery Challan Number</th>
+                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-600">Party Name</th>
+                <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-600">Amount</th>
+                <th className="px-5 py-3.5 text-center text-xs font-semibold text-gray-600">Status</th>
+                <th className="px-5 py-3.5 text-center text-xs font-semibold text-gray-600">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {list.map((c) => (
                 <tr key={c._id} className="hover:bg-gray-50/60 transition-colors">
-                  <td className="px-4 py-3.5 text-gray-600">{fmtDate(c.challanDate)}</td>
-                  <td className="px-4 py-3.5">
+                  <td className="px-5 py-3.5 text-gray-600">{fmtDate(c.challanDate)}</td>
+                  <td className="px-5 py-3.5">
                     <span className="font-semibold text-indigo-700">{c.challanNumber}</span>
                   </td>
-                  <td className="px-4 py-3.5 font-medium text-gray-800">{c.partyName || '—'}</td>
-                  <td className="px-4 py-3.5 text-right font-semibold text-gray-800">{fmtAmt(c.totalAmount)}</td>
-                  <td className="px-4 py-3.5 text-center">
+                  <td className="px-5 py-3.5 font-medium text-gray-800">{c.partyName || '—'}</td>
+                  <td className="px-5 py-3.5 text-right font-semibold text-gray-800">{fmtAmt(c.totalAmount)}</td>
+                  <td className="px-5 py-3.5 text-center">
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${STATUS_COLORS[c.status] || 'bg-gray-100 text-gray-600'}`}>
                       {c.status}
                     </span>
                   </td>
-                  <td className="px-4 py-3.5">
+                  <td className="px-5 py-3.5">
                     <div className="flex items-center justify-center gap-1">
                       <button
                         onClick={() => navigate(`/delivery-challan/${c._id}/print`)}
@@ -182,7 +186,7 @@ export default function DeliveryChallanListPage() {
 
       {/* Pagination */}
       {pagination && pagination.totalPages > 1 && (
-        <div className="flex items-center justify-between px-5 py-3 border-t border-gray-200 text-sm text-gray-500">
+        <div className="flex items-center justify-between px-6 py-3 border-t border-gray-200 text-sm text-gray-500">
           <span>Showing {list.length} of {pagination.total} challans</span>
           <div className="flex gap-2">
             <button disabled={page === 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1.5 border border-gray-200 rounded-lg disabled:opacity-40 hover:bg-gray-50">Previous</button>
@@ -196,7 +200,7 @@ export default function DeliveryChallanListPage() {
       {confirmDel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40" onClick={() => setConfirmDel(null)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm">
+          <div className="relative bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm">
             <h3 className="text-base font-bold text-gray-800 mb-2">Delete Delivery Challan?</h3>
             <p className="text-sm text-gray-500 mb-5">This action cannot be undone.</p>
             <div className="flex gap-3 justify-end">
@@ -206,7 +210,6 @@ export default function DeliveryChallanListPage() {
           </div>
         </div>
       )}
-      </div>
     </div>
   );
 }

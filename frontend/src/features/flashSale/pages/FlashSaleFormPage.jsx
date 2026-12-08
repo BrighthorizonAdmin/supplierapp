@@ -4,7 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import { fetchFlashSaleById, createFlashSale, updateFlashSale, clearSelectedFlashSale } from '../flashSaleSlice';
 import { fetchProducts, fetchCategories } from '../../products/productSlice';
-import { ArrowLeft, Zap } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 // datetime-local inputs need "YYYY-MM-DDTHH:mm" in local time — toISOString()
 // would shift to UTC and drift the displayed time from what was actually set.
@@ -27,8 +27,6 @@ const FlashSaleFormPage = () => {
     defaultValues: { scope: 'all', isEnabled: false, productIds: [], categories: [] },
   });
   const scope = watch('scope');
-  const v = watch(); // UI only: shown in the summary card on the right
-  const showDate = (s) => (s ? new Date(s).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
   useEffect(() => {
     dispatch(fetchProducts({ limit: 200 }));
@@ -76,136 +74,83 @@ const FlashSaleFormPage = () => {
   };
 
   return (
-    <div className="bv-page">
-      <div className="bv-phead">
-        <button type="button" onClick={() => navigate('/flash-sales')} className="bv-ibtn" title="Back to Flash Sales">
-          <ArrowLeft size={15} />
-        </button>
-        <div className="bv-pico"><Zap size={18} /></div>
-        <div className="flex-1 min-w-0">
-          <h1>{isEdit ? 'Edit Flash Sale' : 'New Flash Sale'}</h1>
-          <p>Set the discount, when it runs and which products it covers.</p>
-        </div>
-        <button type="button" onClick={() => navigate('/flash-sales')} className="bv-btn s">
-          Cancel
-        </button>
-        <button type="submit" form="flash-sale-form" disabled={isSubmitting} className="bv-btn p">
-          <Zap size={13} /> {isSubmitting ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Flash Sale'}
-        </button>
-      </div>
+    <div className="space-y-5 max-w-2xl">
+      <button onClick={() => navigate('/flash-sales')} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-700">
+        <ArrowLeft size={14} /> Back to Flash Sales
+      </button>
 
-      <form id="flash-sale-form" onSubmit={handleSubmit(onSubmit)} className="bv-g12">
-        <div className="bv-col">
-        <div className="bv-card bv-form">
-        <div className="bv-form-h">
-          <b>Flash sale details</b>
-          <p>Name, discount and the time it runs.</p>
+      <h1 className="text-2xl font-bold text-slate-900">{isEdit ? 'Edit Flash Sale' : 'New Flash Sale'}</h1>
+
+      <form onSubmit={handleSubmit(onSubmit)} className="card p-6 space-y-5">
+        <div>
+          <label className="label">Title</label>
+          <input {...register('title', { required: 'Required' })} className="input" placeholder="e.g. Diwali Flash Sale" />
+          {errors.title && <p className="text-xs text-red-500 mt-1">{errors.title.message}</p>}
         </div>
 
-        <div className="bv-form-b">
-          <div className="bv-grid2">
-            <div>
-              <label className="bv-lbl">Title</label>
-              <input {...register('title', { required: 'Required' })} className="bv-input" placeholder="e.g. Diwali Flash Sale" />
-              {errors.title && <p className="bv-err">{errors.title.message}</p>}
-            </div>
-
-            <div>
-              <label className="bv-lbl">Discount %</label>
-              <input
-                type="number" min={1} max={100}
-                {...register('discountPercent', { required: 'Required', min: 1, max: 100 })}
-                className="bv-input" placeholder="10"
-              />
-              {errors.discountPercent && <p className="bv-err">Enter a value between 1 and 100</p>}
-            </div>
-          </div>
-
-          <div className="bv-grid2">
-            <div>
-              <label className="bv-lbl">Start Date & Time</label>
-              <input type="datetime-local" {...register('startDate', { required: 'Required' })} className="bv-input" />
-            </div>
-            <div>
-              <label className="bv-lbl">End Date & Time (optional)</label>
-              <input type="datetime-local" {...register('endDate')} className="bv-input" />
-              <p className="bv-hint">Leave blank to run until you disable it manually.</p>
-            </div>
-          </div>
-        </div>
+        <div>
+          <label className="label">Discount %</label>
+          <input
+            type="number" min={1} max={100}
+            {...register('discountPercent', { required: 'Required', min: 1, max: 100 })}
+            className="input" placeholder="10"
+          />
+          {errors.discountPercent && <p className="text-xs text-red-500 mt-1">Enter a value between 1 and 100</p>}
         </div>
 
-        <div className="bv-card bv-form">
-        <div className="bv-form-h">
-          <b>Applies to</b>
-          <p>Choose all products, or pick categories and products.</p>
-        </div>
-        <div className="bv-form-b">
+        <div className="grid grid-cols-2 gap-4">
           <div>
-            <div className="bv-choice">
-              <label>
-                <input type="radio" value="all" {...register('scope')} /> All products
-              </label>
-              <label>
-                <input type="radio" value="selected" {...register('scope')} /> Specific products / categories
-              </label>
+            <label className="label">Start Date & Time</label>
+            <input type="datetime-local" {...register('startDate', { required: 'Required' })} className="input" />
+          </div>
+          <div>
+            <label className="label">End Date & Time (optional)</label>
+            <input type="datetime-local" {...register('endDate')} className="input" />
+            <p className="text-xs text-slate-400 mt-1">Leave blank to run until you disable it manually.</p>
+          </div>
+        </div>
+
+        <div>
+          <label className="label">Applies to</label>
+          <div className="flex gap-4 mt-1">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="radio" value="all" {...register('scope')} /> All products
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="radio" value="selected" {...register('scope')} /> Specific products / categories
+            </label>
+          </div>
+        </div>
+
+        {scope === 'selected' && (
+          <div className="space-y-4 border-l-2 border-slate-100 pl-4">
+            <div>
+              <label className="label">Categories</label>
+              <select multiple {...register('categories')} className="input h-28">
+                {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="label">Products</label>
+              <select multiple {...register('productIds')} className="input h-32">
+                {products.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+              </select>
             </div>
           </div>
+        )}
 
-          {scope === 'selected' && (
-            <div className="bv-sect">
-              <div>
-                <label className="bv-lbl">Categories</label>
-                <select multiple {...register('categories')} className="bv-input h-28">
-                  {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="bv-lbl">Products</label>
-                <select multiple {...register('productIds')} className="bv-input h-32">
-                  {products.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
-                </select>
-              </div>
-            </div>
-          )}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" {...register('isEnabled')} />
+          Enable this flash sale (turns off any other live flash sale)
+        </label>
 
-          <label className="bv-check">
-            <input type="checkbox" {...register('isEnabled')} />
-            Enable this flash sale (turns off any other live flash sale)
-          </label>
-        </div>
-        </div>
-        </div>
-
-        <div className="bv-col">
-          <div className="bv-card bv-form">
-            <div className="bv-form-h">
-              <b>Summary</b>
-              <p>Updates as you fill the form.</p>
-            </div>
-            <div className="bv-sum">
-              <div className="bv-sum-hero">
-                <div className="bv-sico" style={{ '--ch': 'var(--bv-c4)', width: 38, height: 38 }}><Zap size={18} /></div>
-                <div className="min-w-0">
-                  <div className="bv-sum-big">{v.discountPercent ? `${v.discountPercent}% off` : '—% off'}</div>
-                  <div className="bv-sum-t">{v.title || 'Untitled flash sale'}</div>
-                </div>
-              </div>
-              <dl>
-                <dt>Starts</dt><dd>{showDate(v.startDate) || 'Not set'}</dd>
-                <dt>Ends</dt><dd>{v.endDate ? showDate(v.endDate) : 'Until disabled'}</dd>
-                <dt>Applies to</dt>
-                <dd>{v.scope === 'selected'
-                  ? `${(v.categories || []).length} categories, ${(v.productIds || []).length} products`
-                  : 'All products'}</dd>
-                <dt>Status</dt>
-                <dd>{v.isEnabled ? <span className="bv-pill good">Enabled on save</span> : <span className="bv-pill">Off</span>}</dd>
-              </dl>
-              <div className="bv-note">
-                Only one flash sale can be live at a time. When live, the discount auto-applies at checkout on the Buvvas website for a customer's first order.
-              </div>
-            </div>
-          </div>
+        <div className="flex gap-3 pt-2">
+          <button type="submit" disabled={isSubmitting} className="btn-primary text-sm py-2 px-5">
+            {isSubmitting ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Flash Sale'}
+          </button>
+          <button type="button" onClick={() => navigate('/flash-sales')} className="text-sm py-2 px-5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+            Cancel
+          </button>
         </div>
       </form>
     </div>

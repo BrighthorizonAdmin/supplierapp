@@ -3,7 +3,6 @@ import { useDispatch, useSelector } from 'react-redux';
 import { lookupBySerial, clearLookupResult } from '../warrantySlice';
 import { format, addMonths } from 'date-fns';
 import { Search, ShieldCheck, ShieldOff, Package, User, FileText, Barcode } from 'lucide-react';
-import PageHeader from '../../../components/ui/PageHeader';
 
 export default function WarrantyLookupPage() {
   const dispatch = useDispatch();
@@ -24,13 +23,14 @@ export default function WarrantyLookupPage() {
   const unit = lookupResult;
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="mb-5">
-        <PageHeader compact icon={Barcode} title="Warranty lookup" subtitle="Scan or type a serial number to see its product, sale and warranty status" />
+    <div className="p-6 max-w-3xl mx-auto">
+      <div className="flex items-center gap-3 mb-6">
+        <Barcode size={24} className="text-blue-600" />
+        <h1 className="text-2xl font-bold text-slate-800">Warranty Lookup</h1>
       </div>
 
       {/* Search */}
-      <form onSubmit={handleSearch} className="card mb-5 flex gap-3 p-4">
+      <form onSubmit={handleSearch} className="flex gap-3 mb-6">
         <div className="relative flex-1">
           <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -45,7 +45,7 @@ export default function WarrantyLookupPage() {
         <button
           type="submit"
           disabled={!serial.trim() || lookupLoading}
-          className="px-4 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          className="px-5 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 disabled:opacity-50 transition-colors"
         >
           {lookupLoading ? 'Searching…' : 'Search'}
         </button>
@@ -58,7 +58,7 @@ export default function WarrantyLookupPage() {
 
       {/* Error */}
       {lookupError && (
-        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-4 py-4 text-sm">
+        <div className="bg-red-50 border border-red-200 text-red-700 rounded-xl px-5 py-4 text-sm">
           {lookupError}
         </div>
       )}
@@ -67,7 +67,7 @@ export default function WarrantyLookupPage() {
       {unit && (
         <div className="space-y-4">
           {/* Warranty status banner */}
-          <div className={`flex items-center gap-3 px-4 py-4 rounded-xl border ${
+          <div className={`flex items-center gap-3 px-5 py-4 rounded-xl border ${
             unit.isWarrantyValid
               ? 'bg-green-50 border-green-200'
               : unit.warrantyMonths > 0
@@ -96,7 +96,7 @@ export default function WarrantyLookupPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Product */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
               <div className="flex items-center gap-2 mb-3">
                 <Package size={14} className="text-slate-400" />
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide">Product</h3>
@@ -137,7 +137,7 @@ export default function WarrantyLookupPage() {
             </div>
 
             {/* Dealer */}
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
               <div className="flex items-center gap-2 mb-3">
                 <User size={14} className="text-slate-400" />
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide">Dealer</h3>
@@ -162,7 +162,7 @@ export default function WarrantyLookupPage() {
 
           {/* Invoice */}
           {unit.invoiceId && (
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
+            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
               <div className="flex items-center gap-2 mb-3">
                 <FileText size={14} className="text-slate-400" />
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide">Invoice</h3>

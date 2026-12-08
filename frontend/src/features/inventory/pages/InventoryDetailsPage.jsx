@@ -4,10 +4,8 @@ import { useSelector } from 'react-redux';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
-import { productDescriptionText } from '../../../utils/productDescription';
-import PageHeader from '../../../components/ui/PageHeader';
-import { Boxes } from 'lucide-react';
 import { LOW_STOCK_THRESHOLD, STOCK_STATUS_META, getStockStatus, stockHint } from '../../../utils/stockLevels';
+import { productDescriptionText } from '../../../utils/productDescription';
  
 const InventoryDetailsPage = () => {
   const { id } = useParams();
@@ -112,14 +110,14 @@ console.log(isSuperAdmin)
     }
   };
  
-  if (loading) return <div className="p-5">Loading...</div>;
-  if (error) return <div className="p-5 text-red-600">{error}</div>;
-  if (!data) return <div className="p-5">No data found</div>;
+  if (loading) return <div className="p-6">Loading...</div>;
+  if (error) return <div className="p-6 text-red-600">{error}</div>;
+  if (!data) return <div className="p-6">No data found</div>;
  
   const prod = data.productId || {};
   const availableQty = Math.max(0, data.currentStockQty || 0);
   const stockValue = prod.basePrice ? prod.basePrice * availableQty : null;
-  const stockMeta = STOCK_STATUS_META[getStockStatus(availableQty)];
+  const stockStatus = getStockStatus(availableQty);
   const purchasePrice = prod.purchasePrice ?? prod.basePrice ?? 0;
   const gstRate = prod.taxRate != null ? `${prod.taxRate}%` : '—';
   const showOnline = prod.showOnline ? 'Yes' : 'No';
@@ -139,22 +137,21 @@ console.log(isSuperAdmin)
   const allSelected = eligibleSerials.length > 0 && selectedIds.length === eligibleSerials.length;
  
   return (
-    <div>
-      <div className="mb-5">
-        <PageHeader
-          compact
-          icon={Boxes}
-          title={prod.name || 'Inventory item'}
-          subtitle="Stock, serial numbers and movement for this product"
-          back={{ label: 'Back', onClick: () => navigate(-1) }}
-        />
+    <div className="p-6">
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <button onClick={() => navigate(-1)} className="px-3 py-1.5 text-sm font-medium text-slate-700 border border-slate-300 rounded hover:bg-slate-50">
+            Back
+          </button>
+        </div>
+        <div />
       </div>
-
-      <div className="grid gap-4 lg:grid-cols-2 mb-4">
+ 
+      <div className="grid gap-4 lg:grid-cols-2 mb-6">
         {/* General Details */}
-        <div className="card p-4">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="section-title">General Details</h2>
+            <p className="text-medium font-medium text-slate-700 tracking-[0.2em]">General Details</p>
           </div>
           <div className="grid gap-3">
             <div className="space-y-1">
@@ -183,18 +180,13 @@ console.log(isSuperAdmin)
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
-                <p className="text-xs text-slate-500">Low stock level</p>
+                <p className="text-xs text-slate-500">Low Stock Quantity</p>
                 <p className="font-medium text-slate-800">{LOW_STOCK_THRESHOLD} pieces or fewer</p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs text-slate-500">Stock status</p>
-                <p className="flex flex-wrap items-center gap-2">
-                  <span className={stockMeta.badge}>
-                    <span className={`h-1.5 w-1.5 rounded-full ${stockMeta.dot}`} />
-                    {stockMeta.label}
-                  </span>
-                  <span className="text-xs text-slate-500">{stockHint(availableQty)}</span>
-                </p>
+                <p className="text-xs text-slate-500">Stock Status</p>
+                <p><span className={STOCK_STATUS_META[stockStatus].badge}>{STOCK_STATUS_META[stockStatus].label}</span></p>
+                <p className="text-xs text-slate-500">{stockHint(availableQty)}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -215,9 +207,9 @@ console.log(isSuperAdmin)
         </div>
  
         {/* Pricing Details */}
-        <div className="card p-4">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="section-title">Pricing Details</h2>
+            <p className="text-medium font-medium text-slate-700 tracking-[0.2em]">Pricing Details</p>
           </div>
           <div className="grid gap-3">
             <div className="grid grid-cols-2 gap-4">
@@ -259,9 +251,9 @@ console.log(isSuperAdmin)
       </div>
  
       {/* Serial Numbers */}
-      <div className="card p-4">
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-5">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-          <h2 className="section-title">Serial Numbers</h2>
+          <p className="text-medium font-medium text-slate-700 tracking-[0.2em]">Serial Numbers</p>
  
           <div className="flex items-center gap-3 flex-wrap">
             <input
@@ -370,7 +362,7 @@ console.log(isSuperAdmin)
       {/* Soft Delete Confirmation Modal */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl p-5 w-full max-w-md mx-4">
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md mx-4">
             <div className="flex items-center gap-3 mb-4">
               <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-red-600" viewBox="0 0 20 20" fill="currentColor">

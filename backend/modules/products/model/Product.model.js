@@ -180,7 +180,7 @@ const productSchema = new mongoose.Schema(
     images: [imageSchema],
 
     // ── Datasheet (PDF) ───────────────────────────────────────────────────
-    // Uploaded in Product Catalog → product form; downloadable on the
+    // Uploaded in Drivers & datasheets or the product form; downloadable on the
     // website's product page. One per product (a new upload replaces it).
     datasheet: {
       type: new mongoose.Schema({
@@ -191,6 +191,23 @@ const productSchema = new mongoose.Schema(
         size:         { type: Number },
         uploadedAt:   { type: Date },
       }, { _id: false }),
+      default: undefined,
+    },
+
+    // ── Drivers ───────────────────────────────────────────────────────────
+    // Uploaded in Drivers & datasheets; downloadable on the website's product page.
+    drivers: {
+      type: [new mongoose.Schema({
+        title:        { type: String, required: true, trim: true, maxlength: 120 },
+        platform:     { type: String, default: 'Windows' },
+        version:      { type: String, trim: true, default: '', maxlength: 40 },
+        fileName:     { type: String },
+        filePath:     { type: String },
+        url:          { type: String },
+        originalName: { type: String, maxlength: 200 },
+        size:         { type: Number },
+        uploadedAt:   { type: Date },
+      })],
       default: undefined,
     },
 

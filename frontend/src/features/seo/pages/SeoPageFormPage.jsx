@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Controller, useFieldArray, useForm } from 'react-hook-form';
 import ReactQuill from 'react-quill-new';
 import 'react-quill-new/dist/quill.snow.css';
-import { ArrowLeft, Plus, Save, Trash2, Search } from 'lucide-react';
+import { ArrowLeft, Plus, Save, Trash2 } from 'lucide-react';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
@@ -14,7 +14,6 @@ import {
   getLayoutSectionKeys,
   getPageLayout,
 } from '../seoPageLayouts';
-import PageHeader from '../../../components/ui/PageHeader';
 
 const PAGE_TYPES = [
   ['home', 'Home'],
@@ -741,18 +740,22 @@ const SeoPageFormPage = () => {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-4">
-      <PageHeader
-        compact
-        icon={Search}
-        title={isEdit ? 'Edit SEO page' : 'Add SEO page'}
-        subtitle="SEO settings and page copy for an existing website route. This does not create a new website page."
-        back={{ label: 'SEO manager', onClick: () => navigate('/seo') }}
-      />
+    <div className="mx-auto max-w-5xl space-y-5">
+      <button onClick={() => navigate('/seo')}
+        className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800">
+        <ArrowLeft size={15} /> Back to SEO Manager
+      </button>
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="section-title">Page</h2>
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">{isEdit ? 'Edit SEO Page' : 'Add SEO Page'}</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Add SEO settings for an existing website route. This will not create a new ecommerce page.
+        </p>
+      </div>
+
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-slate-800">Page</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={LABEL_CLASS}>Page name *</label>
@@ -800,8 +803,8 @@ const SeoPageFormPage = () => {
           </div>
         </section>
 
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="section-title">Search engine metadata</h2>
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-slate-800">Search engine metadata</h2>
           <div>
             <label className={LABEL_CLASS}>Meta title</label>
             <input {...register('metaTitle', { maxLength: 70 })} className={INPUT_CLASS}
@@ -838,8 +841,8 @@ const SeoPageFormPage = () => {
           </div>
         </section>
 
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="section-title">Social sharing</h2>
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-slate-800">Social sharing</h2>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={LABEL_CLASS}>Social title</label>
@@ -857,10 +860,10 @@ const SeoPageFormPage = () => {
           </div>
         </section>
 
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="section-title">Image alt text</h2>
+              <h2 className="font-semibold text-slate-800">Image alt text</h2>
               <p className="mt-1 text-xs text-slate-500">Add an image URL or path and its accessible description.</p>
             </div>
             <button type="button" onClick={() => append({ imageUrl: '', altText: '' })}
@@ -886,9 +889,9 @@ const SeoPageFormPage = () => {
         </section>
 
         {(!isHomeRoute || pageLayout.groups.length > 0) && (
-          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div>
-              <h2 className="section-title">{isHomeRoute ? 'Homepage content' : 'Page content'}</h2>
+              <h2 className="font-semibold text-slate-800">{isHomeRoute ? 'Homepage content' : 'Page content'}</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Arranged in the same order as the website page and prefilled with its current copy.
                 Clear a field to keep the website’s built-in text.
@@ -935,10 +938,10 @@ const SeoPageFormPage = () => {
           </section>
         )}
 
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="section-title">Additional sections</h2>
+              <h2 className="font-semibold text-slate-800">Additional sections</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Extra heading and paragraph blocks shown at the bottom of the page, after its existing content.
               </p>
@@ -987,10 +990,10 @@ const SeoPageFormPage = () => {
           ))}
         </section>
 
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="section-title">FAQs</h2>
+              <h2 className="font-semibold text-slate-800">FAQs</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Questions buyers ask about this page&apos;s products. Shown as a
                 &ldquo;Frequently asked questions&rdquo; block near the bottom of the page, with FAQ
@@ -1037,9 +1040,9 @@ const SeoPageFormPage = () => {
         </section>
 
         {isHomeRoute && (
-          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div>
-              <h2 className="section-title">Homepage sections</h2>
+              <h2 className="font-semibold text-slate-800">Homepage sections</h2>
               <p className="mt-1 text-xs text-slate-500">
                 Defaults match the React storefront. Relative image paths resolve on the storefront; leave a section empty to keep its current content.
               </p>
@@ -1166,9 +1169,9 @@ const SeoPageFormPage = () => {
         )}
 
         {isCategoryPage && (
-          <section className="space-y-4 rounded-xl border border-sky-200 bg-white p-4 shadow-sm">
+          <section className="space-y-4 rounded-xl border border-sky-200 bg-white p-5 shadow-sm">
             <div>
-              <h2 className="section-title">Category blog</h2>
+              <h2 className="font-semibold text-slate-800">Category blog</h2>
               <p className="mt-1 text-xs text-slate-500">
                 An article about this category. On the website it starts right below the category’s products,
                 with its title, author and date. Leave the title and content empty to show no blog.
@@ -1221,8 +1224,8 @@ const SeoPageFormPage = () => {
           </section>
         )}
 
-        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-          <h2 className="section-title mb-1">Additional page content</h2>
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <h2 className="font-semibold text-slate-800 mb-1">Additional page content</h2>
           <p className="mb-3 text-xs text-slate-500">
             Add formatted content below the page’s existing sections. Use this for additional headings, descriptions, lists, and links.
           </p>
@@ -1241,7 +1244,7 @@ const SeoPageFormPage = () => {
           />
         </section>
 
-        <section className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <section className="flex flex-wrap items-end justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
             <label className={LABEL_CLASS}>Publication status</label>
             <select {...register('status')} className={`${INPUT_CLASS} min-w-48`}>

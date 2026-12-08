@@ -16,7 +16,7 @@ const CommandPalette = ({ onClose }) => {
     const q = query.trim().toLowerCase();
     return ALL_NAV_ITEMS
       .filter((item) => !item.perm || hasPermission(item.perm))
-      .filter((item) => !q || `${item.label} ${item.section}`.toLowerCase().includes(q));
+      .filter((item) => !q || `${item.label} ${item.section || ''}`.toLowerCase().includes(q));
   }, [query, hasPermission]);
 
   useEffect(() => { inputRef.current?.focus(); }, []);
@@ -37,8 +37,8 @@ const CommandPalette = ({ onClose }) => {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center p-4 pt-[12vh]">
-      <div className="absolute inset-0 bg-slate-900/30 backdrop-blur-[2px]" onClick={onClose} />
-      <div className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-pop">
+      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="relative w-full max-w-lg overflow-hidden rounded-xl bg-white shadow-xl">
         <div className="flex items-center gap-3 border-b border-slate-100 px-4">
           <Search size={17} className="text-slate-400" />
           <input
@@ -47,7 +47,7 @@ const CommandPalette = ({ onClose }) => {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Go to a page…"
-            className="h-12 flex-1 bg-transparent text-[13px] text-slate-900 outline-none placeholder:text-slate-400"
+            className="h-12 flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
           />
           <kbd className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Esc</kbd>
         </div>
@@ -61,10 +61,10 @@ const CommandPalette = ({ onClose }) => {
                   onMouseEnter={() => setActive(index)}
                   onClick={() => go(item)}
                   className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm ${
-                    index === active ? 'bg-primary-50 text-slate-900' : 'text-slate-600'
+                    index === active ? 'bg-blue-50 text-slate-900' : 'text-slate-600'
                   }`}
                 >
-                  <span className="bv-sico" style={{ '--ch': item.color }}><Icon size={15} /></span>
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-blue-100 text-blue-600"><Icon size={15} /></span>
                   <span className="flex-1 font-medium">{item.label}</span>
                   <span className="text-xs text-slate-400">{item.section}</span>
                   {index === active && <CornerDownLeft size={14} className="text-slate-400" />}

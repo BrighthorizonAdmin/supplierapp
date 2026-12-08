@@ -1,5 +1,5 @@
 import { useDispatch, useSelector } from 'react-redux';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { Bell, LogOut, Mail, Shield, Hash, CheckCheck, KeyRound, Search } from 'lucide-react';
 import { logout } from '../../features/auth/authSlice';
 import {
@@ -10,10 +10,18 @@ import {
 } from '../../features/notifications/notificationSlice';
 import toast from 'react-hot-toast';
 import { useState, useRef, useEffect } from 'react';
-import { getBreadcrumbs } from './navConfig';
-import { getInitials, getRoleLabel } from './userDisplay';
 import CommandPalette from './CommandPalette';
-
+ 
+const ROLE_LABELS = {
+  'super-admin': 'Super Admin',
+  admin: 'Admin',
+  finance: 'Finance',
+  'inventory-manager': 'Inventory Manager',
+  'onboarding-manager': 'Onboarding Manager',
+  support: 'Support',
+  'read-only': 'Read Only',
+};
+ 
 const TYPE_COLORS = {
   order: 'bg-blue-100 text-blue-700',
   payment: 'bg-green-100 text-green-700',
@@ -49,7 +57,6 @@ function timeAgo(dateStr) {
 }
  
 const Topbar = () => {
-  const crumbs = getBreadcrumbs(useLocation().pathname);
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { user } = useSelector((s) => s.auth);
@@ -107,44 +114,37 @@ const Topbar = () => {
     dispatch(fetchUnreadCount()); // ✅ THIS FIXES YOUR ISSUE
   }, [dispatch]);
  
-  const roleLabel = getRoleLabel(user?.role);
-  const initials = getInitials(user?.name);
+  const roleArray = Array.isArray(user?.role) ? user.role : [user?.role].filter(Boolean);
+  const roleLabel = roleArray.map((r) => ROLE_LABELS[r] || r).join(', ') || 'Admin';
+ 
+  const initials = user?.name
+    ? user.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
+    : 'SU';
  
   const userId = user?._id ? user._id.slice(-6).toUpperCase() : '885857';
  
   return (
-    <header className="bv-top justify-between">
-      <nav className="bv-crumb" aria-label="Breadcrumb">
-        {crumbs.map((c, i) => {
-          const last = i === crumbs.length - 1;
-          return (
-            <span key={`${c.label}-${i}`}>
-              {i > 0 && ' / '}
-              {last ? <b>{c.label}</b> : c.to ? <Link to={c.to} className="hover:underline">{c.label}</Link> : c.label}
-            </span>
-          );
-        })}
-      </nav>
+    <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 flex-shrink-0 shadow-sm">
+      {/* Page search (Ctrl K) */}
+      <button
+        onClick={() => setSearchOpen(true)}
+        className="flex w-64 items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-400 transition-colors hover:border-slate-300"
+      >
+        <Search size={15} />
+        <span className="flex-1 text-left">Search pages…</span>
+        <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-500">Ctrl K</kbd>
+      </button>
  
       <div className="flex items-center gap-3">
-        {/* Page search (Ctrl K) */}
-        <div className="hidden md:block">
-          <button onClick={() => setSearchOpen(true)} className="bv-search w-60 text-[12.5px]">
-            <Search size={14} />
-            <span className="flex-1 text-left">Search pages…</span>
-            <kbd className="bv-pill font-sans">Ctrl K</kbd>
-          </button>
-        </div>
-
         {/* Notification bell */}
         <div className="relative" ref={notifRef}>
           <button
             onClick={handleBellClick}
-            className="bv-tbtn"
+            className="relative p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors"
           >
-            <Bell size={16} />
+            <Bell size={20} />
             {unreadCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] rounded-full min-w-[16px] h-4 px-[4px] flex items-center justify-center leading-none font-semibold">
+              <span className="absolute top-1 right-1 bg-red-500 text-white text-[10px] rounded-full min-w-[16px] h-4 px-[4px] flex items-center justify-center leading-none font-semibold">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -219,6 +219,7 @@ const Topbar = () => {
               </div>
  
               {/* Footer */}
+              {notifications.length > 0 && (
                 <div className="px-4 py-2.5 border-t border-slate-100">
                   <button
                     onClick={() => { setNotifOpen(false); navigate('/notifications/all'); }}
@@ -227,12 +228,13 @@ const Topbar = () => {
                     View all notifications
                   </button>
                 </div>
+              )}
             </div>
           )}
         </div>
  
         {/* Supplier View button */}
-        <button className="bv-btn s" style={{ color: 'var(--bv-acc)' }}>
+        <button className="px-4 py-1.5 border border-blue-600 text-blue-600 text-sm font-semibold rounded-lg hover:bg-blue-50 transition-colors whitespace-nowrap">
           Supplier View
         </button>
  
@@ -242,17 +244,16 @@ const Topbar = () => {
         {/* User info + avatar */}
         <div className="relative flex items-center gap-3" ref={dropdownRef}>
           <div className="text-right hidden sm:block">
-            <p className="text-[13px] font-semibold leading-tight" style={{ color: 'var(--bv-ink)' }}>
+            <p className="text-sm font-semibold text-slate-800 leading-tight">
               {user?.name || 'Supplier User'}
             </p>
-            <p className="text-[11px] leading-tight" style={{ color: 'var(--bv-muted)' }}>
+            <p className="text-xs text-slate-400 leading-tight">
               ID: #{userId} &bull; {roleLabel.toUpperCase()}
             </p>
           </div>
           <button
             onClick={() => { setDropdownOpen((o) => !o); setNotifOpen(false); }}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-semibold text-white hover:brightness-110 transition flex-shrink-0"
-            style={{ background: 'var(--bv-acc)' }}
+            className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-sm font-bold text-white hover:bg-blue-700 transition-colors flex-shrink-0"
           >
             {initials}
           </button>
@@ -261,7 +262,7 @@ const Topbar = () => {
           {dropdownOpen && (
             <div className="absolute right-0 top-12 w-64 bg-white rounded-xl shadow-lg border border-slate-200 z-50 overflow-hidden">
               {/* Header */}
-              <div className="px-4 py-3 flex items-center gap-3" style={{ background: 'var(--bv-acc)' }}>
+              <div className="bg-blue-600 px-4 py-3 flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
                   {initials}
                 </div>

@@ -4,7 +4,6 @@ import toast from 'react-hot-toast';
 import api from '../../../services/api';
 import Pagination from '../../../components/ui/Pagination';
 import { usePermission } from '../../../routes/ProtectedRoute';
-import PageHeader from '../../../components/ui/PageHeader';
 
 // Reviews written by customers on the Buvvas website. Nothing shows on the
 // website until it is approved here.
@@ -107,18 +106,20 @@ const ProductReviewsPage = () => {
   };
 
   return (
-    <div className="space-y-4">
-      <PageHeader
-        icon={Star}
-        title="Product reviews"
-        subtitle="Reviews customers write on the Buvvas website. Approved reviews show on the product page and in Google results."
-      />
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">Product Reviews</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Reviews customers write on the Buvvas website. Approve a review to show it, with its photos and videos,
+          on the product page and in Google results.
+        </p>
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {TABS.map(([value, label]) => (
           <button key={value} type="button" onClick={() => updateFilter('status', value)}
             className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
-              filters.status === value ? 'bg-primary-600 text-white shadow-brand' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+              filters.status === value ? 'bg-blue-600 text-white' : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
             }`}>
             {label} <span className="ml-1 opacity-75">{statusCounts[value] ?? 0}</span>
           </button>
@@ -140,7 +141,7 @@ const ProductReviewsPage = () => {
             <Loader2 size={22} className="mr-2 animate-spin" /> Loading reviews…
           </div>
         ) : error ? (
-          <p className="px-4 py-12 text-center text-sm text-red-600">{error}</p>
+          <p className="px-5 py-12 text-center text-sm text-red-600">{error}</p>
         ) : reviews.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-slate-400">
             <MessageSquareText size={34} className="mb-3 opacity-40" />
@@ -149,7 +150,7 @@ const ProductReviewsPage = () => {
         ) : (
           <ul className="divide-y divide-slate-100">
             {reviews.map((review) => (
-              <li key={review._id} className="space-y-3 p-4">
+              <li key={review._id} className="space-y-3 p-5">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <a href={review.productPath ? `${WEBSITE_URL}${review.productPath}` : WEBSITE_URL}

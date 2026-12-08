@@ -17,6 +17,7 @@ import InventoryPage from '../features/inventory/pages/InventoryPage';
 import InventoryDetailsPage from '../features/inventory/pages/InventoryDetailsPage';
 import ProductListPage from '../features/products/pages/ProductListPage';
 import ProductFormPage from '../features/products/pages/ProductFormPage';
+import ProductDownloadsPage from '../features/productDownloads/pages/ProductDownloadsPage';
 import FlashSaleListPage from '../features/flashSale/pages/FlashSaleListPage';
 import FlashSaleFormPage from '../features/flashSale/pages/FlashSaleFormPage';
 import OrderListPage from '../features/orders/pages/OrderListPage';
@@ -137,6 +138,11 @@ const AppRouter = () => {
           <Route path="products/:id/edit" element={
             <ProtectedRoute permission="products:write">
               <ProductFormPage />
+            </ProtectedRoute>
+          } />
+          <Route path="product-downloads" element={
+            <ProtectedRoute permission="products:read">
+              <ProductDownloadsPage />
             </ProtectedRoute>
           } />
           <Route path="flash-sales" element={

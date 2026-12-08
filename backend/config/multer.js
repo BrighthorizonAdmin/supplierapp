@@ -57,18 +57,4 @@ const uploadBlogImage = multer({
   fileFilter: imageFilter,
 });
 
-// Product datasheets (PDF only), shown for download on the website product page.
-const DATASHEET_MAX_SIZE = 15 * 1024 * 1024;
-const pdfFilter = (req, file, cb) => {
-  const isPdf = file.mimetype === 'application/pdf' && path.extname(file.originalname).toLowerCase() === '.pdf';
-  if (isPdf) cb(null, true);
-  else cb(new Error('Only PDF files are allowed for datasheets'), false);
-};
-
-const uploadProductDatasheet = multer({
-  storage: createStorage('datasheets'),
-  limits: { fileSize: DATASHEET_MAX_SIZE },
-  fileFilter: pdfFilter,
-});
-
-module.exports = { uploadDocument, uploadProductImage, uploadBlogImage, uploadProductDatasheet, DATASHEET_MAX_SIZE };
+module.exports = { uploadDocument, uploadProductImage, uploadBlogImage };

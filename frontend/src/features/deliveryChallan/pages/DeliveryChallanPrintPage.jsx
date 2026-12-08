@@ -94,7 +94,7 @@ export default function DeliveryChallanPrintPage() {
   ].filter((r) => r.value);
 
   return (
-    <div className="print-doc" style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 12, color: '#111', background: '#f3f4f6', minHeight: '100vh' }}>
+    <div style={{ fontFamily: 'Arial, Helvetica, sans-serif', fontSize: 12, color: '#111', background: '#f3f4f6', minHeight: '100vh' }}>
       <style>{`
         @media print {
           .no-print { display: none !important; }

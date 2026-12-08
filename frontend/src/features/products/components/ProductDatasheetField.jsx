@@ -2,16 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, FileText, Loader2, Trash2, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
+import {
+  FILE_RULES, fileProblem, formatSize, uploadErrorMessage, uploadProductFile,
+} from '../../productDownloads/uploadProductFile';
 
 // Product datasheet (PDF), shown as "Download datasheet" on the website's
 // product page. Saved immediately (separately from the product form), one per
-// product — uploading again replaces it.
-const MAX_MB = 15;
-
-const formatSize = (bytes) => {
-  if (!bytes) return '';
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
-};
+// product — uploading again replaces it. Also managed, with drivers, in
+// Catalog & stock → Drivers & datasheets.
+const MAX_MB = FILE_RULES.datasheet.maxMb;
 
 const ProductDatasheetField = ({ productId, initial }) => {
   const [datasheet, setDatasheet] = useState(initial || null);
@@ -22,26 +21,15 @@ const ProductDatasheetField = ({ productId, initial }) => {
 
   const upload = async (file) => {
     if (!file) return;
-    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
-      toast.error('Please choose a PDF file');
-      return;
-    }
-    if (file.size > MAX_MB * 1024 * 1024) {
-      toast.error(`The PDF must be ${MAX_MB} MB or smaller`);
-      return;
-    }
-    const form = new FormData();
-    form.append('datasheet', file);
+    const problem = fileProblem('datasheet', file);
+    if (problem) { toast.error(problem); return; }
     setBusy(true);
     try {
-      const { data } = await api.post(`/products/${productId}/datasheet`, form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 120000,
-      });
-      setDatasheet(data.data);
+      const saved = await uploadProductFile({ productId, kind: 'datasheet', file });
+      setDatasheet(saved.datasheet);
       toast.success(datasheet ? 'Datasheet replaced' : 'Datasheet uploaded');
-    } catch {
-      // The api interceptor already shows the error.
+    } catch (err) {
+      toast.error(uploadErrorMessage(err));
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = '';
@@ -52,7 +40,7 @@ const ProductDatasheetField = ({ productId, initial }) => {
     if (!window.confirm('Remove this datasheet? It will no longer be downloadable on the website.')) return;
     setBusy(true);
     try {
-      await api.delete(`/products/${productId}/datasheet`);
+      await api.delete(`/product-downloads/${productId}/datasheet`);
       setDatasheet(null);
       toast.success('Datasheet removed');
     } catch {
@@ -75,9 +63,9 @@ const ProductDatasheetField = ({ productId, initial }) => {
         </p>
       ) : datasheet?.url ? (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
-          <span className="icon-tile h-10 w-10 rounded-lg bg-red-50 text-red-600"><FileText size={20} /></span>
+          <span className="inline-flex flex-shrink-0 items-center justify-center rounded-lg h-10 w-10 rounded-lg bg-red-50 text-red-600"><FileText size={20} /></span>
           <div className="min-w-0 flex-1">
-            <a href={datasheet.url} target="_blank" rel="noreferrer" className="link flex items-center gap-1 truncate">
+            <a href={datasheet.url} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary-600 hover:underline flex items-center gap-1 truncate">
               {datasheet.originalName || 'Datasheet.pdf'} <ExternalLink size={13} />
             </a>
             <div className="text-xs text-slate-500">
@@ -85,10 +73,10 @@ const ProductDatasheetField = ({ productId, initial }) => {
               {datasheet.uploadedAt && ` · uploaded ${new Date(datasheet.uploadedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`}
             </div>
           </div>
-          <button type="button" className="btn-secondary px-3 py-1.5 text-xs" disabled={busy} onClick={() => inputRef.current?.click()}>
+          <button type="button" className="btn-secondary inline-flex items-center justify-center gap-2 px-3 py-1.5 text-xs" disabled={busy} onClick={() => inputRef.current?.click()}>
             {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Replace
           </button>
-          <button type="button" className="btn-ghost p-2 text-slate-400 hover:text-red-600" disabled={busy} onClick={remove} aria-label="Remove datasheet">
+          <button type="button" className="rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 p-2 text-slate-400 hover:text-red-600" disabled={busy} onClick={remove} aria-label="Remove datasheet">
             <Trash2 size={15} />
           </button>
         </div>

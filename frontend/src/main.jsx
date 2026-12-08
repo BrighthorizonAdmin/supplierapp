@@ -5,7 +5,6 @@ import { Toaster } from 'react-hot-toast';
 import App from './App.jsx';
 import store from './store/index.js';
 import './index.css';
-import './styles/buvvas-theme.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

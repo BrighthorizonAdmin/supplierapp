@@ -1,141 +1,66 @@
 import {
-  LayoutDashboard, BarChart3, Megaphone, FileSignature, ReceiptText, Truck, ShoppingCart, Zap,
-  UserPlus, Store, Package, Tag, Boxes, Wallet, BookOpenText, CreditCard, RotateCcw, Repeat,
-  ShieldCheck, LifeBuoy, MessageSquare, Newspaper, Search, Star, Users, KeyRound, Settings, Cookie,
-  History, Handshake,
+  ShieldCheck, Tag, LayoutDashboard, Users, Package, Boxes, ShoppingCart, Headphones, RotateCcw,
+  CreditCard, UserPlus, TrendingUp, BarChart2, Settings, FileText, ShieldCheck as WarrantyIcon,
+  MessageSquare, Zap, Search, Star, Cookie, Handshake, HardDriveDownload,
 } from 'lucide-react';
 
-/**
- * Sidebar sections, in order. Each item:
- *   to, label, icon, perm   — route, text, lucide icon, required permission
- *   group, children         — collapsible sub-menu instead of a link; hidden when no child is allowed
- *   count                   — dashboard KPI key (or keys, summed) for the badge on the right
- *   end                     — false when child routes should keep the item active
- */
-export const NAV_SECTIONS = [
-  {
-    label: 'Overview',
-    items: [
-      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard:read' },
-      { to: '/audit', label: 'Analytics', icon: BarChart3, perm: 'audit:read' },
-    ],
-  },
-  {
-    label: 'CRM',
-    items: [
-      // Opens the CRM workspace, which has its own layout and menu
-      { to: '/crm/leads', label: 'Sales CRM', icon: Handshake, perm: 'crm:read' },
-    ],
-  },
-  {
-    label: 'Sell',
-    items: [
-      { to: '/marketing-leads', label: 'Marketing leads', icon: Megaphone, perm: 'marketing:read', end: false },
-      {
-        group: 'sales', label: 'Sales', icon: ReceiptText,
-        children: [
-          { to: '/invoices', label: 'Sales invoices', icon: ReceiptText, perm: 'invoices:read', end: false },
-          { to: '/quotes', label: 'Quotes', icon: FileSignature, perm: 'invoices:read', end: false },
-          { to: '/delivery-challan', label: 'Delivery challan', icon: Truck, perm: 'invoices:read', end: false },
-          { to: '/invoice-history', label: 'Invoice history', icon: History, perm: 'invoices:read' },
-        ],
-      },
-      { to: '/orders', label: 'Orders', icon: ShoppingCart, perm: 'orders:read', end: false },
-      { to: '/flash-sales', label: 'Flash sale', icon: Zap, perm: 'flashsale:read', end: false },
-    ],
-  },
-  {
-    label: 'Dealers',
-    items: [
-      { to: '/onboarding', label: 'Onboarding', icon: UserPlus, perm: 'dealer:read', count: 'pendingApprovals' },
-      { to: '/dealers', label: 'Dealer management', icon: Store, perm: 'dealer:read', end: false },
-    ],
-  },
-  {
-    label: 'Catalog & stock',
-    items: [
-      { to: '/products', label: 'Product catalog', icon: Package, perm: 'products:read', end: false },
-      { to: '/hsn-codes', label: 'HSN codes', icon: Tag, perm: 'products:read' },
-      { to: '/inventory', label: 'Inventory', icon: Boxes, perm: 'inventory:read', end: false, count: ['outOfStockAlerts', 'lowStockAlerts'] },
-    ],
-  },
-  {
-    label: 'Finance',
-    items: [
-      {
-        group: 'finance', label: 'Finances', icon: Wallet,
-        children: [
-          { to: '/finance', label: 'Finance overview', icon: Wallet, perm: 'finance:read' },
-          { to: '/finance/ledger', label: 'Ledger', icon: BookOpenText, perm: 'payments:read' },
-        ],
-      },
-      { to: '/payments', label: 'Payments & credits', icon: CreditCard, perm: 'payments:read' },
-    ],
-  },
-  {
-    label: 'After-sales',
-    items: [
-      { to: '/returns', label: 'Returns', icon: RotateCcw, perm: 'returns:read', count: 'pendingReturns' },
-      { to: '/exchanges', label: 'Exchanges', icon: Repeat, perm: 'returns:read' },
-      { to: '/warranty', label: 'Warranty', icon: ShieldCheck, perm: 'orders:read', end: false, count: 'warrantyPending' },
-      { to: '/support', label: 'Support tickets', icon: LifeBuoy, perm: 'support:read', end: false, count: 'serviceRequests' },
-    ],
-  },
-  {
-    label: 'Website',
-    items: [
-      { to: '/website-enquiries', label: 'Website enquiries', icon: MessageSquare, perm: 'enquiries:read', end: false },
-      { to: '/blog', label: 'Blog', icon: Newspaper, perm: 'blog:read', end: false },
-      { to: '/seo', label: 'SEO manager', icon: Search, perm: 'seo:read', end: false },
-      { to: '/product-reviews', label: 'Product reviews', icon: Star, perm: 'reviews:read' },
-      { to: '/cookies', label: 'Cookies', icon: Cookie, perm: 'visitors:read' },
-    ],
-  },
-  {
-    label: 'Setup',
-    items: [
-      { to: '/usermanagement', label: 'User management', icon: Users, perm: 'users:manage' },
-      { to: '/rolemanagement', label: 'Role permissions', icon: KeyRound, perm: 'users:manage' },
-      { to: '/notifications', label: 'Settings', icon: Settings, perm: 'notifications:read' },
-    ],
-  },
+const SALES_CHILDREN = [
+  { to: '/invoices',          label: 'Sales Invoice',    perm: 'invoices:read' },
+  { to: '/quotes',            label: 'Quotes',           perm: 'invoices:read' },
+  { to: '/delivery-challan',  label: 'Delivery Challan', perm: 'invoices:read' },
+  { to: '/invoice-history',   label: 'Invoice History',  perm: 'invoices:read' },
 ];
 
-// Icon tile colours: the theme palette (buvvas-theme.css), repeated in menu order.
-let tile = 0;
-NAV_SECTIONS.forEach((section) => section.items.forEach((item) => {
-  item.color = `var(--bv-c${(tile++ % 8) + 1})`;
-}));
-
-/** Every page in the menu, with groups flattened (used by search and breadcrumbs). */
-export const ALL_NAV_ITEMS = NAV_SECTIONS.flatMap((section) =>
-  section.items.flatMap((item) => (item.children || [item]).map((page) => ({ color: item.color, ...page, section: section.label })))
-);
-
-// Pages reached from inside a section (not in the sidebar) still get a breadcrumb.
-const EXTRA_ROUTES = [
-  { to: '/retail-orders', label: 'Retail orders', section: 'Sell' },
-  { to: '/warranty-lookup', label: 'Warranty lookup', section: 'After-sales' },
-  { to: '/addnew-dealer', label: 'Add dealer', section: 'Dealers' },
-  { to: '/notifications/all', label: 'All notifications', section: 'Setup' },
-  { to: '/changePassword', label: 'Change password', section: 'Account' },
+const FINANCE_CHILDREN = [
+  { to: '/finance',        label: 'Overview', perm: 'finance:read' },
+  // Gated on payments:read for now, matching the route in AppRouter.jsx — swap to a
+  // dedicated ledger:read permission later if one gets added.
+  { to: '/finance/ledger', label: 'Ledger',   perm: 'payments:read' },
 ];
 
 /**
- * Breadcrumb trail for a path: section › page › (New | Edit | Details | Print).
- * Uses the longest matching route so /finance/ledger wins over /finance.
+ * Sidebar items, in order. `count` is the dashboard KPI key (or keys, summed) shown as a
+ * badge; `end: false` keeps the item highlighted on its sub-pages.
  */
-export const getBreadcrumbs = (pathname) => {
-  const routes = [...ALL_NAV_ITEMS, ...EXTRA_ROUTES].sort((a, b) => b.to.length - a.to.length);
-  const match = routes.find((route) => pathname === route.to || pathname.startsWith(`${route.to}/`));
-  if (!match) return [{ label: 'Buvvas One' }];
+export const NAV_ITEMS = [
+  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', perm: 'dashboard:read' },
+  { to: '/marketing-leads', icon: Users, label: 'Marketing Leads', perm: 'marketing:read', end: false },
+  // Opens the CRM workspace, which has its own layout and menu
+  { to: '/crm/leads', icon: Handshake, label: 'Sales CRM', perm: 'crm:read' },
+  { to: '/onboarding', icon: UserPlus, label: 'Onboarding', perm: 'dealer:read', count: 'pendingApprovals' },
+  { to: '/dealers', icon: Users, label: 'Dealer Management', perm: 'dealer:read', end: false },
+  { to: '/products', icon: Package, label: 'Product Catalog', perm: 'products:read' },
+  { to: '/product-downloads', icon: HardDriveDownload, label: 'Drivers & Datasheets', perm: 'products:read' },
+  { to: '/flash-sales', icon: Zap, label: 'Flash Sale', perm: 'flashsale:read' },
+  { to: '/hsn-codes', icon: Tag, label: 'HSN Codes', perm: 'products:read' },
+  { to: '/inventory', icon: Boxes, label: 'Inventory', perm: 'inventory:read', count: ['outOfStockAlerts', 'lowStockAlerts'] },
+  { to: '/orders', icon: ShoppingCart, label: 'Orders', perm: 'orders:read' },
+  // Ledger moved here as a child (was its own top-level item) — see FINANCE_CHILDREN.
+  // No `perm` on the group itself: the top-of-loop `if (perm && !hasPermission(perm))
+  // return null` check runs before a group's own children are ever filtered, so gating
+  // the group on 'finance:read' hid the whole group — Ledger included — for a user with
+  // 'payments:read' but not 'finance:read', even though the route itself only requires
+  // payments:read. Visibility is already correctly handled below by filtering children
+  // to what the user can see and hiding the group only if that leaves none.
+  { group: 'finance', icon: TrendingUp, label: 'Finances', children: FINANCE_CHILDREN },
+  { to: '/payments', icon: CreditCard, label: 'Payments & Credits', perm: 'payments:read' },
+  { group: 'sales', icon: Tag, label: 'Sales', perm: 'invoices:read', children: SALES_CHILDREN },
+  { to: '/returns', icon: RotateCcw, label: 'Returns', perm: 'returns:read', count: 'pendingReturns' },
+  { to: '/exchanges', icon: RotateCcw, label: 'Exchanges', perm: 'returns:read' },
+  { to: '/warranty', icon: WarrantyIcon, label: 'Warranty', perm: 'orders:read', count: 'warrantyPending' },
+  { to: '/audit', icon: BarChart2, label: 'Analytics', perm: 'audit:read' },
+  { to: '/notifications', icon: Settings, label: 'Settings', perm: 'notifications:read' },
+  { to: '/rolemanagement', icon: ShieldCheck, label: 'Role Permissions', perm: 'users:manage' },
+  { to: '/usermanagement', icon: Users, label: 'User Management', perm: 'users:manage' },
+  { to: '/support', icon: Headphones, label: 'Support Tickets', perm: 'support:read', count: 'serviceRequests' },
+  { to: '/website-enquiries', icon: MessageSquare, label: 'Website Enquiries', perm: 'enquiries:read' },
+  { to: '/blog', icon: FileText, label: 'Blog', perm: 'blog:read' },
+  { to: '/seo', icon: Search, label: 'SEO Manager', perm: 'seo:read' },
+  { to: '/product-reviews', icon: Star, label: 'Product Reviews', perm: 'reviews:read' },
+  { to: '/cookies', icon: Cookie, label: 'Cookies', perm: 'visitors:read' },
+];
 
-  const crumbs = [{ label: match.section }, { label: match.label, to: match.to }];
-  const rest = pathname.slice(match.to.length).split('/').filter(Boolean);
-  if (rest.length) {
-    const last = rest[rest.length - 1];
-    const sub = { new: 'New', edit: 'Edit', print: 'Print' }[last] || 'Details';
-    crumbs.push({ label: sub });
-  }
-  return crumbs;
-};
+/** Every page in the menu, with groups flattened (used by the page search). */
+export const ALL_NAV_ITEMS = NAV_ITEMS.flatMap((item) => (
+  item.children ? item.children.map((child) => ({ icon: item.icon, section: item.label, ...child })) : [item]
+));

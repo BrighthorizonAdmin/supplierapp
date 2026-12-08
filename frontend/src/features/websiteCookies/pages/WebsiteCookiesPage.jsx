@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, formatDistanceToNowStrict } from 'date-fns';
-import { Bell, BellRing, Cookie, Loader2, Mail, Search, Send, Trash2, X } from 'lucide-react';
+import { Bell, BellRing, Loader2, Mail, Search, Send, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
 import Pagination from '../../../components/ui/Pagination';
-import PageHeader from '../../../components/ui/PageHeader';
 import { usePermission } from '../../../routes/ProtectedRoute';
 
 // Visitors of buvvas.com who accepted "Offers & notifications" cookies.
@@ -77,7 +76,7 @@ function NotifyModal({ target, matched, pushReady, onClose, onSent }) {
                 : `To ${target.name || 'Guest visitor'}${target.email ? ` · ${target.email}` : ''}`}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="btn-ghost p-2" aria-label="Close"><X size={18} /></button>
+          <button type="button" onClick={onClose} className="rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 p-2" aria-label="Close"><X size={18} /></button>
         </div>
 
         <div className="mt-5 space-y-4">
@@ -100,8 +99,8 @@ function NotifyModal({ target, matched, pushReady, onClose, onSent }) {
         </div>
 
         <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={onClose} className="btn-secondary">Cancel</button>
-          <button type="submit" disabled={sending} className="btn-primary">
+          <button type="button" onClick={onClose} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm">Cancel</button>
+          <button type="submit" disabled={sending} className="btn-primary inline-flex items-center justify-center gap-2 text-sm">
             {sending ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
             {isAll ? 'Send to all' : 'Send'}
           </button>
@@ -171,7 +170,12 @@ const WebsiteCookiesPage = () => {
 
   return (
     <div className="space-y-4">
-      <PageHeader icon={Cookie} title="Cookies" subtitle="Visitors of buvvas.com who accepted offers & notifications cookies">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Cookies</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Visitors of buvvas.com who accepted offers &amp; notifications cookies</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -186,16 +190,17 @@ const WebsiteCookiesPage = () => {
           {REACH.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
         {canWrite && (
-          <button type="button" className="btn-primary" onClick={openSendAll} disabled={!summary.push && !summary.email}>
+          <button type="button" className="btn-primary inline-flex items-center justify-center gap-2 text-sm" onClick={openSendAll} disabled={!summary.push && !summary.email}>
             <BellRing size={16} /> Send to all
           </button>
         )}
-      </PageHeader>
+        </div>
+      </div>
 
       <div className="flex flex-wrap gap-3">
         <span className="badge-blue px-3 py-1.5 text-sm">{summary.visitors} visitors accepted</span>
-        <span className="badge-green px-3 py-1.5 text-sm"><Bell size={14} /> {summary.push} allow browser push</span>
-        <span className="badge-purple px-3 py-1.5 text-sm"><Mail size={14} /> {summary.email} with email</span>
+        <span className="badge-green gap-1.5 px-3 py-1.5 text-sm"><Bell size={14} /> {summary.push} allow browser push</span>
+        <span className="badge-purple gap-1.5 px-3 py-1.5 text-sm"><Mail size={14} /> {summary.email} with email</span>
         <span className="badge-gray px-3 py-1.5 text-sm">{summary.signedIn} signed in</span>
         {!pushReady && <span className="badge-yellow px-3 py-1.5 text-sm">Browser push is not set up on this server (VAPID keys missing) — email only</span>}
       </div>
@@ -247,15 +252,15 @@ const WebsiteCookiesPage = () => {
                   <td className="px-4 py-3 text-right tabular-nums">{v.visitCount || 0}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{v.pageViewCount || 0}</td>
                   <td className="px-4 py-3 max-w-[220px]">
-                    <a href={`https://buvvas.com${v.lastPage || '/'}`} target="_blank" rel="noreferrer" className="link block truncate" title={(v.recentPages || []).map((p) => p.path).join('\n')}>
+                    <a href={`https://buvvas.com${v.lastPage || '/'}`} target="_blank" rel="noreferrer" className="text-sm font-medium text-primary-600 hover:underline block truncate" title={(v.recentPages || []).map((p) => p.path).join('\n')}>
                       {v.lastPage || '/'}
                     </a>
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">{sourceOf(v)}</td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1.5">
-                      <span className={v.push?.enabled && pushReady ? 'badge-green' : 'badge-gray'}><Bell size={12} /> Push {v.push?.enabled ? 'on' : 'off'}</span>
-                      <span className={v.email ? 'badge-purple' : 'badge-gray'}><Mail size={12} /> Email {v.email ? 'yes' : 'no'}</span>
+                      <span className={v.push?.enabled && pushReady ? 'badge-green' : 'badge-gray gap-1.5'}><Bell size={12} /> Push {v.push?.enabled ? 'on' : 'off'}</span>
+                      <span className={v.email ? 'badge-purple gap-1.5' : 'badge-gray gap-1.5'}><Mail size={12} /> Email {v.email ? 'yes' : 'no'}</span>
                     </div>
                   </td>
                   <td className="px-4 py-3 text-right tabular-nums">
@@ -267,14 +272,14 @@ const WebsiteCookiesPage = () => {
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
-                          className="btn-primary whitespace-nowrap px-3 py-1.5 text-xs"
+                          className="btn-primary inline-flex items-center justify-center gap-2 whitespace-nowrap px-3 py-1.5 text-xs"
                           disabled={!canReach(v, pushReady)}
                           title={canReach(v, pushReady) ? 'Send a notification to this visitor' : 'This visitor has not allowed browser notifications and has no email'}
                           onClick={() => setNotifyTarget(v)}
                         >
                           <Send size={14} /> Send notification
                         </button>
-                        <button type="button" className="btn-ghost p-2 text-slate-400 hover:text-red-600" onClick={() => removeVisitor(v)} aria-label={`Delete ${v.name || 'guest'} record`}>
+                        <button type="button" className="rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 p-2 text-slate-400 hover:text-red-600" onClick={() => removeVisitor(v)} aria-label={`Delete ${v.name || 'guest'} record`}>
                           <Trash2 size={15} />
                         </button>
                       </div>

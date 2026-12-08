@@ -6,7 +6,7 @@ import { fetchOrders, cancelOrder, fetchOrderById, confirmOrder } from '../order
 import Pagination from '../../../components/ui/Pagination';
 import {
   Search, Download, Eye,
-  Clock, Truck, CheckCircle, XCircle, ShoppingBag, Package, ShoppingCart,
+  Clock, Truck, CheckCircle, XCircle, ShoppingBag, Package,
 } from 'lucide-react';
 import { format } from 'date-fns';
 import api from '../../../services/api';
@@ -33,7 +33,9 @@ const STATUS_TABS = [
 const TypeBadge = ({ type }) => {
   const isBuvvas = type === 'b2c';
   return (
-    <span className={`bv-pill ${isBuvvas ? 'bad' : 'info'}`}>
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-bold uppercase tracking-wide ${
+      isBuvvas ? 'bg-red-100 text-red-500' : 'bg-blue-100 text-blue-600'
+    }`}>
       {isBuvvas ? 'Buvvas' : 'B2B'}
     </span>
   );
@@ -41,12 +43,12 @@ const TypeBadge = ({ type }) => {
 
 // ─── Priority badge ───────────────────────────────────────────────────────────
 const PRIORITY_CLS = {
-  urgent: 'bad',
-  high:   'warn',
-  normal: 'good',
+  urgent: 'bg-red-100 text-red-700',
+  high:   'bg-orange-100 text-orange-700',
+  normal: 'bg-green-100 text-green-700',
 };
 const PriorityBadge = ({ priority = 'Normal' }) => (
-  <span className={`bv-pill capitalize ${
+  <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${
     PRIORITY_CLS[priority.toLowerCase()] || PRIORITY_CLS.normal
   }`}>
     {priority}
@@ -55,11 +57,11 @@ const PriorityBadge = ({ priority = 'Normal' }) => (
 
 // ─── Status cell ─────────────────────────────────────────────────────────────
 const STATUS_CLS = {
-  confirmed:  'bv-pill info',
-  processing: 'bv-pill vio',
-  shipped:    'bv-pill vio',
-  delivered:  'bv-pill good',
-  cancelled:  'bv-pill bad',
+  confirmed:  'badge-solid-blue',
+  processing: 'badge-solid-purple',
+  shipped:    'badge-solid-blue',
+  delivered:  'badge-solid-green',
+  cancelled:  'badge-solid-red',
 };
 const StatusCell = ({ order, onView, onReject, onConfirm }) => {
   if (order.status === 'pending') {
@@ -81,9 +83,9 @@ const StatusCell = ({ order, onView, onReject, onConfirm }) => {
       </div>
     );
   }
-  const cls = STATUS_CLS[order.status] || 'bv-pill';
+  const cls = STATUS_CLS[order.status] || 'badge-gray';
   return (
-    <span className={`${cls} capitalize`}>
+    <span className={`${cls} uppercase text-[10px] tracking-wide`}>
       {order.status}
     </span>
   );
@@ -116,14 +118,20 @@ const RowActions = ({ row, onView }) => (
 );
 
 // ─── Stats card ───────────────────────────────────────────────────────────────
-// UI only: `ch` is the card's colour (CRM style KPI card). The old colour props are kept but no longer used.
-const StatCard = ({ label, value, icon: Icon, ch = '--bv-acc' }) => (
-  <div className="bv-card bv-kpi" style={{ '--ch': `var(${ch})` }}>
-    <div className="flex items-start justify-between">
-      <p className="l">{label}</p>
-      <span className="bv-sico"><Icon size={15} /></span>
+const StatCard = ({ label, value, icon: Icon, cardCls, iconCls, valueCls, labelCls }) => (
+  <div
+    className={`flex items-center justify-between p-3 rounded-lg border ${cardCls}`}
+  >
+    <div className="flex flex-col">
+      <p className={`text-xs font-medium ${labelCls}`}>{label}</p>
+      <p className={`text-lg font-semibold ${valueCls}`}>{value ?? "—"}</p>
     </div>
-    <p className="v">{value ?? "—"}</p>
+
+    <div
+      className={`w-8 h-8 rounded-lg flex items-center justify-center ml-3 ${iconCls}`}
+    >
+      <Icon size={16} />
+    </div>
   </div>
 );
 // ─── Main page ────────────────────────────────────────────────────────────────
@@ -288,24 +296,27 @@ const filteredOrders = useMemo(() => {
   }, [dispatch, page, statusTab, search, typeTab]);
 
   return (
-    <div className="bv-page">
+    <div className="space-y-5">
 
       {/* ── Header ── */}
-      <div className="bv-phead">
-        <span className="bv-pico"><ShoppingCart size={20} /></span>
-        <div className="flex-1 min-w-[220px]">
-          <h1>Order Management</h1>
-          <p>Track and manage all dealer and Buvvas Ecommerce orders</p>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">Order Management</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Track and manage all dealer and Buvvas Ecommerce orders</p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
+        <div className="flex items-center gap-3">
           {/* Type tab group */}
-          <div className="bv-seg">
+          <div className="flex items-center bg-white border border-slate-200 rounded-lg p-1 gap-0.5">
             {TYPE_TABS.map((t) => (
               <button
                 key={t.id}
                 onClick={() => { setTypeTab(t.id); setPage(1); }}
-                className={typeTab === t.id ? 'on' : ''}
+                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+                  typeTab === t.id
+                    ? 'bg-primary-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-slate-50'
+                }`}
               >
                 {t.label}
               </button>
@@ -315,7 +326,7 @@ const filteredOrders = useMemo(() => {
           <button
             onClick={handleExport}
             disabled={exporting}
-            className="bv-btn p"
+            className="btn-primary flex items-center gap-2 text-sm py-2 px-4 disabled:opacity-60 disabled:cursor-not-allowed"
           >
             <Download size={14} /> {exporting ? 'Exporting...' : 'Export'}
           </button>
@@ -323,25 +334,56 @@ const filteredOrders = useMemo(() => {
       </div>
 
       {/* ── Stats row ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-        <StatCard label="Total Orders" value={counts.total} icon={ShoppingBag} ch="--bv-c1" />
-        <StatCard label="Confirmed" value={counts.confirmed} icon={Package} ch="--bv-c3" />
-        <StatCard label="Processing" value={counts.processing} icon={Clock} ch="--bv-c4" />
-        <StatCard label="Shipped" value={counts.shipped} icon={Truck} ch="--bv-c7" />
-        <StatCard label="Delivered" value={counts.delivered} icon={CheckCircle} ch="--bv-good" />
-        <StatCard label="Cancelled" value={counts.cancelled} icon={XCircle} ch="--bv-bad" />
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
+        <StatCard
+          label="Confirmed" value={counts.confirmed} icon={Package}
+          cardCls="bg-indigo-50 border-indigo-100"
+          iconCls="bg-indigo-500 text-white"
+          valueCls="text-indigo-700" labelCls="text-indigo-600"
+        />
+        <StatCard
+          label="Processing" value={counts.processing} icon={Clock}
+          cardCls="bg-blue-50 border-blue-100"
+          iconCls="bg-blue-500 text-white"
+          valueCls="text-blue-700" labelCls="text-blue-600"
+        />
+        <StatCard
+          label="Shipped" value={counts.shipped} icon={Truck}
+          cardCls="bg-purple-50 border-purple-100"
+          iconCls="bg-purple-500 text-white"
+          valueCls="text-purple-700" labelCls="text-purple-600"
+        />
+        <StatCard
+          label="Delivered" value={counts.delivered} icon={CheckCircle}
+          cardCls="bg-green-50 border-green-100"
+          iconCls="bg-green-500 text-white"
+          valueCls="text-green-700" labelCls="text-green-600"
+        />
+        <StatCard
+          label="Cancelled" value={counts.cancelled} icon={XCircle}
+          cardCls=""
+          iconCls="bg-slate-100 text-slate-500"
+          valueCls="text-slate-900" labelCls="text-slate-500"
+        />
+        <StatCard
+          label="Total Orders" value={counts.total} icon={ShoppingBag}
+          cardCls="bg-primary-50 border-primary-100"
+          iconCls="bg-primary-100 text-primary-600"
+          valueCls="text-primary-700" labelCls="text-primary-600"
+        />
       </div>
 
       {/* ── Table card ── */}
-      <div className="bv-card bv-listcard">
+      <div className="card overflow-hidden">
 
         {/* Search + status tabs */}
-        <div className="flex items-center gap-3 px-3.5 py-3 flex-wrap" style={{ borderBottom: '1px solid var(--bv-line)' }}>
-          <div className="bv-search w-72">
-            <Search size={14} className="flex-none" />
+        <div className="flex items-center gap-4 px-4 py-3 border-b border-slate-100 flex-wrap">
+          <div className="relative w-64">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
               placeholder="Search Order ID, Dealer name..."
+              className="input pl-9 text-sm py-1.5"
               value={searchInput}
               onChange={(e) => {
                 setSearchInput(e.target.value);
@@ -351,12 +393,16 @@ const filteredOrders = useMemo(() => {
             />
           </div>
 
-          <div className="bv-seg">
+          <div className="flex items-center gap-1 flex-wrap">
             {STATUS_TABS.map((t) => (
               <button
                 key={t.id}
                 onClick={() => { setStatusTab(t.id); setPage(1); }}
-                className={statusTab === t.id ? 'on' : ''}
+                className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors whitespace-nowrap ${
+                  statusTab === t.id
+                    ? 'bg-primary-600 text-white'
+                    : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+                }`}
               >
                 {t.label}
                 {t.id === 'pending' && counts.pending > 0 ? `(${counts.pending})` : ''}
@@ -367,29 +413,29 @@ const filteredOrders = useMemo(() => {
 
         {/* Table */}
         {loading ? (
-          <div className="bv-scroll flex items-center justify-center" style={{ minHeight: 192 }}>
+          <div className="flex items-center justify-center h-48">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600" />
           </div>
         ) : typeTab === 'b2c' ? (
           /* ── Retail (B2C) table ── */
-          <div className="bv-scroll">
-            <table className="bv-tbl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
               <thead>
-                <tr>
+                <tr className="border-b border-slate-200 bg-slate-50">
                   {['ORDER ID','TYPE','CUSTOMER','DATE & TIME','ITEMS','AMOUNT','PAYMENT','STATUS'].map((h) => (
-                    <th key={h}>
+                    <th key={h} className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap">
                       {h}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {filteredOrders.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-4 py-14 text-center text-slate-400">No orders found</td>
                   </tr>
                 ) : filteredOrders.map((order) => (
-                  <tr key={order._id} onClick={() => goToOrder(order)} className="click">
+                  <tr key={order._id} onClick={() => goToOrder(order)} className="hover:bg-slate-50 transition-colors cursor-pointer">
 
                     {/* Order ID */}
                     <td className="px-4 py-3.5">
@@ -445,18 +491,18 @@ const filteredOrders = useMemo(() => {
           </div>
         ) : (
           /* ── Dealer (B2B) / All table ── */
-          <div className="bv-scroll">
-            <table className="bv-tbl">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
               <thead>
-                <tr>
+                <tr className="border-b border-slate-200 bg-slate-50">
                   {['ORDER ID','DEALER / CUSTOMER','DATE & TIME','ITEMS','AMOUNT','PAYMENT','PRIORITY','STATUS'].map((h) => (
-                    <th key={h}>
+                    <th key={h} className="px-4 py-3 text-xs font-semibold text-slate-500 uppercase tracking-wide whitespace-nowrap">
                       {h}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {filteredOrders.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="px-4 py-14 text-center text-slate-400">No orders found</td>

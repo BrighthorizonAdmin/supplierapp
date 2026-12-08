@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import Sidebar from './Sidebar';
@@ -10,6 +10,7 @@ import { fetchKPIs } from '../../features/dashboard/dashboardSlice';
 
 const MainLayout = () => {
   const dispatch = useDispatch();
+  const sidebarOpen = useSelector((s) => s.ui.sidebarOpen);
   const hasKpis = useSelector((s) => Boolean(s.dashboard.kpis));
   const { hasPermission } = usePermission();
   const canReadDashboard = hasPermission('dashboard:read');
@@ -20,45 +21,16 @@ const MainLayout = () => {
     if (canReadDashboard && !hasKpis) dispatch(fetchKPIs());
   }, [canReadDashboard, hasKpis, dispatch]);
 
-  // UI only: the app is shown at 80% scale (see .bv-app in buvvas-theme.css).
-  // Keep the scaled frame exactly as tall as the window so the window itself never scrolls.
-  const appRef = useRef(null);
-  useLayoutEffect(() => {
-    const fit = () => {
-      const el = appRef.current;
-      if (!el) return;
-      el.style.height = `${window.innerHeight}px`;
-      const h = el.getBoundingClientRect().height;
-      if (h && Math.abs(h - window.innerHeight) > 0.5) {
-        el.style.height = `${(window.innerHeight * window.innerHeight) / h}px`;
-      }
-    };
-    // Lock the browser window itself so only the boxes inside the app scroll.
-    document.documentElement.classList.add('bv-lock');
-    const reset = () => { window.scrollTo(0, 0); document.documentElement.scrollTop = 0; document.body.scrollTop = 0; };
-    const onResize = () => { fit(); reset(); };
-    fit(); reset();
-    const raf = requestAnimationFrame(onResize);
-    window.addEventListener('resize', onResize);
-    window.addEventListener('scroll', reset);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener('scroll', reset);
-      document.documentElement.classList.remove('bv-lock');
-    };
-  }, []);
-
   return (
-    <div ref={appRef} className="bv-app print:block print:h-auto print:overflow-visible">
-      <div className="print:hidden flex-none h-full">
+    <div className="flex h-screen overflow-hidden bg-slate-50 print:block print:h-auto print:overflow-visible">
+      <div className="print:hidden">
         <Sidebar />
       </div>
-      <div className="bv-content print:block print:overflow-visible">
+      <div className={`flex flex-col flex-1 overflow-hidden transition-all duration-200 ${sidebarOpen ? 'ml-64' : 'ml-16'} print:ml-0 print:block print:overflow-visible`}>
         <div className="print:hidden">
           <Topbar />
         </div>
-        <main className="bv-main print:p-0 print:overflow-visible">
+        <main className="flex-1 overflow-y-auto p-6 print:p-0 print:overflow-visible">
           <Outlet />
         </main>
         <div className="print:hidden">
