@@ -116,7 +116,7 @@ const AddMarketingLeadPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         compact
         icon={Megaphone}
@@ -140,13 +140,13 @@ const AddMarketingLeadPage = () => {
       </PageHeader>
 
       {/* Body */}
-      <div className="grid grid-cols-3 gap-5">
+      <div className="grid grid-cols-3 gap-3.5">
 
         {/* LEFT: Business + Location */}
-        <div className="col-span-2 space-y-6">
+        <div className="col-span-2 space-y-3.5">
 
           {/* Business Information */}
-          <div className="card p-6">
+          <div className="card p-5">
             <h2 className="section-title mb-5">Business Information</h2>
             <div className="space-y-4">
               <InputField
@@ -200,7 +200,7 @@ const AddMarketingLeadPage = () => {
           </div>
 
           {/* Location Details */}
-          <div className="card p-6">
+          <div className="card p-5">
             <h2 className="section-title mb-5">Location Details</h2>
             <div className="space-y-4">
               <InputField
@@ -247,10 +247,10 @@ const AddMarketingLeadPage = () => {
         </div>
 
         {/* RIGHT: Initial Call Log + Pipeline */}
-        <div className="space-y-6">
+        <div className="space-y-3.5">
 
           {/* Initial Call Log */}
-          <div className="card p-6">
+          <div className="card p-5">
             <h2 className="section-title mb-5">Initial Call Log</h2>
             <div className="space-y-4">
               <div>
@@ -287,7 +287,7 @@ const AddMarketingLeadPage = () => {
           </div>
 
           {/* Onboarding Pipeline */}
-          <div className="card p-6">
+          <div className="card p-5">
             <h2 className="section-title mb-5">Onboarding Pipeline</h2>
             <div className="space-y-4">
               {PIPELINE_STAGES.map((stage, idx) => (

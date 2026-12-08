@@ -65,11 +65,11 @@ export default function WarrantyDetailPage() {
         />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
         {/* Left column */}
-        <div className="space-y-5">
+        <div className="space-y-4">
           {/* Dealer */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Dealer</h3>
             <p className="font-semibold text-slate-800">{req.dealerId?.businessName || '—'}</p>
             <p className="text-sm text-slate-500 mt-0.5">{req.dealerId?.dealerCode || ''}</p>
@@ -78,14 +78,14 @@ export default function WarrantyDetailPage() {
           </div>
 
           {/* Customer */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Customer</h3>
             <p className="font-semibold text-slate-800">{req.customerName || '—'}</p>
             {req.customerPhone && <p className="text-sm text-slate-500 mt-0.5">📞 {req.customerPhone}</p>}
           </div>
 
           {/* Invoice info */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Invoice Info</h3>
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
@@ -121,15 +121,15 @@ export default function WarrantyDetailPage() {
         </div>
 
         {/* Right column */}
-        <div className="space-y-5">
+        <div className="space-y-4">
           {/* Issue */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Issue Description</h3>
             <p className="text-sm text-slate-700 leading-relaxed">{req.issueDescription || '—'}</p>
           </div>
 
           {/* Items */}
-          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+          <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
             <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Claimed Items</h3>
             {req.items?.length > 0 ? (
               <div className="space-y-2">
@@ -154,7 +154,7 @@ export default function WarrantyDetailPage() {
 
           {/* Supplier action */}
           {isPending ? (
-            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+            <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
               <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-3">Take Action</h3>
               <textarea
                 value={notes}
@@ -178,7 +178,7 @@ export default function WarrantyDetailPage() {
             </div>
           ) : (
             req.supplierNotes && (
-              <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-5">
+              <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4">
                 <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wide mb-2">Supplier Notes</h3>
                 <p className="text-sm text-slate-700 leading-relaxed">{req.supplierNotes}</p>
               </div>

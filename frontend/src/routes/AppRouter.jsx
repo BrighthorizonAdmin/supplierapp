@@ -33,10 +33,22 @@ import AllNotificationsPage from '../features/notifications/pages/AllNotificatio
 import MarketingPage from '../features/Marketing/pages/MarketingPage';
 import AddMarketingLeadPage from '../features/Marketing/pages/AddMarketingLeadPage';
 import MarketingLeadDetailPage from '../features/Marketing/pages/MarketingLeadDetailPage';
+// Buvvas CRM (new, separate from Marketing Leads) — own layout under /crm
+import CrmLayout from '../features/crm/layout/CrmLayout';
+import CrmLeadsPage from '../features/crm/pages/CrmLeadsPage';
+import CrmLeadPage from '../features/crm/pages/CrmLeadPage';
+import CrmSimilarPage from '../features/crm/pages/CrmSimilarPage';
+import CrmMastersPage from '../features/crm/pages/CrmMastersPage';
+import CrmNextPage from '../features/crm/pages/CrmNextPage';
+import CrmOppsPage from '../features/crm/pages/CrmOppsPage';
+import CrmOppPage from '../features/crm/pages/CrmOppPage';
+import CrmPipelinePage from '../features/crm/pages/CrmPipelinePage';
+import { CrmDashboardPage, CrmTasksPage, CrmInboxPage, CrmCallsPage, CrmTeamPage, CrmActivityPage, CrmMobilePage, CrmSourcesPage } from '../features/crm/pages/CrmMorePages';
 import RoleManagementPage from '../features/usermanagement/pages/RoleManagement';
 import UserManagementPage from '../features/usermanagement/pages/UserManagement';
 import InvoiceFormPage from '../features/payments/pages/InvoiceFormPage';
 import InvoiceDetailPage from '../features/payments/pages/InvoiceDetailPage';
+import InvoiceHistoryPage from '../features/payments/pages/InvoiceHistoryPage';
 import ChangePassword from '../features/usermanagement/pages/ChangePassword';
 import SupportDetailPage from '../features/support/pages/SupportDetailPage';
 import SupportListPage from '../features/support/pages/SupportListPage';
@@ -183,6 +195,11 @@ const AppRouter = () => {
           <Route path="invoices/:id/edit" element={
             <ProtectedRoute permission="invoices:write">
               <InvoiceFormPage />
+            </ProtectedRoute>
+          } />
+          <Route path="invoice-history" element={
+            <ProtectedRoute permission="invoices:read">
+              <InvoiceHistoryPage />
             </ProtectedRoute>
           } />
           <Route path="returns" element={
@@ -380,6 +397,26 @@ const AppRouter = () => {
             </ProtectedRoute>
           } />
           <Route path="unauthorized" element={<div className="p-8 text-center text-red-600 text-xl">Access Denied</div>} />
+        </Route>
+        {/* Buvvas CRM: own layout (CRM mockup shell) */}
+        <Route path="/crm" element={<ProtectedRoute permission="crm:read"><CrmLayout /></ProtectedRoute>}>
+          <Route index element={<Navigate to="leads" replace />} />
+          <Route path="leads" element={<CrmLeadsPage />} />
+          <Route path="leads/:id" element={<CrmLeadPage />} />
+          <Route path="leads/:id/similar" element={<CrmSimilarPage />} />
+          <Route path="masters" element={<CrmMastersPage />} />
+          <Route path="opps" element={<CrmOppsPage />} />
+          <Route path="opps/:id" element={<CrmOppPage />} />
+          <Route path="pipeline" element={<CrmPipelinePage />} />
+          <Route path="dashboard" element={<CrmDashboardPage />} />
+          <Route path="tasks" element={<CrmTasksPage />} />
+          <Route path="inbox" element={<CrmInboxPage />} />
+          <Route path="calls" element={<CrmCallsPage />} />
+          <Route path="team" element={<CrmTeamPage />} />
+          <Route path="activity" element={<CrmActivityPage />} />
+          <Route path="mobile" element={<CrmMobilePage />} />
+          <Route path="sources" element={<CrmSourcesPage />} />
+          <Route path=":page" element={<CrmNextPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

@@ -300,7 +300,7 @@ const AddNewDealerPage = () => {
 
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         compact
         icon={Store}
@@ -324,13 +324,13 @@ const AddNewDealerPage = () => {
       </PageHeader>
 
       {/* Body */}
-      <div className="grid grid-cols-3 gap-5">
+      <div className="grid grid-cols-3 gap-3.5">
 
         {/* LEFT: Business + Location */}
-        <div className="col-span-2 space-y-6">
+        <div className="col-span-2 space-y-3.5">
 
           {/* Business Information */}
-          <div className="card p-6">
+          <div className="card p-5">
             <h2 className="section-title mb-5">Business Information</h2>
             <div className="space-y-4">
               <InputField
@@ -395,7 +395,7 @@ const AddNewDealerPage = () => {
           </div>
 
           {/* Location Details */}
-          <div className="card p-6">
+          <div className="card p-5">
             <h2 className="section-title mb-5">Location Details</h2>
             <div className="space-y-4">
               <InputField
@@ -443,8 +443,8 @@ const AddNewDealerPage = () => {
         </div>
 
 {/* RIGHT: Documents + Onboarding */}
-        <div className="col-span-1 space-y-6">
-          <div className="card p-6 shadow-sm">
+        <div className="col-span-1 space-y-3.5">
+          <div className="card p-5 shadow-sm">
             <h2 className="section-title mb-4">Documents Required</h2>
             <p className="text-sm text-slate-500 mb-5">
               Please upload clear copies (PDF, JPG, PNG, HEIC). Max 5MB per file.
@@ -475,7 +475,7 @@ const AddNewDealerPage = () => {
             />
           </div>
 
-          <div className="card p-6 shadow-sm">
+          <div className="card p-5 shadow-sm">
             <h2 className="section-title mb-4">Onboarding Settings</h2>
             <div className="space-y-4">
               <InputField

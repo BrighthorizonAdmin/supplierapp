@@ -6,6 +6,7 @@ import { fetchDealers } from '../../dealer/dealerSlice';
 import { fetchProducts } from '../../products/productSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
 import api from '../../../services/api';
+import { resolveStateCode, isInterState } from '../../../utils/gst';
 import {
   ArrowLeft, Plus, Trash2, X, Calendar, Search, ChevronDown, QrCode,
 } from 'lucide-react';
@@ -99,10 +100,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
              p.name?.toLowerCase() === q
     );
     if (found) {
-      const remaining = getRemainingStock(found);
-      const curr      = selections[found._id] || 0;
-      if (remaining <= 0) { setScanError('No stock remaining for this product.'); return; }
-      if (curr >= remaining) { setScanError(`Max remaining stock reached (${remaining} units).`); return; }
+      // Quotes are not limited by stock — the modal shows a warning instead.
       setSelections((prev) => ({ ...prev, [found._id]: (prev[found._id] || 0) + 1 }));
       setScanSuccess(`Added: ${found.name}`);
       setScanError('');
@@ -150,11 +148,8 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
   };
 
   const bump = (id, delta) => setSelections((prev) => {
-    const product       = (products || []).find((p) => p._id === id);
-    const remaining     = getRemainingStock(product);
     const next          = (prev[id] || 0) + delta;
     if (next <= 0) { const { [id]: _, ...rest } = prev; return rest; }
-    if (next > remaining) return prev;
     return { ...prev, [id]: next };
   });
 
@@ -188,7 +183,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
            style={{ maxHeight: '85vh' }}>
 
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
           <h2 className="text-lg font-bold text-gray-800">Add Items to Bill</h2>
           <button onClick={onClose} className="p-1.5 hover:bg-gray-100 rounded-lg transition-colors">
             <X size={18} className="text-gray-500" />
@@ -196,7 +191,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
         </div>
 
         {/* Search + Category */}
-        <div className="flex items-center gap-3 px-6 py-3 border-b border-gray-200">
+        <div className="flex items-center gap-3 px-5 py-3 border-b border-gray-200">
           <div className={`flex-1 flex items-center gap-2 border rounded-lg px-3 py-2 transition-colors ${showScan ? 'border-indigo-400 bg-indigo-50' : 'border-gray-300 focus-within:border-blue-400'}`}>
             {showScan ? (
               <QrCode size={14} className="text-indigo-500 flex-shrink-0" />
@@ -249,7 +244,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
         </div>
         {/* Scan error */}
         {showScan && scanError && (
-          <div className="px-6 py-2 bg-red-50 border-b border-red-100">
+          <div className="px-5 py-2 bg-red-50 border-b border-red-100">
             <p className="text-xs text-red-500">{scanError}</p>
           </div>
         )}
@@ -266,7 +261,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-white z-10">
                 <tr className="border-b border-gray-200">
-                  <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500">Item Name</th>
+                  <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500">Item Name</th>
                   <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 w-32">Item Code</th>
                   <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 w-28">Stock</th>
                   <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 w-28">Sales Price</th>
@@ -282,7 +277,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                   const atMax     = stock != null && qty >= remaining;
                   return (
                     <tr key={pid} className="bg-blue-50">
-                      <td className="px-6 py-3 font-medium text-gray-800">{p.name}</td>
+                      <td className="px-5 py-3 font-medium text-gray-800">{p.name}</td>
                       <td className="px-4 py-3 text-center text-gray-500 text-xs">{p.productCode || '-'}</td>
                       <td className="px-4 py-3 text-center text-xs">
                         {stock != null ? <span className={remaining <= 0 ? 'text-red-500 font-semibold' : 'text-gray-500'}>{remaining} PCS</span> : '-'}
@@ -293,9 +288,9 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                           <button onClick={() => bump(p._id, -1)} className="w-7 h-7 rounded border border-gray-300 flex items-center justify-center text-gray-600 hover:bg-gray-100 font-semibold">−</button>
                           <div className="text-center">
                             <span className="w-8 inline-block text-center font-bold text-gray-800">{qty}</span>
-                            {atMax && <div className="text-xs text-orange-500 leading-none mt-0.5">Max</div>}
+                            {atMax && <div className="text-xs text-orange-500 leading-none mt-0.5 whitespace-nowrap">Only {remaining} in stock</div>}
                           </div>
-                          <button onClick={() => bump(p._id, 1)} disabled={atMax} className={`w-7 h-7 rounded border flex items-center justify-center font-semibold transition-colors ${atMax ? 'border-gray-200 text-gray-300 cursor-not-allowed' : 'border-gray-300 text-gray-600 hover:bg-gray-100'}`}>{'+'}</button>
+                          <button onClick={() => bump(p._id, 1)} className="w-7 h-7 rounded border border-gray-300 flex items-center justify-center font-semibold transition-colors text-gray-600 hover:bg-gray-100">{'+'}</button>
                           <span className="text-xs text-gray-400">PCS</span>
                         </div>
                       </td>
@@ -308,7 +303,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
           <table className="w-full text-sm">
             <thead className="sticky top-0 bg-white z-10">
               <tr className="border-b border-gray-200">
-                <th className="text-left px-6 py-3 text-xs font-semibold text-gray-500">Item Name</th>
+                <th className="text-left px-5 py-3 text-xs font-semibold text-gray-500">Item Name</th>
                 <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 w-32">Item Code</th>
                 <th className="text-center px-4 py-3 text-xs font-semibold text-gray-500 w-28">Stock</th>
                 <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 w-28">Sales Price</th>
@@ -318,7 +313,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
             <tbody className="divide-y divide-gray-100">
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-sm text-gray-400">
+                  <td colSpan={5} className="px-5 py-8 text-center text-sm text-gray-400">
                     No products found
                   </td>
                 </tr>
@@ -331,8 +326,8 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                 const outOfStock = stock != null && remaining <= 0;
                 return (
                   <tr key={p._id}
-                      className={`transition-colors ${qty > 0 ? 'bg-blue-50' : outOfStock ? 'opacity-50' : 'hover:bg-gray-50'}`}>
-                    <td className="px-6 py-3 font-medium text-gray-800">{p.name}</td>
+                      className={`transition-colors ${qty > 0 ? 'bg-blue-50' : 'hover:bg-gray-50'}`}>
+                    <td className="px-5 py-3 font-medium text-gray-800">{p.name}</td>
                     <td className="px-4 py-3 text-center text-gray-500 text-xs">
                       {p.productCode || '-'}
                     </td>
@@ -348,17 +343,15 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                     </td>
                     <td className="px-4 py-3 text-center">
                       {qty === 0 ? (
-                        <button
-                          onClick={() => !outOfStock && bump(p._id, 1)}
-                          disabled={outOfStock}
-                          className={`px-4 py-1.5 text-xs font-semibold border rounded-lg transition-colors ${
-                            outOfStock
-                              ? 'text-gray-400 border-gray-200 cursor-not-allowed'
-                              : 'text-blue-600 border-blue-300 hover:bg-blue-50'
-                          }`}
-                        >
-                          {outOfStock ? 'Out of Stock' : '+ Add'}
-                        </button>
+                        <>
+                          <button
+                            onClick={() => bump(p._id, 1)}
+                            className="px-4 py-1.5 text-xs font-semibold border rounded-lg transition-colors text-blue-600 border-blue-300 hover:bg-blue-50"
+                          >
+                            + Add
+                          </button>
+                          {outOfStock && <div className="text-xs text-red-500 mt-0.5">Out of stock</div>}
+                        </>
                       ) : (
                         <div className="flex items-center justify-center gap-2">
                           <button
@@ -368,17 +361,12 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
                           <div className="text-center">
                             <span className="w-8 inline-block text-center font-bold text-gray-800">{qty}</span>
                             {atMax && (
-                              <div className="text-xs text-orange-500 leading-none mt-0.5">Max</div>
+                              <div className="text-xs text-orange-500 leading-none mt-0.5 whitespace-nowrap">Only {remaining} in stock</div>
                             )}
                           </div>
                           <button
                             onClick={() => bump(p._id, 1)}
-                            disabled={atMax}
-                            className={`w-7 h-7 rounded border flex items-center justify-center font-semibold transition-colors ${
-                              atMax
-                                ? 'border-gray-200 text-gray-300 cursor-not-allowed'
-                                : 'border-gray-300 text-gray-600 hover:bg-gray-100'
-                            }`}
+                            className="w-7 h-7 rounded border border-gray-300 flex items-center justify-center font-semibold transition-colors text-gray-600 hover:bg-gray-100"
                           >{'+'}</button>
                           <span className="text-xs text-gray-400">PCS</span>
                         </div>
@@ -393,7 +381,7 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200">
+        <div className="flex items-center justify-between px-5 py-4 border-t border-gray-200">
           <div className="flex items-center gap-4 text-xs text-gray-400">
             {showScan ? (
               <>
@@ -413,14 +401,14 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
             <span className="text-sm text-gray-400">{selectedCount} Item(s) Selected</span>
             <button
               onClick={onClose}
-              className="px-5 py-2 text-sm font-semibold text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+              className="px-4 py-2 text-sm font-semibold text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
             >
               Cancel [ESC]
             </button>
             <button
               onClick={handleAdd}
               disabled={selectedCount === 0}
-              className={`px-5 py-2 text-sm font-bold rounded-lg transition-colors ${
+              className={`px-4 py-2 text-sm font-bold rounded-lg transition-colors ${
                 selectedCount > 0
                   ? 'bg-gray-800 text-white hover:bg-gray-700'
                   : 'bg-gray-200 text-gray-400 cursor-not-allowed'
@@ -446,6 +434,9 @@ export default function QuoteFormPage() {
   const { list: products = [] } = useSelector((s) => s.product);
   const { selectedQuote, loading } = useSelector((s) => s.quotes);
   const settingsData = useSelector((s) => s.settings?.data || {});
+  const currentUser  = useSelector((s) => s.auth.user);
+  const isSuperAdmin = [].concat(currentUser?.role || []).includes('super-admin');
+
   // Editing a quote synced from the Dealer app: customer and bank details stay the
   // dealer's (locked here); items, dates, status and notes sync back to the dealer.
   const isDealerQuote = isEdit && selectedQuote?._id === id && selectedQuote?.source === 'dealer';
@@ -524,6 +515,14 @@ export default function QuoteFormPage() {
   // never when editing an existing one. This does not reserve/advance the
   // sequence, so opening this form and navigating away without saving never
   // burns a number.
+  // Salesman dropdown: users who can manage invoices (from backend).
+  const [salesmen, setSalesmen] = useState([]);
+  useEffect(() => {
+    api.get('/quotes/salesmen')
+      .then(({ data }) => setSalesmen(Array.isArray(data?.data) ? data.data : []))
+      .catch(() => setSalesmen([]));
+  }, []);
+
   useEffect(() => {
     if (isEdit) return;
     api.get('/quotes/next-number')
@@ -574,9 +573,9 @@ export default function QuoteFormPage() {
     setBankBranch(q.bankDetails?.bankBranch     || settingsData.bankBranch  || '');
 
     const d = q.dealerId;
-    if (q.source === 'dealer') setDealer({ businessName: q.partyName || 'Customer', phone: q.partyPhone, _id: d?._id || d });
+    if (q.source === 'dealer') setDealer({ businessName: q.partyName || 'Customer', phone: q.partyPhone, partyGST: q.partyGST, _id: d?._id || d });
     else if (d && typeof d === 'object') setDealer(d);
-    else if (q.partyName) setDealer({ businessName: q.partyName, _id: q.dealerId });
+    else if (q.partyName) setDealer({ businessName: q.partyName, partyGST: q.partyGST, _id: q.dealerId });
 
     const pre = (q.lineItems || []).map((li) => calcItem({ ...EMPTY_ITEM, ...li }));
     setItems(pre);
@@ -609,6 +608,7 @@ export default function QuoteFormPage() {
   // ── Filtered dealers ─────────────────────────────────────────────────────
   const filteredDealers = useMemo(() =>
     (dealers || [])
+      .filter((d) => d?.status === 'active') // party list: active dealers only
       .filter((d) => d?.businessName?.toLowerCase().includes((dealerSearch || '').toLowerCase()))
       .slice(0, 50),
     [dealers, dealerSearch]
@@ -627,13 +627,9 @@ export default function QuoteFormPage() {
     setItems((prev) => {
       const n = [...prev];
       let it = { ...n[idx], [field]: val };
-      // Quantity can't exceed available stock — the "add product" picker
-      // already enforces this via +/- buttons, but this table's free-text
-      // quantity field didn't, so it silently let quantities past stock through.
+      // Quotes are not limited by stock; a warning shows under the field instead.
       if (field === 'quantity') {
-        const product = products.find((p) => p._id === it.productId);
-        const maxQty = product?.currentStockQty ?? Infinity;
-        it.quantity = Math.min(Math.max(1, toNum(val)), maxQty);
+        it.quantity = Math.max(1, toNum(val));
       }
       // If qty or price changed and a % discount exists, recalculate flat discount
       if ((field === 'quantity' || field === 'unitPrice') && toNum(it.discountPercent) > 0) {
@@ -644,6 +640,23 @@ export default function QuoteFormPage() {
       return n;
     });
   }, [products]);
+
+  // Item discount limit (%) — same rule as backend utils/discountLimit.js:
+  //   party limit = dealer's own min/max → its tier (Settings) → Settings default → 0–100
+  //   product limit (Product Catalog) also applies; the stricter one wins.
+  // Super Admin is never limited.
+  const getDiscountLimit = useCallback((productId) => {
+    const n = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v));
+    const d = dealer?._id ? (dealers.find((x) => x._id === dealer._id) || dealer) : null;
+    const tier = settingsData.tierDiscounts?.[d?.pricingTier || 'standard'] || {};
+    let min = n(d?.minDiscount) ?? n(tier.min) ?? n(settingsData.minItemDiscount) ?? 0;
+    let max = n(d?.maxDiscount) ?? n(tier.max) ?? n(settingsData.maxItemDiscount) ?? 100;
+    const p = productId ? products.find((x) => x._id === productId) : null;
+    if (n(p?.minDiscount) !== null) min = Math.max(min, n(p.minDiscount));
+    if (n(p?.maxDiscount) !== null) max = Math.min(max, n(p.maxDiscount));
+    if (min > max) min = max;
+    return { min, max, limited: !isSuperAdmin && (min > 0 || max < 100) };
+  }, [dealer, dealers, products, settingsData.tierDiscounts, settingsData.minItemDiscount, settingsData.maxItemDiscount, isSuperAdmin]);
 
   const updateItemDiscount = useCallback((idx, field, val) => {
     setItems((prev) => {
@@ -657,10 +670,16 @@ export default function QuoteFormPage() {
         it.discountAmount  = toNum(val);
         it.discountPercent = base > 0 ? +(toNum(val) / base * 100).toFixed(2) : 0;
       }
+      // Can't go above the allowed max discount (min is checked on Save)
+      const { max, limited } = getDiscountLimit(it.productId);
+      if (limited && toNum(it.discountPercent) > max) {
+        it.discountPercent = max;
+        it.discountAmount  = base > 0 ? +(base * max / 100).toFixed(2) : 0;
+      }
       n[idx] = calcItem(it);
       return n;
     });
-  }, []);
+  }, [getDiscountLimit]);
 
   const removeRow = useCallback((idx) => {
     setItems((prev) => prev.filter((_, i) => i !== idx));
@@ -697,6 +716,12 @@ export default function QuoteFormPage() {
   const removeCharge = useCallback((idx) => {
     setAdditionalCharges((prev) => prev.filter((_, i) => i !== idx));
   }, []);
+
+  // Same state → CGST + SGST, different states → IGST (unknown → CGST + SGST)
+  const interState = isInterState(
+    resolveStateCode({ gstins: [settingsData.companyGSTIN], texts: [settingsData.companyAddress] }),
+    resolveStateCode({ gstins: [dealer?.gstin, dealer?.gstNumber], texts: [dealer?.address?.state, dealer?.state] })
+  );
 
   // ── Summary ──────────────────────────────────────────────────────────────
   const summary = useMemo(() => {
@@ -767,6 +792,17 @@ export default function QuoteFormPage() {
     const e = {};
     if (!dealer) e.dealer = 'Please select a party';
     if (items.length === 0 || items.every((i) => !i.productName?.trim())) e.items = 'Add at least one item';
+    if (!e.items) {
+      const bad = items.filter((i) => i.productName?.trim()).find((i) => {
+        const { min, max, limited } = getDiscountLimit(i.productId);
+        const pct = toNum(i.discountPercent);
+        return limited && (pct < min || pct > max);
+      });
+      if (bad) {
+        const { min, max } = getDiscountLimit(bad.productId);
+        e.items = `Discount for "${bad.productName}" must be between ${min}% and ${max}%.`;
+      }
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -797,7 +833,7 @@ export default function QuoteFormPage() {
       dealerId:   dealer?._id    || '',
       partyName:  dealer?.businessName || '',
       partyPhone: dealer?.phone  || '',
-      partyGST:   dealer?.gstin  || '',
+      partyGST:   dealer?.gstNumber || dealer?.gstin || dealer?.partyGST || '',
       partyAddress: dealer?.address
         ? [dealer.address.street, dealer.address.city, dealer.address.state, dealer.address.pincode].filter(Boolean).join(', ')
         : '',
@@ -851,7 +887,7 @@ export default function QuoteFormPage() {
     <div className="flex min-h-full flex-col">
 
       {/* ── Top bar ── */}
-      <div className="sticky top-0 z-40 mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-50/70 via-white to-white px-5 py-3.5 shadow-card">
+      <div className="sticky top-0 z-40 mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-4 py-3.5 shadow-card">
         <div className="flex items-center gap-3">
           <button onClick={() => navigate('/quotes')}
             className="btn-ghost p-2">
@@ -880,7 +916,7 @@ export default function QuoteFormPage() {
         <div className="bg-white border-b border-gray-200 flex">
 
           {/* Bill To */}
-          <div className="flex-1 p-6 border-r border-gray-200">
+          <div className="flex-1 p-5 border-r border-gray-200">
             <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Bill To</div>
             {errors.dealer && <p className="text-xs text-red-500 mb-2">{errors.dealer}</p>}
 
@@ -923,7 +959,10 @@ export default function QuoteFormPage() {
                           onClick={() => selectDealer(d)}
                           className="w-full flex items-center justify-between px-4 py-3 hover:bg-blue-50 border-b border-gray-100 last:border-0 text-left transition-colors"
                         >
-                          <span className="text-sm font-medium text-gray-800">{d.businessName}</span>
+                          <span className="text-sm font-medium text-gray-800">
+                            {d.businessName}
+                            {(d.gstNumber || d.gstin) && <span className="block text-xs font-normal text-gray-400">GSTIN: {d.gstNumber || d.gstin}</span>}
+                          </span>
                           <span className="text-sm text-gray-500">₹ 0</span>
                         </button>
                       ))}
@@ -946,6 +985,9 @@ export default function QuoteFormPage() {
                   </p>
                 )}
                 {dealer.phone && <p className="text-sm text-gray-400 mt-0.5">{dealer.phone}</p>}
+                {(dealer.gstNumber || dealer.gstin || dealer.partyGST) && (
+                  <p className="text-xs text-gray-400 mt-0.5">GSTIN: {dealer.gstNumber || dealer.gstin || dealer.partyGST}</p>
+                )}
                 {isDealerQuote ? (
                   <p className="mt-2 text-xs text-orange-600 font-medium">
                     Dealer quote{selectedQuote?.dealerId?.businessName ? ` via ${selectedQuote.dealerId.businessName}` : ''}. Customer can only be changed by the dealer.
@@ -963,7 +1005,7 @@ export default function QuoteFormPage() {
           </div>
 
           {/* Quote Meta */}
-          <div className="w-96 p-5 flex-shrink-0">
+          <div className="w-96 p-4 flex-shrink-0">
             <div className="grid grid-cols-2 gap-3 mb-3">
               <div>
                 <label className="text-xs text-gray-500 font-semibold block mb-1">Quotation No:</label>
@@ -1022,23 +1064,40 @@ export default function QuoteFormPage() {
                     </div>
                   </div>
                 </div>
+                {status === 'expired' && (
+                  <p className="text-xs text-orange-600 mt-2">
+                    This quote has expired. Set a validity date from today onwards and save to renew it (it goes back to Draft).
+                  </p>
+                )}
               </div>
             )}
 
             <div>
               <label className="text-xs text-gray-500 font-semibold block mb-1">Salesman:</label>
-              <input
-                className="w-full text-sm text-gray-800 bg-gray-100 rounded-lg px-3 py-2 outline-none focus:bg-white focus:ring-1 focus:ring-blue-300 border border-transparent focus:border-blue-400 transition-all"
-                value={salesman}
-                onChange={(e) => setSalesman(e.target.value)}
-              />
+              <div className="relative">
+                <select
+                  className="w-full text-sm text-gray-800 bg-gray-100 rounded-lg px-3 py-2 pr-8 outline-none appearance-none cursor-pointer focus:bg-white focus:ring-1 focus:ring-blue-300 border border-transparent focus:border-blue-400 transition-all"
+                  value={salesman}
+                  onChange={(e) => setSalesman(e.target.value)}
+                >
+                  <option value="">Select salesman</option>
+                  {/* Keep an older quote's salesman visible even if that user is no longer in the list */}
+                  {salesman && !salesmen.some((u) => u.name === salesman) && (
+                    <option value={salesman}>{salesman}</option>
+                  )}
+                  {salesmen.map((u) => (
+                    <option key={u._id} value={u.name}>{u.name}</option>
+                  ))}
+                </select>
+                <ChevronDown size={13} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+              </div>
             </div>
           </div>
         </div>
 
         {/* ── Section 2: Items Table ── */}
         <div className="bg-white border-b border-gray-200">
-          {errors.items && <p className="text-xs text-red-500 px-5 pt-3">{errors.items}</p>}
+          {errors.items && <p className="text-xs text-red-500 px-4 pt-3">{errors.items}</p>}
           <div className="overflow-x-auto">
             <table className="w-full text-sm" style={{ minWidth: 920 }}>
               <thead>
@@ -1102,13 +1161,18 @@ export default function QuoteFormPage() {
                       <td className="px-3 py-3">
                         <div className="flex items-center justify-center gap-1">
                           <input type="number" min="1"
-                            max={products.find((p) => p._id === item.productId)?.currentStockQty ?? undefined}
                             className="w-12 text-sm text-center outline-none bg-transparent border-b border-transparent hover:border-gray-300 focus:border-blue-400 text-gray-800 transition-colors"
                             value={item.quantity}
                             onChange={(e) => updateItem(idx, 'quantity', e.target.value)}
                           />
                           <span className="text-xs text-gray-400">PCS</span>
                         </div>
+                        {(() => {
+                          const stockQty = products.find((p) => p._id === item.productId)?.currentStockQty;
+                          return stockQty != null && toNum(item.quantity) > stockQty ? (
+                            <div className="text-xs text-orange-500 text-center mt-0.5 whitespace-nowrap">Only {stockQty} in stock</div>
+                          ) : null;
+                        })()}
                       </td>
                       <td className="px-3 py-3">
                         <input type="number" min="0"
@@ -1134,6 +1198,16 @@ export default function QuoteFormPage() {
                             onChange={(e) => updateItemDiscount(idx, 'discountAmount', e.target.value)}
                           />
                         </div>
+                        {(() => {
+                          const { min, max, limited } = getDiscountLimit(item.productId);
+                          if (!limited) return null;
+                          const low = toNum(item.discountPercent) < min;
+                          return (
+                            <div className={`text-[10px] text-center mt-0.5 whitespace-nowrap ${low ? 'text-red-500' : 'text-gray-400'}`}>
+                              Allowed {min}–{max}%
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-3 py-3">
                         <select
@@ -1209,7 +1283,7 @@ export default function QuoteFormPage() {
         <div className="bg-white flex flex-wrap">
 
           {/* Left: Notes + T&C + Bank Details */}
-          <div className="flex-1 p-6 border-r border-gray-200" style={{ minWidth: 300, maxWidth: 780 }}>
+          <div className="flex-1 p-5 border-r border-gray-200" style={{ minWidth: 300, maxWidth: 780 }}>
 
             {/* Notes */}
             {!showNotes ? (
@@ -1303,7 +1377,7 @@ export default function QuoteFormPage() {
           </div>
 
           {/* Right: Summary */}
-          <div className="flex-1 p-6" style={{ minWidth: 320 }}>
+          <div className="flex-1 p-5" style={{ minWidth: 320 }}>
 
             {/* Additional Charges */}
             <div className="border-b border-gray-100 pb-2 mb-1">
@@ -1382,17 +1456,26 @@ export default function QuoteFormPage() {
               <span className="text-gray-800">₹ {summary.taxableAmount.toFixed(2)}</span>
             </div>
 
-            {/* Tax Breakdown */}
+            {/* Tax Breakdown — IGST when the dealer is in another state */}
             {Object.entries(summary.taxBreakdown).map(([rate, val]) => (
               <React.Fragment key={rate}>
-                <div className="flex justify-between text-sm py-1.5 border-b border-gray-100">
-                  <span className="text-gray-500">SGST@{Number(rate) / 2}</span>
-                  <span className="text-gray-700">₹ {val.sgst.toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-sm py-1.5 border-b border-gray-100">
-                  <span className="text-gray-500">CGST@{Number(rate) / 2}</span>
-                  <span className="text-gray-700">₹ {val.cgst.toFixed(2)}</span>
-                </div>
+                {interState ? (
+                  <div className="flex justify-between text-sm py-1.5 border-b border-gray-100">
+                    <span className="text-gray-500">IGST@{Number(rate)}</span>
+                    <span className="text-gray-700">₹ {(val.sgst + val.cgst).toFixed(2)}</span>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex justify-between text-sm py-1.5 border-b border-gray-100">
+                      <span className="text-gray-500">SGST@{Number(rate) / 2}</span>
+                      <span className="text-gray-700">₹ {val.sgst.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-sm py-1.5 border-b border-gray-100">
+                      <span className="text-gray-500">CGST@{Number(rate) / 2}</span>
+                      <span className="text-gray-700">₹ {val.cgst.toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
               </React.Fragment>
             ))}
 

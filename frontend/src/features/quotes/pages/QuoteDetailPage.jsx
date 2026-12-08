@@ -5,11 +5,12 @@ import { fetchQuoteById, deleteQuote, updateQuote } from '../quoteSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
 import { format } from 'date-fns';
 import { Printer, ArrowLeft, Edit2, Trash2 } from 'lucide-react';
+import { resolveStateCode, isInterState, gstSummaryRows } from '../../../utils/gst';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
-const fmtDt  = (d) => (d ? format(new Date(d), 'dd/MM/yyyy') : '—');
+const fmtDt = (d) => (d ? format(new Date(d), 'dd/MM/yyyy') : '—');
 const fmtNum = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtInt = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0,  maximumFractionDigits: 0 });
+const fmtInt = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
 function numberToWords(num) {
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine',
@@ -18,26 +19,26 @@ function numberToWords(num) {
   const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
   if (!num || num === 0) return 'Zero Rupees Only';
   function convert(n) {
-    if (n < 20)      return ones[n];
-    if (n < 100)     return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : '');
-    if (n < 1000)    return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 ? ' ' + convert(n % 100) : '');
-    if (n < 100000)  return convert(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 ? ' ' + convert(n % 1000) : '');
-    if (n < 10000000)return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '');
+    if (n < 20) return ones[n];
+    if (n < 100) return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + ones[n % 10] : '');
+    if (n < 1000) return ones[Math.floor(n / 100)] + ' Hundred' + (n % 100 ? ' ' + convert(n % 100) : '');
+    if (n < 100000) return convert(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 ? ' ' + convert(n % 1000) : '');
+    if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '');
     return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 ? ' ' + convert(n % 10000000) : '');
   }
   const rupees = Math.floor(num);
-  const paise  = Math.round((num - rupees) * 100);
-  let result   = convert(rupees) + ' Rupees';
+  const paise = Math.round((num - rupees) * 100);
+  let result = convert(rupees) + ' Rupees';
   if (paise > 0) result += ' and ' + convert(paise) + ' Paise';
   return result + ' Only';
 }
 
 const STATUS_COLORS = {
-  draft:    'bg-gray-100 text-gray-600',
-  sent:     'bg-blue-100 text-blue-700',
+  draft: 'bg-gray-100 text-gray-600',
+  sent: 'bg-blue-100 text-blue-700',
   accepted: 'bg-green-100 text-green-700',
   rejected: 'bg-red-100 text-red-600',
-  expired:  'bg-orange-100 text-orange-700',
+  expired: 'bg-orange-100 text-orange-700',
   deletedByDealer: 'bg-red-200 text-red-800',
 };
 
@@ -57,7 +58,7 @@ function buildTaxBreakdown(lineItems = []) {
     if (!breakdown[rate]) breakdown[rate] = { taxable: 0, tax: 0 };
     const taxable = Number(item.quantity) * Number(item.unitPrice);
     breakdown[rate].taxable += taxable;
-    breakdown[rate].tax     += Number(item.taxAmount) || 0;
+    breakdown[rate].tax += Number(item.taxAmount) || 0;
   });
   return breakdown;
 }
@@ -66,7 +67,7 @@ function buildTaxBreakdown(lineItems = []) {
 //  MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 export default function QuoteDetailPage() {
-  const { id }   = useParams();
+  const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const printRef = useRef();
@@ -81,17 +82,17 @@ export default function QuoteDetailPage() {
 
   // ── Company info from Settings ────────────────────────────────────
   const COMPANY = {
-    name:    settingsData.companyName    || 'Your Company Name',
+    name: settingsData.companyName || 'Your Company Name',
     address: settingsData.companyAddress || '',
-    mobile:  settingsData.companyMobile  || '',
-    gstin:   settingsData.companyGSTIN   || '',
-    pan:     settingsData.companyPAN     || '',
-    email:   settingsData.companyEmail   || '',
+    mobile: settingsData.companyMobile || '',
+    gstin: settingsData.companyGSTIN || '',
+    pan: settingsData.companyPAN || '',
+    email: settingsData.companyEmail || '',
     website: settingsData.companyWebsite || '',
-    bankName:   settingsData.bankName    || '',
-    bankIFSC:   settingsData.bankIFSC    || '',
-    bankAccount:settingsData.bankAccount || '',
-    bankBranch: settingsData.bankBranch  || '',
+    bankName: settingsData.bankName || '',
+    bankIFSC: settingsData.bankIFSC || '',
+    bankAccount: settingsData.bankAccount || '',
+    bankBranch: settingsData.bankBranch || '',
   };
 
   // ── Print handler — opens new window, injects styles, triggers print ──────
@@ -101,9 +102,9 @@ export default function QuoteDetailPage() {
     let allCSS = '';
     try {
       Array.from(document.styleSheets).forEach((sheet) => {
-        try { Array.from(sheet.cssRules || []).forEach((rule) => { allCSS += rule.cssText + '\n'; }); } catch (_) {}
+        try { Array.from(sheet.cssRules || []).forEach((rule) => { allCSS += rule.cssText + '\n'; }); } catch (_) { }
       });
-    } catch (_) {}
+    } catch (_) { }
     const win = window.open('', '_blank', 'width=900,height=750');
     if (!win) return;
     win.document.write(`<!DOCTYPE html>
@@ -133,23 +134,40 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
 
   if (loading || !q) return <div className="p-10 text-center text-slate-400">Loading quote...</div>;
 
-  const taxBreakdown   = buildTaxBreakdown(q.lineItems || []);
+  const taxBreakdown = buildTaxBreakdown(q.lineItems || []);
   const totalTaxAmount = q.taxAmount || 0;
-  const totalItems     = (q.lineItems || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
-  const inWords        = numberToWords(Math.round(q.totalAmount || 0));
+  const totalItems = (q.lineItems || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
+  const inWords = numberToWords(Math.round(q.totalAmount || 0));
 
   // A quote synced from the Dealer app is the dealer's own document — it must
   // never show the Supplier's own bank details or company name, so Settings
   // is not used as a fallback here at all.
   const isDealerSourced = q.source === 'dealer';
+  // Supplier quote past its validity date: can't be Sent/Accepted until renewed
+  const isExpiredLocked = !isDealerSourced && q.status === 'expired';
+
+  // GST split: same state → CGST + SGST, different states → IGST (unknown → CGST + SGST).
+  // Supplier quotes: company sells to the dealer/party. Dealer-app quotes: the dealer sells to the party.
+  const quoteDealer = q.dealerId && typeof q.dealerId === 'object' ? q.dealerId : null;
+  const dealerStateCode = quoteDealer ? resolveStateCode({
+    gstins: [quoteDealer.gstin, quoteDealer.gstNumber],
+    texts: [quoteDealer.address?.state, quoteDealer.state],
+  }) : null;
+  const sellerState = isDealerSourced
+    ? dealerStateCode
+    : resolveStateCode({ gstins: [COMPANY.gstin], texts: [COMPANY.address] });
+  const partyState = resolveStateCode({ gstins: [q.partyGST], texts: [q.partyAddress] });
+  const buyerState = isDealerSourced ? partyState : (partyState || dealerStateCode);
+  const interState = isInterState(sellerState, buyerState);
+  const taxRowsByRate = Object.fromEntries(Object.entries(taxBreakdown).map(([rate, { tax }]) => [rate, tax]));
 
   // Bank details: quote's own values first, fall back to company settings
   // (only for the supplier's own quotes — never for dealer-sourced ones).
   const BANK = {
-    name:          q.bankDetails?.name          || (isDealerSourced ? '' : COMPANY.bankName)    || '',
-    ifscCode:      q.bankDetails?.ifscCode       || (isDealerSourced ? '' : COMPANY.bankIFSC)    || '',
-    accountNumber: q.bankDetails?.accountNumber  || (isDealerSourced ? '' : COMPANY.bankAccount) || '',
-    bankBranch:    q.bankDetails?.bankBranch      || (isDealerSourced ? '' : COMPANY.bankBranch)  || '',
+    name: q.bankDetails?.name || (isDealerSourced ? '' : COMPANY.bankName) || '',
+    ifscCode: q.bankDetails?.ifscCode || (isDealerSourced ? '' : COMPANY.bankIFSC) || '',
+    accountNumber: q.bankDetails?.accountNumber || (isDealerSourced ? '' : COMPANY.bankAccount) || '',
+    bankBranch: q.bankDetails?.bankBranch || (isDealerSourced ? '' : COMPANY.bankBranch) || '',
   };
 
   // ═══════════════════════════════════════════════════════════════════
@@ -159,7 +177,12 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
     <div className="pb-10">
 
       {/* ── Toolbar ── */}
-      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-50/70 via-white to-white px-5 py-4 shadow-card">
+      {isExpiredLocked && (
+        <div className="mb-3 rounded-xl border border-orange-200 bg-orange-50 px-4 py-2 text-sm text-orange-700">
+          This quote expired on {fmtDt(q.expiryDate)}. To reuse it, click <b>Edit</b> and set a new validity date — it will go back to Draft.
+        </div>
+      )}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-4 py-3.5 shadow-card">
         <div className="flex items-center gap-3">
           <button onClick={() => navigate('/quotes')} className="btn-ghost p-2" title="Back to quotes">
             <ArrowLeft size={18} />
@@ -198,11 +221,14 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
               <select
                 value={q.status}
                 onChange={(e) => handleStatusChange(e.target.value)}
-                title="Change status"
+                title={isExpiredLocked ? 'Expired — edit and set a new validity date to renew' : 'Change status'}
                 className="input w-auto font-semibold capitalize"
               >
                 {STATUS_OPTIONS.map((s) => (
-                  <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+                  <option key={s} value={s}
+                    disabled={isExpiredLocked && ['draft', 'sent', 'accepted'].includes(s)}>
+                    {s.charAt(0).toUpperCase() + s.slice(1)}
+                  </option>
                 ))}
               </select>
               <button
@@ -230,7 +256,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
 
       {/* ── Print-ready quotation card ── */}
       <div className="max-w-4xl mx-auto mt-6 px-4 pb-10">
-        <div ref={printRef} style={{ background: '#fff', fontFamily: 'Arial, sans-serif', fontSize: '12px', color: '#111827', border: '1px solid #d1d5db' }}>
+        <div ref={printRef} className="print-doc" style={{ background: '#fff', fontFamily: 'Arial, sans-serif', fontSize: '12px', color: '#111827', border: '1px solid #d1d5db' }}>
 
           {/* 1 ── Top strip ── */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 16px' }}>
@@ -249,12 +275,12 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
                 <div style={{ fontSize: '28px', fontWeight: '900', color: '#1e3a8a', lineHeight: '1.05', letterSpacing: '0.3px', marginBottom: '5px' }}>{COMPANY.name}</div>
                 {COMPANY.address && <div style={{ fontSize: '10.5px', color: '#374151', marginBottom: '3px' }}>{COMPANY.address}</div>}
                 <div style={{ fontSize: '10.5px', color: '#374151', display: 'flex', flexWrap: 'wrap', gap: '16px', marginBottom: '2px' }}>
-                  {COMPANY.mobile  && <span><strong>Mobile:</strong> {COMPANY.mobile}</span>}
-                  {COMPANY.gstin   && <span><strong>GSTIN:</strong> {COMPANY.gstin}</span>}
-                  {COMPANY.pan     && <span><strong>PAN Number:</strong> {COMPANY.pan}</span>}
+                  {COMPANY.mobile && <span><strong>Mobile:</strong> {COMPANY.mobile}</span>}
+                  {COMPANY.gstin && <span><strong>GSTIN:</strong> {COMPANY.gstin}</span>}
+                  {COMPANY.pan && <span><strong>PAN Number:</strong> {COMPANY.pan}</span>}
                 </div>
                 <div style={{ fontSize: '10.5px', color: '#374151', display: 'flex', flexWrap: 'wrap', gap: '16px' }}>
-                  {COMPANY.email   && <span><strong>Email:</strong> {COMPANY.email}</span>}
+                  {COMPANY.email && <span><strong>Email:</strong> {COMPANY.email}</span>}
                   {COMPANY.website && <span><strong>Website:</strong> {COMPANY.website}</span>}
                 </div>
               </div>
@@ -266,7 +292,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
             {[
               { label: 'Quotation No.', value: q.quoteNumber || '—' },
               { label: 'Quotation Date', value: fmtDt(q.quoteDate) },
-              { label: 'Expiry Date',   value: fmtDt(q.expiryDate) },
+              { label: 'Expiry Date', value: fmtDt(q.expiryDate) },
             ].map(({ label, value }, i) => (
               <div key={i} style={{ padding: '9px 14px', borderRight: i < 2 ? '1px solid #cbd5e1' : 'none', display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <span style={{ fontSize: '11px', fontWeight: '700', color: '#111827', whiteSpace: 'nowrap' }}>{label}:</span>
@@ -280,12 +306,17 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
             <div style={{ padding: '9px 14px', borderRight: '1px solid #d1d5db' }}>
               <div style={{ fontSize: '9px', fontWeight: '700', color: '#6b7280', letterSpacing: '0.6px', marginBottom: '4px' }}>BILL TO</div>
               <div style={{ fontWeight: '700', fontSize: '12px', color: '#111827', marginBottom: '2px' }}>{q.partyName || '—'}</div>
-              {q.partyPhone    && <div style={{ fontSize: '10.5px', color: '#374151' }}>Mobile: {q.partyPhone}</div>}
-              {q.placeOfSupply && <div style={{ fontSize: '10.5px', color: '#374151' }}>Place of Supply: {q.placeOfSupply}</div>}
+              {q.partyGST && <div style={{ fontSize: '10.5px', color: '#374151' }}>GSTIN: {q.partyGST}</div>}
+              {q.partyPhone && <div style={{ fontSize: '10.5px', color: '#374151' }}>Mobile: {q.partyPhone}</div>}
+              {/* Dealer-app quotes carry the customer's city in partyAddress — the dealer app shows it as Place of Supply */}
+              {(q.placeOfSupply || (q.source === 'dealer' && q.partyAddress)) && (
+                <div style={{ fontSize: '10.5px', color: '#374151' }}>Place of Supply: {q.placeOfSupply || q.partyAddress}</div>
+              )}
             </div>
             <div style={{ padding: '9px 14px', borderRight: '1px solid #d1d5db' }}>
               <div style={{ fontSize: '9px', fontWeight: '700', color: '#6b7280', letterSpacing: '0.6px', marginBottom: '4px' }}>SHIP TO</div>
               <div style={{ fontWeight: '700', fontSize: '12px', color: '#111827' }}>{q.shippingName || q.partyName || '—'}</div>
+              {q.partyAddress && <div style={{ fontSize: '10.5px', color: '#374151', whiteSpace: 'pre-line' }}>{q.partyAddress}</div>}
             </div>
             <div style={{ padding: '9px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div style={{ fontSize: '9px', fontWeight: '700', color: '#6b7280', letterSpacing: '0.6px', paddingTop: '2px' }}>Salesman</div>
@@ -306,12 +337,12 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
             <thead>
               <tr style={{ background: '#1e3a8a', color: '#fff' }}>
                 {[
-                  { label: 'ITEMS',  align: 'left'   },
-                  { label: 'HSN',    align: 'center' },
-                  { label: 'QTY.',   align: 'center' },
-                  { label: 'RATE',   align: 'right'  },
-                  { label: 'TAX',    align: 'right'  },
-                  { label: 'AMOUNT', align: 'right'  },
+                  { label: 'ITEMS', align: 'left' },
+                  { label: 'HSN', align: 'center' },
+                  { label: 'QTY.', align: 'center' },
+                  { label: 'RATE', align: 'right' },
+                  { label: 'TAX', align: 'right' },
+                  { label: 'AMOUNT', align: 'right' },
                 ].map(({ label, align }, i, arr) => (
                   <th key={label} style={{ padding: '8px 10px', textAlign: align, fontSize: '10.5px', fontWeight: '700', letterSpacing: '0.5px', borderRight: i < arr.length - 1 ? '1px solid #3b5fc0' : 'none' }}>{label}</th>
                 ))}
@@ -361,10 +392,10 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
             <div style={{ padding: '12px 14px', borderRight: '1px solid #d1d5db' }}>
               <div style={{ fontSize: '10px', fontWeight: '700', color: '#111827', marginBottom: '7px', letterSpacing: '0.3px' }}>BANK DETAILS</div>
               {[
-                { label: 'Name',       value: BANK.name          },
-                { label: 'IFSC Code',  value: BANK.ifscCode      },
+                { label: 'Name', value: BANK.name },
+                { label: 'IFSC Code', value: BANK.ifscCode },
                 { label: 'Account No', value: BANK.accountNumber },
-                { label: 'Bank',       value: BANK.bankBranch    },
+                { label: 'Bank', value: BANK.bankBranch },
               ].filter((r) => r.value).map(({ label, value }) => (
                 <div key={label} style={{ display: 'flex', gap: '6px', marginBottom: '4px', fontSize: '10.5px' }}>
                   <span style={{ color: '#6b7280', minWidth: '76px', flexShrink: 0 }}>{label}:</span>
@@ -380,22 +411,13 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
                 <span>Taxable Amount</span>
                 <span>₹ {fmtNum(q.subtotal)}</span>
               </div>
-              {/* Per-rate CGST + SGST */}
-              {Object.entries(taxBreakdown).map(([rate, { tax }]) => {
-                const half = +(tax / 2).toFixed(2);
-                return (
-                  <div key={rate}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#374151', marginBottom: '4px' }}>
-                      <span>CGST @{rate / 2}%</span>
-                      <span>₹ {fmtNum(half)}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#374151', marginBottom: '4px' }}>
-                      <span>SGST @{rate / 2}%</span>
-                      <span>₹ {fmtNum(half)}</span>
-                    </div>
-                  </div>
-                );
-              })}
+              {/* Per-rate CGST + SGST (IGST when inter-state) */}
+              {gstSummaryRows(taxRowsByRate, interState).map(({ label, amount }) => (
+                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#374151', marginBottom: '4px' }}>
+                  <span>{label}</span>
+                  <span>₹ {fmtNum(+amount.toFixed(2))}</span>
+                </div>
+              ))}
               {/* Additional Charges */}
               {(q.additionalCharges || []).filter(c => Number(c.amount) > 0).map((c, i) => (
                 <div key={i}>

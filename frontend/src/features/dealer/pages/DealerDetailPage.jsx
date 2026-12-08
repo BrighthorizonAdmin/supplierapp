@@ -22,13 +22,13 @@ const ORDER_FILTER_TABS = ['All Orders', 'Pending', 'Processing', 'Delivered'];
 const Modal = ({ title, onClose, children }) => (
   <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
     <div className="bg-white rounded-xl w-full max-w-md shadow-xl">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+      <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
         <h2 className="section-title">{title}</h2>
         <button onClick={onClose} className="p-1 hover:bg-slate-100 rounded-lg text-slate-400">
           <X size={16} />
         </button>
       </div>
-      <div className="px-6 py-5">{children}</div>
+      <div className="px-5 py-4">{children}</div>
     </div>
   </div>
 );
@@ -60,6 +60,9 @@ const DealerDetailPage = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editCredit, setEditCredit] = useState('');
   const [editPricingTier, setEditPricingTier] = useState('');
+  // Optional quote discount limit (%) for this dealer — blank = use tier limit
+  const [editMinDiscount, setEditMinDiscount] = useState('');
+  const [editMaxDiscount, setEditMaxDiscount] = useState('');
   const [editSaving, setEditSaving] = useState(false);
  
   const [showFullscreen, setShowFullscreen] = useState(false);
@@ -105,17 +108,32 @@ const DealerDetailPage = () => {
   const openEditModal = () => {
     setEditCredit(dealer?.creditLimit ?? '');
     setEditPricingTier(dealer?.pricingTier ?? 'standard');
+    setEditMinDiscount(dealer?.minDiscount ?? '');
+    setEditMaxDiscount(dealer?.maxDiscount ?? '');
     setShowEditModal(true);
   };
  
   /* ── save credit limit / tier ── */
   const handleSaveEdit = async () => {
+    const toPct = (v) => (v === '' || v == null ? null : Number(v));
+    const minD = toPct(editMinDiscount);
+    const maxD = toPct(editMaxDiscount);
+    if ([minD, maxD].some((v) => v != null && (Number.isNaN(v) || v < 0 || v > 100))) {
+      toast.error('Discount must be between 0 and 100%.');
+      return;
+    }
+    if (minD != null && maxD != null && minD > maxD) {
+      toast.error('Min discount cannot be more than max discount.');
+      return;
+    }
     setEditSaving(true);
     try {
       await dispatch(updateDealer({
         id,
         creditLimit: Number(editCredit),
         pricingTier: editPricingTier,
+        minDiscount: minD,
+        maxDiscount: maxD,
         businessType: dealer.businessType,
       })).unwrap();
       // Re-fetch dealer so all displayed fields (credit limit, tier, stats) are fresh
@@ -200,7 +218,7 @@ const DealerDetailPage = () => {
   }
  
   return (
-    <div className="space-y-5 h-[calc(100vh-116px)] overflow-hidden flex flex-col relative">
+    <div className="space-y-4 h-full overflow-hidden flex flex-col relative">
       <button
         onClick={() => navigate('/dealers')}
         className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-slate-500 transition-colors hover:text-slate-900"
@@ -208,7 +226,7 @@ const DealerDetailPage = () => {
         <ArrowLeft size={15} /> Dealer management
       </button>
       {/* ── Profile Card ── */}
-      <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-50/70 via-white to-white p-5 shadow-card">
+      <div className="rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white p-4 shadow-card">
         <div className="flex items-start gap-4">
           {/* Avatar */}
           <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 shadow-brand flex items-center justify-center text-white text-xl font-bold flex-shrink-0">
@@ -285,7 +303,7 @@ const DealerDetailPage = () => {
       </div>
  
       {/* ── Two-column layout ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 flex-1 min-h-0">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 flex-1 min-h-0">
  
         {/* ── Left column ── */}
         <div className="flex flex-col gap-4 min-h-0 h-full">
@@ -550,7 +568,7 @@ const DealerDetailPage = () => {
       {showFullscreen && (
         <div className="absolute inset-0 bg-white z-50 flex flex-col rounded-xl shadow-lg">
           {/* Header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 flex-shrink-0">
+          <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 flex-shrink-0">
             <div className="flex items-center gap-4">
               <h2 className="section-title">
                 {activeTab === 'Orders' ? `Orders (${totalOrders})` : activeTab}
@@ -568,7 +586,7 @@ const DealerDetailPage = () => {
           {/* Orders fullscreen */}
           {activeTab === 'Orders' && (
             <div className="flex flex-col flex-1 min-h-0">
-              <div className="flex flex-wrap items-center gap-2 px-6 py-3 border-b border-slate-100 flex-shrink-0">
+              <div className="flex flex-wrap items-center gap-2 px-5 py-3 border-b border-slate-100 flex-shrink-0">
                 <div className="relative flex-1 min-w-[180px] max-w-xs">
                   <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
                   <input
@@ -594,7 +612,7 @@ const DealerDetailPage = () => {
                   ))}
                 </div>
               </div>
-              <div className="overflow-auto flex-1 px-6 pb-6">
+              <div className="overflow-auto flex-1 px-5 pb-6">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-white">
                     <tr className="border-b border-slate-100">
@@ -625,7 +643,7 @@ const DealerDetailPage = () => {
           {/* Invoices fullscreen */}
           {activeTab === 'Invoices' && (
             <div className="flex flex-col flex-1 min-h-0">
-              <div className="overflow-auto flex-1 px-6 pb-6">
+              <div className="overflow-auto flex-1 px-5 pb-6">
                 <table className="w-full text-sm">
                   <thead className="sticky top-0 bg-white">
                     <tr className="border-b border-slate-100">
@@ -694,6 +712,30 @@ const DealerDetailPage = () => {
                   <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>
                 ))}
               </select>
+            </div>
+
+            {/* Quote discount limit for this dealer only */}
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Quote Discount Limit (%)
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="number" min="0" max="100" step="0.01"
+                  value={editMinDiscount}
+                  onChange={(e) => setEditMinDiscount(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  placeholder="Min %"
+                />
+                <input
+                  type="number" min="0" max="100" step="0.01"
+                  value={editMaxDiscount}
+                  onChange={(e) => setEditMaxDiscount(e.target.value)}
+                  className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary-400"
+                  placeholder="Max %"
+                />
+              </div>
+              <p className="text-xs text-slate-400 mt-1">Only for this dealer. Leave blank to use the {editPricingTier || 'tier'} tier limit from Settings.</p>
             </div>
           </div>
  

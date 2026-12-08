@@ -9,8 +9,10 @@ const ROBOTS_OPTIONS = ['index,follow', 'index,nofollow', 'noindex,follow', 'noi
 const SEO_FIELDS = [
   'pageName', 'pageType', 'routePath', 'metaTitle', 'metaDescription', 'keywords',
   'canonicalUrl', 'robots', 'socialTitle', 'socialDescription', 'socialImageUrl',
-  'imageAltTexts', 'pageHeading', 'pageDescription', 'pageSections', 'homeContent', 'contentHtml', 'status',
+  'imageAltTexts', 'pageHeading', 'pageDescription', 'pageSections', 'homeContent', 'contentHtml', 'categoryBlog', 'status',
 ];
+// Product category pages (/products/receipt-printers, or the /products/:categorySlug template).
+const isCategoryRoute = (routePath) => /^\/products\/[^/]+$/.test(routePath);
 
 const richContentOptions = {
   allowedTags: [
@@ -113,6 +115,38 @@ const normalizeDescription = (value, label) => {
   const html = sanitizeRichContent(text).trim();
   // An editor left empty produces markup such as <p><br></p>; store it as blank.
   return html.replace(/<br\s*\/?>/gi, '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() ? html : '';
+};
+
+const hasText = (html) => Boolean(String(html || '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim());
+
+/**
+ * Category blog shown below a category's products on the website. An empty blog
+ * (no title and no text) is stored as null so the website shows nothing.
+ */
+const normalizeCategoryBlog = (blog, routePath) => {
+  if (blog === null || blog === undefined || blog === '') return null;
+  if (typeof blog !== 'object' || Array.isArray(blog)) throw new AppError('Category blog must be an object', 400);
+  const text = (field, label, max) => normalizeOptionalText(
+    blog[field] === undefined || blog[field] === null ? '' : blog[field], label, max
+  );
+  const contentHtml = sanitizeRichContent(blog.contentHtml).trim();
+  const result = {
+    title: text('title', 'Blog title', 160),
+    author: text('author', 'Blog author', 80),
+    excerpt: text('excerpt', 'Blog introduction', 500),
+    coverImageUrl: requireWebUrl(text('coverImageUrl', 'Blog cover image URL', 2048), 'Blog cover image URL', true),
+    coverImageAlt: text('coverImageAlt', 'Blog cover image alt text', 250),
+    contentHtml: hasText(contentHtml) ? contentHtml : '',
+  };
+  if (!result.title && !result.contentHtml) return null;
+  if (!isCategoryRoute(routePath)) {
+    throw new AppError('A category blog can only be added to a product category page (/products/<category>)', 400);
+  }
+  if (!result.title) throw new AppError('Give the category blog a title', 400);
+  if (!result.contentHtml) throw new AppError('Write the category blog content', 400);
+  const publishedAt = blog.publishedAt ? new Date(blog.publishedAt) : new Date();
+  result.publishedAt = Number.isNaN(publishedAt.getTime()) ? new Date() : publishedAt;
+  return result;
 };
 
 const normalizeHomeContent = (content) => {
@@ -280,6 +314,9 @@ const normalizeSeoPayload = (data, userId) => {
   if (payload.contentHtml !== undefined) {
     payload.contentHtml = sanitizeRichContent(payload.contentHtml);
   }
+  if (payload.categoryBlog !== undefined) {
+    payload.categoryBlog = normalizeCategoryBlog(payload.categoryBlog, payload.routePath);
+  }
   if (payload.homeContent !== undefined) {
     if (payload.pageType !== 'home' || payload.routePath !== '/') {
       throw new AppError('Homepage section content can only be saved for the home route', 400);
@@ -392,6 +429,16 @@ const toPublicPage = (page, routeParams = {}, matchedPath = page.routePath) => {
       },
     } : undefined,
     contentHtml: sanitizeRichContent(applyRouteParams(page.contentHtml)),
+    categoryBlog: page.categoryBlog?.contentHtml ? {
+      title: applyRouteParams(page.categoryBlog.title),
+      author: applyRouteParams(page.categoryBlog.author),
+      excerpt: applyRouteParams(page.categoryBlog.excerpt),
+      coverImageUrl: applyRouteParams(page.categoryBlog.coverImageUrl),
+      coverImageAlt: applyRouteParams(page.categoryBlog.coverImageAlt),
+      contentHtml: sanitizeRichContent(applyRouteParams(page.categoryBlog.contentHtml)),
+      publishedAt: page.categoryBlog.publishedAt,
+      updatedAt: page.updatedAt,
+    } : null,
     isTemplate: page.isTemplate,
   };
 };

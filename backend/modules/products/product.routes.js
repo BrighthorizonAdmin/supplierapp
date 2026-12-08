@@ -2,6 +2,7 @@ const express = require('express');
 const {
   createProduct, getProducts, getFeaturedProducts, getProductById, updateProduct,
   deleteProduct, updateProductStatus, addProductImage, deleteProductImage, setPrimaryImage, getCategories,
+  getSpecSources,
 } = require('./product.controller');
 const { authenticate } = require('../../middlewares/auth.middleware');
 const { authorize } = require('../../middlewares/rbac.middleware');
@@ -21,6 +22,7 @@ router.use(authenticate);
 // back a removed file, and a crafted request could point it at any URL).
 const withoutDatasheet = (req, res, next) => { if (req.body) delete req.body.datasheet; next(); };
 
+router.get('/spec-sources',                 authorize('products:read'),  getSpecSources);
 router.get('/categories',                   authorize('products:read'),  getCategories);
 router.get('/',                             authorize('products:read'),  getProducts);
 router.post('/',                            authorize('products:write'), withoutDatasheet, createProduct);

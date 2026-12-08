@@ -49,6 +49,7 @@ const productReviewRoutes  = require('./modules/productReviews/productReview.rou
 const { router: websiteVisitorRoutes, publicRouter: websiteVisitorPublicRoutes } = require('./modules/websiteVisitors/websiteVisitor.routes');
 const ledgerRoutes         = require('./modules/ledger/ledger.routes');
 const customerLedgerRoutes = require('./modules/customerLedger/customerLedger.routes');
+const crmRoutes            = require('./modules/crm/crm.routes');
 
 const app = express();
 
@@ -214,6 +215,7 @@ app.use('/api/categories',     categoryRoutes);
 app.use('/api/delivery-challans', challanRoutes);
 app.use('/api/ledger',          ledgerRoutes);
 app.use('/api/customer-ledger', customerLedgerRoutes);
+app.use('/api/crm',             crmRoutes);
 
 // Frontend routing - serve index.html for all non-API routes (React Router support)
 app.get('*', (req, res, next) => {

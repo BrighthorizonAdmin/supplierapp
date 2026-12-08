@@ -32,7 +32,7 @@ export default function SupportListPage() {
   const setFilter = (key, val) => setFilters(f => ({ ...f, [key]: val, page: 1 }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={Headphones} title="Support tickets" subtitle="Dealer support requests and service tickets">
         <span className="badge-yellow px-3 py-1.5 text-sm">
           <span className="font-bold">{meta?.openCount ?? '—'}</span> open

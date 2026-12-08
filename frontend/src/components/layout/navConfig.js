@@ -1,13 +1,14 @@
 import {
   LayoutDashboard, BarChart3, Megaphone, FileSignature, ReceiptText, Truck, ShoppingCart, Zap,
   UserPlus, Store, Package, Tag, Boxes, Wallet, BookOpenText, CreditCard, RotateCcw, Repeat,
-  ShieldCheck, LifeBuoy, MessageSquare, Newspaper, Search, Star, Users, KeyRound, Settings,
+  ShieldCheck, LifeBuoy, MessageSquare, Newspaper, Search, Star, Users, KeyRound, Settings, Cookie,
+  History, Handshake,
 } from 'lucide-react';
 
 /**
  * Sidebar sections, in order. Each item:
  *   to, label, icon, perm   — route, text, lucide icon, required permission
- *   tone                    — icon tile colour (see TONES)
+ *   group, children         — collapsible sub-menu instead of a link; hidden when no child is allowed
  *   count                   — dashboard KPI key (or keys, summed) for the badge on the right
  *   end                     — false when child routes should keep the item active
  */
@@ -15,86 +16,100 @@ export const NAV_SECTIONS = [
   {
     label: 'Overview',
     items: [
-      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard:read', tone: 'blue' },
-      { to: '/audit', label: 'Analytics', icon: BarChart3, perm: 'audit:read', tone: 'violet' },
+      { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, perm: 'dashboard:read' },
+      { to: '/audit', label: 'Analytics', icon: BarChart3, perm: 'audit:read' },
+    ],
+  },
+  {
+    label: 'CRM',
+    items: [
+      // Opens the CRM workspace, which has its own layout and menu
+      { to: '/crm/leads', label: 'Sales CRM', icon: Handshake, perm: 'crm:read' },
     ],
   },
   {
     label: 'Sell',
     items: [
-      { to: '/marketing-leads', label: 'Marketing leads', icon: Megaphone, perm: 'marketing:read', tone: 'teal', end: false },
-      { to: '/quotes', label: 'Quotes', icon: FileSignature, perm: 'invoices:read', tone: 'amber', end: false },
-      { to: '/invoices', label: 'Sales invoices', icon: ReceiptText, perm: 'invoices:read', tone: 'blue', end: false },
-      { to: '/delivery-challan', label: 'Delivery challan', icon: Truck, perm: 'invoices:read', tone: 'teal', end: false },
-      { to: '/orders', label: 'Orders', icon: ShoppingCart, perm: 'orders:read', tone: 'violet', end: false },
-      { to: '/flash-sales', label: 'Flash sale', icon: Zap, perm: 'flashsale:read', tone: 'rose', end: false },
+      { to: '/marketing-leads', label: 'Marketing leads', icon: Megaphone, perm: 'marketing:read', end: false },
+      {
+        group: 'sales', label: 'Sales', icon: ReceiptText,
+        children: [
+          { to: '/invoices', label: 'Sales invoices', icon: ReceiptText, perm: 'invoices:read', end: false },
+          { to: '/quotes', label: 'Quotes', icon: FileSignature, perm: 'invoices:read', end: false },
+          { to: '/delivery-challan', label: 'Delivery challan', icon: Truck, perm: 'invoices:read', end: false },
+          { to: '/invoice-history', label: 'Invoice history', icon: History, perm: 'invoices:read' },
+        ],
+      },
+      { to: '/orders', label: 'Orders', icon: ShoppingCart, perm: 'orders:read', end: false },
+      { to: '/flash-sales', label: 'Flash sale', icon: Zap, perm: 'flashsale:read', end: false },
     ],
   },
   {
     label: 'Dealers',
     items: [
-      { to: '/onboarding', label: 'Onboarding', icon: UserPlus, perm: 'dealer:read', tone: 'green', count: 'pendingApprovals' },
-      { to: '/dealers', label: 'Dealer management', icon: Store, perm: 'dealer:read', tone: 'blue', end: false },
+      { to: '/onboarding', label: 'Onboarding', icon: UserPlus, perm: 'dealer:read', count: 'pendingApprovals' },
+      { to: '/dealers', label: 'Dealer management', icon: Store, perm: 'dealer:read', end: false },
     ],
   },
   {
     label: 'Catalog & stock',
     items: [
-      { to: '/products', label: 'Product catalog', icon: Package, perm: 'products:read', tone: 'amber', end: false },
-      { to: '/hsn-codes', label: 'HSN codes', icon: Tag, perm: 'products:read', tone: 'slate' },
-      { to: '/inventory', label: 'Inventory', icon: Boxes, perm: 'inventory:read', tone: 'teal', end: false, count: ['outOfStockAlerts', 'lowStockAlerts'] },
+      { to: '/products', label: 'Product catalog', icon: Package, perm: 'products:read', end: false },
+      { to: '/hsn-codes', label: 'HSN codes', icon: Tag, perm: 'products:read' },
+      { to: '/inventory', label: 'Inventory', icon: Boxes, perm: 'inventory:read', end: false, count: ['outOfStockAlerts', 'lowStockAlerts'] },
     ],
   },
   {
     label: 'Finance',
     items: [
-      { to: '/finance', label: 'Finance overview', icon: Wallet, perm: 'finance:read', tone: 'green' },
-      { to: '/finance/ledger', label: 'Ledger', icon: BookOpenText, perm: 'payments:read', tone: 'violet' },
-      { to: '/payments', label: 'Payments & credits', icon: CreditCard, perm: 'payments:read', tone: 'blue' },
+      {
+        group: 'finance', label: 'Finances', icon: Wallet,
+        children: [
+          { to: '/finance', label: 'Finance overview', icon: Wallet, perm: 'finance:read' },
+          { to: '/finance/ledger', label: 'Ledger', icon: BookOpenText, perm: 'payments:read' },
+        ],
+      },
+      { to: '/payments', label: 'Payments & credits', icon: CreditCard, perm: 'payments:read' },
     ],
   },
   {
     label: 'After-sales',
     items: [
-      { to: '/returns', label: 'Returns', icon: RotateCcw, perm: 'returns:read', tone: 'rose', count: 'pendingReturns' },
-      { to: '/exchanges', label: 'Exchanges', icon: Repeat, perm: 'returns:read', tone: 'amber' },
-      { to: '/warranty', label: 'Warranty', icon: ShieldCheck, perm: 'orders:read', tone: 'green', end: false, count: 'warrantyPending' },
-      { to: '/support', label: 'Support tickets', icon: LifeBuoy, perm: 'support:read', tone: 'blue', end: false, count: 'serviceRequests' },
+      { to: '/returns', label: 'Returns', icon: RotateCcw, perm: 'returns:read', count: 'pendingReturns' },
+      { to: '/exchanges', label: 'Exchanges', icon: Repeat, perm: 'returns:read' },
+      { to: '/warranty', label: 'Warranty', icon: ShieldCheck, perm: 'orders:read', end: false, count: 'warrantyPending' },
+      { to: '/support', label: 'Support tickets', icon: LifeBuoy, perm: 'support:read', end: false, count: 'serviceRequests' },
     ],
   },
   {
     label: 'Website',
     items: [
-      { to: '/website-enquiries', label: 'Website enquiries', icon: MessageSquare, perm: 'enquiries:read', tone: 'teal', end: false },
-      { to: '/blog', label: 'Blog', icon: Newspaper, perm: 'blog:read', tone: 'amber', end: false },
-      { to: '/seo', label: 'SEO manager', icon: Search, perm: 'seo:read', tone: 'violet', end: false },
-      { to: '/product-reviews', label: 'Product reviews', icon: Star, perm: 'reviews:read', tone: 'rose' },
+      { to: '/website-enquiries', label: 'Website enquiries', icon: MessageSquare, perm: 'enquiries:read', end: false },
+      { to: '/blog', label: 'Blog', icon: Newspaper, perm: 'blog:read', end: false },
+      { to: '/seo', label: 'SEO manager', icon: Search, perm: 'seo:read', end: false },
+      { to: '/product-reviews', label: 'Product reviews', icon: Star, perm: 'reviews:read' },
+      { to: '/cookies', label: 'Cookies', icon: Cookie, perm: 'visitors:read' },
     ],
   },
   {
     label: 'Setup',
     items: [
-      { to: '/usermanagement', label: 'User management', icon: Users, perm: 'users:manage', tone: 'blue' },
-      { to: '/rolemanagement', label: 'Role permissions', icon: KeyRound, perm: 'users:manage', tone: 'violet' },
-      { to: '/notifications', label: 'Settings', icon: Settings, perm: 'notifications:read', tone: 'slate' },
+      { to: '/usermanagement', label: 'User management', icon: Users, perm: 'users:manage' },
+      { to: '/rolemanagement', label: 'Role permissions', icon: KeyRound, perm: 'users:manage' },
+      { to: '/notifications', label: 'Settings', icon: Settings, perm: 'notifications:read' },
     ],
   },
 ];
 
-/** Icon tile colours (background + icon colour). Full class names so Tailwind keeps them. */
-export const TONES = {
-  blue: 'bg-primary-50 text-primary-600 ring-1 ring-inset ring-primary-100',
-  violet: 'bg-violet-50 text-violet-600 ring-1 ring-inset ring-violet-100',
-  teal: 'bg-teal-50 text-teal-600 ring-1 ring-inset ring-teal-100',
-  green: 'bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-100',
-  amber: 'bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-100',
-  rose: 'bg-rose-50 text-rose-600 ring-1 ring-inset ring-rose-100',
-  slate: 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-200',
-  red: 'bg-red-50 text-red-600 ring-1 ring-inset ring-red-100',
-};
+// Icon tile colours: the theme palette (buvvas-theme.css), repeated in menu order.
+let tile = 0;
+NAV_SECTIONS.forEach((section) => section.items.forEach((item) => {
+  item.color = `var(--bv-c${(tile++ % 8) + 1})`;
+}));
 
+/** Every page in the menu, with groups flattened (used by search and breadcrumbs). */
 export const ALL_NAV_ITEMS = NAV_SECTIONS.flatMap((section) =>
-  section.items.map((item) => ({ ...item, section: section.label }))
+  section.items.flatMap((item) => (item.children || [item]).map((page) => ({ color: item.color, ...page, section: section.label })))
 );
 
 // Pages reached from inside a section (not in the sidebar) still get a breadcrumb.

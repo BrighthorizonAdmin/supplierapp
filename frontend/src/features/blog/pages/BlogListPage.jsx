@@ -35,7 +35,7 @@ export default function BlogListPage() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={Newspaper} title="Blog" subtitle="Posts shown in the Blog section of the Buvvas website">
         <button onClick={() => navigate('/blog/new')} className="btn-primary">
           <Plus size={16} /> New post

@@ -112,9 +112,9 @@ console.log(isSuperAdmin)
     }
   };
  
-  if (loading) return <div className="p-6">Loading...</div>;
-  if (error) return <div className="p-6 text-red-600">{error}</div>;
-  if (!data) return <div className="p-6">No data found</div>;
+  if (loading) return <div className="p-5">Loading...</div>;
+  if (error) return <div className="p-5 text-red-600">{error}</div>;
+  if (!data) return <div className="p-5">No data found</div>;
  
   const prod = data.productId || {};
   const availableQty = Math.max(0, data.currentStockQty || 0);
@@ -150,9 +150,9 @@ console.log(isSuperAdmin)
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 mb-6">
+      <div className="grid gap-4 lg:grid-cols-2 mb-4">
         {/* General Details */}
-        <div className="card p-5">
+        <div className="card p-4">
           <div className="flex items-center justify-between mb-4">
             <h2 className="section-title">General Details</h2>
           </div>
@@ -215,7 +215,7 @@ console.log(isSuperAdmin)
         </div>
  
         {/* Pricing Details */}
-        <div className="card p-5">
+        <div className="card p-4">
           <div className="flex items-center justify-between mb-4">
             <h2 className="section-title">Pricing Details</h2>
           </div>
@@ -259,7 +259,7 @@ console.log(isSuperAdmin)
       </div>
  
       {/* Serial Numbers */}
-      <div className="card p-5">
+      <div className="card p-4">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
           <h2 className="section-title">Serial Numbers</h2>
  
@@ -370,7 +370,7 @@ console.log(isSuperAdmin)
       {/* Soft Delete Confirmation Modal */}
       {showDeleteModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md mx-4">
+          <div className="bg-white rounded-2xl shadow-xl p-5 w-full max-w-md mx-4">
             <div className="flex items-center gap-3 mb-4">
               <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
                 <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-red-600" viewBox="0 0 20 20" fill="currentColor">

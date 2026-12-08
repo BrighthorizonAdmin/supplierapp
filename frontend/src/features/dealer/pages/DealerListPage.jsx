@@ -262,7 +262,7 @@ const DealerListPage = () => {
   };
  
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
  
       <PageHeader icon={Store} title="Dealer management" subtitle="Every authorised dealer, their credit and status">
         <button onClick={() => navigate('/addnew-dealer')} className="btn-primary">
@@ -286,7 +286,7 @@ const DealerListPage = () => {
             <button
               key={tab.id}
               onClick={() => { setActiveTab(tab.id); setPage(1); setSearchInput(''); setSearch(''); setBizType(''); }}
-              className={`px-5 py-3.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === tab.id
+              className={`px-4 py-3.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${activeTab === tab.id
                 ? 'border-primary-600 text-primary-600'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
                 }`}

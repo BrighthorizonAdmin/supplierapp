@@ -30,7 +30,7 @@ const AuthLayout = ({ icon: Icon, title, subtitle, children }) => (
         </h2>
         <ul className="mt-8 space-y-3.5">
           {HIGHLIGHTS.map((item) => (
-            <li key={item} className="flex items-center gap-3 text-[15px] text-primary-50">
+            <li key={item} className="flex items-center gap-3 text-sm text-primary-50">
               <CheckCircle2 size={18} className="flex-shrink-0 text-primary-200" />
               {item}
             </li>
@@ -42,14 +42,14 @@ const AuthLayout = ({ icon: Icon, title, subtitle, children }) => (
     </div>
 
     {/* Form */}
-    <div className="flex flex-1 items-center justify-center p-6">
+    <div className="flex flex-1 items-center justify-center p-5">
       <div className="w-full max-w-[420px]">
         <div className="mb-8">
           <span className="icon-tile mb-5 h-12 w-12 rounded-2xl bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-brand">
             {Icon ? <Icon size={22} /> : <Building2 size={22} />}
           </span>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
-          {subtitle && <p className="mt-1 text-[15px] text-slate-500">{subtitle}</p>}
+          {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
         </div>
         <div className="card p-7">{children}</div>
       </div>

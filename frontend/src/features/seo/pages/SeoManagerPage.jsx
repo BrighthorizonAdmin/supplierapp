@@ -67,7 +67,7 @@ const SeoManagerPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={Search} title="SEO manager" subtitle="Metadata, page copy and image alt text for the Buvvas website">
         <button onClick={() => navigate('/seo/new')} className="btn-primary">
           <Plus size={16} /> Add SEO page
@@ -109,7 +109,7 @@ const SeoManagerPage = () => {
             <Loader2 size={22} className="mr-2 animate-spin" /> Loading SEO pages…
           </div>
         ) : error ? (
-          <p className="px-5 py-12 text-center text-sm text-red-600">{error}</p>
+          <p className="px-4 py-12 text-center text-sm text-red-600">{error}</p>
         ) : pages.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-slate-400">
             <FileSearch size={34} className="mb-3 opacity-40" />

@@ -219,7 +219,7 @@ const ProductListPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
 
       <PageHeader icon={Package} title="Product catalog" subtitle="Products, prices and stock shown to dealers and on the website">
         <button onClick={() => navigate('/products/new')} className="btn-primary">

@@ -170,7 +170,7 @@ const FinancePage = () => {
   ];
  
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
  
       <PageHeader icon={Wallet} title="Finance overview" subtitle="Revenue, outstanding dues and cash flow">
         {/* Period filter dropdown */}
@@ -209,10 +209,10 @@ const FinancePage = () => {
       </div>
 
       {/* ── Cash Flow + Payment Status ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-3.5">
  
         {/* Cash Flow chart */}
-        <div className="card p-5 lg:col-span-3">
+        <div className="card p-4 lg:col-span-3">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="section-title">Cash Flow</h2>
@@ -255,7 +255,7 @@ const FinancePage = () => {
         </div>
  
         {/* Payment Status */}
-        <div className="card p-5 lg:col-span-2">
+        <div className="card p-4 lg:col-span-2">
           <div className="mb-4">
             <h2 className="section-title">Payment Status</h2>
             <p className="text-xs text-slate-400 mt-0.5">Last 6 months</p>
@@ -282,7 +282,7 @@ const FinancePage = () => {
  
       {/* ── Recent Transactions ── */}
       <div className="card overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+        <div className="flex items-center justify-between px-4 py-4 border-b border-slate-100">
           <h2 className="section-title">Recent Transactions</h2>
           <button className="text-sm font-medium text-primary-600 hover:underline" onClick={() => navigate('/payments')}>
             View All
@@ -301,7 +301,7 @@ const FinancePage = () => {
                   {['Transaction ID','Date',/* 'Description', */'Type','Amount','Status'/* ,'Actions' */].map((h) => (
                     <th
                       key={h}
-                      className="px-5 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wide whitespace-nowrap"
+                      className="px-4 py-3 text-xs font-semibold text-slate-600 uppercase tracking-wide whitespace-nowrap"
                     >
                       {h}
                     </th>
@@ -311,7 +311,7 @@ const FinancePage = () => {
               <tbody className="divide-y divide-slate-100">
                 {transactions.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-5 py-12 text-center text-slate-400 text-sm">
+                    <td colSpan={7} className="px-4 py-12 text-center text-slate-400 text-sm">
                       No transactions found
                     </td>
                   </tr>
@@ -321,19 +321,19 @@ const FinancePage = () => {
                     <tr key={txn._id} className="hover:bg-slate-50 transition-colors">
  
                       {/* Transaction ID */}
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5">
                         <span className="font-mono text-xs font-semibold text-slate-700">
                           {txn.paymentNumber || `#${txn._id?.slice(-8)}`}
                         </span>
                       </td>
  
                       {/* Date */}
-                      <td className="px-5 py-3.5 text-slate-600 whitespace-nowrap">
+                      <td className="px-4 py-3.5 text-slate-600 whitespace-nowrap">
                         {txn.createdAt ? format(new Date(txn.createdAt), 'dd MMM yyyy') : '—'}
                       </td>
  
                       {/* Description */}
-                      {/* <td className="px-5 py-3.5">
+                      {/* <td className="px-4 py-3.5">
                         <p className="font-medium text-slate-800">{txn.dealerId?.businessName || '—'}</p>
                         {txn.invoiceId?.invoiceNumber && (
                           <p className="text-xs text-slate-400 mt-0.5">Invoice: {txn.invoiceId.invoiceNumber}</p>
@@ -341,19 +341,19 @@ const FinancePage = () => {
                       </td> */}
  
                       {/* Type (method) */}
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize bg-blue-100 text-blue-700">
                           {txn.method || 'payment'}
                         </span>
                       </td>
  
                       {/* Amount */}
-                      <td className="px-5 py-3.5 font-semibold text-slate-800 whitespace-nowrap">
+                      <td className="px-4 py-3.5 font-semibold text-slate-800 whitespace-nowrap">
                         {fmt(txn.amount)}
                       </td>
  
                       {/* Status */}
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5">
                         <span className={`text-xs font-semibold ${
                           statusKey === 'confirmed' ? 'text-green-600' :
                           statusKey === 'pending'   ? 'text-amber-600' :
@@ -367,7 +367,7 @@ const FinancePage = () => {
                       </td>
  
                       {/* Actions */}
-                      {/* <td className="px-5 py-3.5">
+                      {/* <td className="px-4 py-3.5">
                         <button className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors">
                           <MoreVertical size={15} />
                         </button>
@@ -381,7 +381,7 @@ const FinancePage = () => {
         )}
  
         {/* Pagination footer */}
-        <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100">
+        <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100">
           <p className="text-xs text-slate-500">
             {transactions.length === 0 ? '0' : `${(txnPage - 1) * TXN_LIMIT + 1}–${Math.min(txnPage * TXN_LIMIT, txnTotal)}`} of {txnTotal} items
           </p>

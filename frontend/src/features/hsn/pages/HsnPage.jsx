@@ -39,7 +39,7 @@ const HsnPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={Tag} title="HSN codes" subtitle="Product categories and the HSN codes used on invoices">
         {!showAdd && (
           <button onClick={() => setShowAdd(true)} className="btn-primary">
@@ -50,7 +50,7 @@ const HsnPage = () => {
 
       {/* Add form */}
       {showAdd && (
-        <div className="card border-primary-200 bg-primary-50/40 p-5 space-y-4">
+        <div className="card border-primary-200 bg-primary-50/40 p-4 space-y-4">
           <p className="text-sm font-semibold text-blue-800">New Category</p>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -74,12 +74,12 @@ const HsnPage = () => {
             </div>
           </div>
           <div className="flex gap-2">
-            <button onClick={handleAdd} disabled={adding} className="btn-primary text-sm py-1.5 px-5">
+            <button onClick={handleAdd} disabled={adding} className="btn-primary text-sm py-1.5 px-4">
               {adding ? 'Saving...' : 'Save Category'}
             </button>
             <button
               onClick={() => { setShowAdd(false); setNewName(''); setNewHsn(''); setNewErr(''); }}
-              className="btn-secondary text-sm py-1.5 px-5"
+              className="btn-secondary text-sm py-1.5 px-4"
             >
               Cancel
             </button>
@@ -92,9 +92,9 @@ const HsnPage = () => {
         <table className="w-full text-sm">
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
-              <th className="text-left px-5 py-3 font-semibold text-gray-600">Category</th>
-              <th className="text-left px-5 py-3 font-semibold text-gray-600">HSN Code</th>
-              <th className="text-left px-5 py-3 font-semibold text-gray-600">Actions</th>
+              <th className="text-left px-4 py-3 font-semibold text-gray-600">Category</th>
+              <th className="text-left px-4 py-3 font-semibold text-gray-600">HSN Code</th>
+              <th className="text-left px-4 py-3 font-semibold text-gray-600">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -111,7 +111,7 @@ const HsnPage = () => {
             )}
             {list.map(cat => (
               <tr key={cat._id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50 transition-colors">
-                <td className="px-5 py-3.5">
+                <td className="px-4 py-3.5">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-blue-100 flex items-center justify-center flex-shrink-0">
                       <Tag size={13} className="text-blue-600" />
@@ -119,7 +119,7 @@ const HsnPage = () => {
                     <span className="font-medium text-gray-800">{cat.name}</span>
                   </div>
                 </td>
-                <td className="px-5 py-3.5">
+                <td className="px-4 py-3.5">
                   {editingId === cat._id ? (
                     <input
                       className="input py-1.5 text-sm w-40"
@@ -137,7 +137,7 @@ const HsnPage = () => {
                     </span>
                   )}
                 </td>
-                <td className="px-5 py-3.5">
+                <td className="px-4 py-3.5">
                   {editingId === cat._id ? (
                     <div className="flex items-center gap-3">
                       <button

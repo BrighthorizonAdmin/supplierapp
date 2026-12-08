@@ -80,14 +80,14 @@ const UserManagementPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         icon={Users}
         title="User management"
         subtitle={`${users.length} ${users.length === 1 ? 'person has' : 'people have'} access to the supplier portal`}
       />
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-3">
         <SectionCard
           title={editingId ? 'Edit user' : 'Create user'}
           subtitle={editingId ? 'Update details and roles' : 'Give a team member portal access'}

@@ -62,7 +62,7 @@ const MarketingPage = () => {
   ];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={Megaphone} title="Marketing leads" subtitle="Dealer leads from external sources, tracked through the onboarding pipeline">
         <button onClick={() => navigate('/marketing-leads/new')} className="btn-primary">
           <Plus size={16} /> Add lead
@@ -77,7 +77,7 @@ const MarketingPage = () => {
 
       <div className="card overflow-hidden">
       {/* Filters */}
-      <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-3">
+      <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-3">
         <div className="relative flex-1 max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -105,7 +105,7 @@ const MarketingPage = () => {
       </div>
 
       {/* Table */}
-      <div className="px-6 py-4">
+      <div className="px-5 py-4">
         {loading && list.length === 0 ? (
           <div className="text-center py-16 text-slate-400 text-sm">Loading leads...</div>
         ) : list.length === 0 ? (

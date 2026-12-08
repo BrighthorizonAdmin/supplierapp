@@ -43,6 +43,7 @@ function timeAgo(dateStr) {
 const getNotificationRoute = (n) => {
   const entityType = n.relatedEntity?.entityType?.toLowerCase();
   const type = n.type?.toLowerCase();
+  if (entityType === 'crmlead' && n.relatedEntity?.entityId) return `/crm/leads/${n.relatedEntity.entityId}`;
   if (entityType === 'SupportTicket' ||  type === 'info') return '/support';
   if (entityType === 'dealer' || type === 'dealer') return '/onboarding';
   if(entityType === 'Order' || type === 'order') return '/orders';
@@ -161,7 +162,7 @@ const AllNotificationsPage = () => {
                     const route = getNotificationRoute(n);
                     if (route) navigate(route);
                   }}
-                  className={`flex gap-4 px-5 py-4 transition-colors cursor-pointer ${
+                  className={`flex gap-4 px-4 py-4 transition-colors cursor-pointer ${
                     n.isRead
                       ? 'bg-white hover:bg-slate-50'
                       : 'bg-blue-50/40 hover:bg-blue-50'
@@ -198,7 +199,7 @@ const AllNotificationsPage = () => {
 
         {/* Pagination */}
         {!loading && pagination && pagination.total > LIMIT && (
-          <div className="flex items-center justify-between px-5 py-3 border-t border-slate-100 bg-slate-50">
+          <div className="flex items-center justify-between px-4 py-3 border-t border-slate-100 bg-slate-50">
             <p className="text-xs text-slate-500">
               Showing {(page - 1) * LIMIT + 1}–{Math.min(page * LIMIT, pagination.total)} of{' '}
               <span className="font-semibold">{pagination.total}</span> notifications

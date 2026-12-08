@@ -55,7 +55,7 @@ export default function SupportDetailPage() {
   const isService = ticket.type === 'SERVICE_REQUEST';
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         compact
         icon={isService ? Wrench : Headphones}
@@ -69,7 +69,7 @@ export default function SupportDetailPage() {
         back={{ label: 'Support tickets', onClick: () => navigate('/support') }}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
         {/* Left — ticket details */}
         <div className="lg:col-span-2 space-y-4">
 
@@ -97,7 +97,7 @@ export default function SupportDetailPage() {
             </h3>
             {isService ? (
               <div className="space-y-3">
-                <div className="flex gap-6">
+                <div className="flex gap-4">
                   <div>
                     <p className="text-xs text-gray-400">Product</p>
                     <p className="font-semibold text-gray-800">{ticket.productName || '—'}</p>

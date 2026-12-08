@@ -263,9 +263,24 @@ export const getLayoutItems = (layout) => [
   ...layout.groups.flatMap((group) => group.items),
 ];
 
+// A single category page (/products/receipt-printers): the category layout, with a note
+// on where the category article and FAQs appear on the website.
+const CATEGORY_PAGE_LAYOUT = (() => {
+  const base = PAGE_LAYOUTS['/products/:categoryslug'];
+  return {
+    ...base,
+    hero: {
+      ...base.hero,
+      hint: `${base.hero?.hint || ''} Write this category’s blog in the “Category blog” section further down — on the website it starts right below the products.`.trim(),
+    },
+  };
+})();
+
 export const getPageLayout = (routePath = '') => {
   const routeKey = String(routePath || '').trim().toLowerCase().replace(/\/+$/, '') || '/';
-  return PAGE_LAYOUTS[routeKey] || DEFAULT_PAGE_LAYOUT;
+  if (PAGE_LAYOUTS[routeKey]) return PAGE_LAYOUTS[routeKey];
+  if (/^\/products\/[^/:]+$/.test(routeKey)) return CATEGORY_PAGE_LAYOUT;
+  return DEFAULT_PAGE_LAYOUT;
 };
 
 export const getLayoutSectionKeys = (layout) => new Set([
@@ -279,6 +294,15 @@ export const WEBSITE_PAGE_OPTIONS = [
   ['/about', 'About'],
   ['/brand', 'Why BUVVAS'],
   ['/products', 'Products'],
+  // One entry per category on the website (slugs from buvvas_ecommerce_fed src/seo/catalog.js):
+  // meta tags, heading, the category article and FAQs for that category only.
+  ['/products/pos-machines', 'Category – POS Machines'],
+  ['/products/receipt-printers', 'Category – Receipt Printers'],
+  ['/products/label-printers', 'Category – Label Printers'],
+  ['/products/barcode-scanners', 'Category – Barcode Scanners'],
+  ['/products/cash-drawers', 'Category – Cash Drawers & Cash Registers'],
+  ['/products/wireless-calling-systems', 'Category – Wireless Calling Systems'],
+  ['/products/billing-software', 'Category – Billing Software'],
   ['/products/:categorySlug', 'Product category (template)'],
   ['/products/:categorySlug/:productSlug', 'Product details (template)'],
   ['/solutions', 'Solutions'],

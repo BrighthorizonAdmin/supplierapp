@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { usePermission } from '../../routes/ProtectedRoute';
-import { ALL_NAV_ITEMS, TONES } from './navConfig';
+import { ALL_NAV_ITEMS } from './navConfig';
 
 /** Ctrl/⌘ + K quick navigation across every page the user can open. */
 const CommandPalette = ({ onClose }) => {
@@ -47,7 +47,7 @@ const CommandPalette = ({ onClose }) => {
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Go to a page…"
-            className="h-14 flex-1 bg-transparent text-[15px] text-slate-900 outline-none placeholder:text-slate-400"
+            className="h-12 flex-1 bg-transparent text-[13px] text-slate-900 outline-none placeholder:text-slate-400"
           />
           <kbd className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Esc</kbd>
         </div>
@@ -64,7 +64,7 @@ const CommandPalette = ({ onClose }) => {
                     index === active ? 'bg-primary-50 text-slate-900' : 'text-slate-600'
                   }`}
                 >
-                  <span className={`icon-tile h-8 w-8 ${TONES[item.tone] || TONES.slate}`}><Icon size={15} /></span>
+                  <span className="bv-sico" style={{ '--ch': item.color }}><Icon size={15} /></span>
                   <span className="flex-1 font-medium">{item.label}</span>
                   <span className="text-xs text-slate-400">{item.section}</span>
                   {index === active && <CornerDownLeft size={14} className="text-slate-400" />}

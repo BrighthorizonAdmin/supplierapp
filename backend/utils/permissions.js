@@ -87,6 +87,11 @@ const ALL_PERMISSIONS = [
   // Flash Sale
   { key: 'flashsale:read',      label: 'View Flash Sales',         group: 'Flash Sale' },
   { key: 'flashsale:write',     label: 'Manage Flash Sales',       group: 'Flash Sale' },
+
+  // Buvvas CRM (leads, prospects, masters)
+  { key: 'crm:read',            label: 'View CRM',                 group: 'CRM' },
+  { key: 'crm:write',           label: 'Manage CRM',               group: 'CRM' },
+  { key: 'crm:all',             label: 'See all opportunities in full (manager)', group: 'CRM' },
 ];
 
 /**

@@ -45,7 +45,7 @@ const ResetPasswordPage = () => {
 
   return (
     <AuthLayout icon={KeyRound} title="Set a new password" subtitle="Choose a strong password for your account">
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="label">New Password</label>
               <input

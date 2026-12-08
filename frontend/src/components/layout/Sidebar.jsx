@@ -1,20 +1,26 @@
-import { NavLink, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { Building2, KeyRound, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useState } from 'react';
+import { Building2, ChevronDown, ChevronLeft, ChevronRight, KeyRound, LogOut } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { toggleSidebar } from '../../store/uiSlice';
 import { usePermission } from '../../routes/ProtectedRoute';
 import { logout } from '../../features/auth/authSlice';
-import { NAV_SECTIONS, TONES } from './navConfig';
+import { NAV_SECTIONS } from './navConfig';
 import { getInitials, getRoleLabel } from './userDisplay';
 
 const Sidebar = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const sidebarOpen = useSelector((s) => s.ui.sidebarOpen);
   const { user } = useSelector((s) => s.auth);
   const kpis = useSelector((s) => s.dashboard.kpis);
   const { hasPermission } = usePermission();
+
+  const isGroupActive = (item) => item.children.some((c) => pathname === c.to || pathname.startsWith(`${c.to}/`));
+  // Groups the user opened or closed by hand; otherwise a group is open while one of its pages is.
+  const [openGroups, setOpenGroups] = useState({});
 
   const handleLogout = () => {
     dispatch(logout());
@@ -22,123 +28,130 @@ const Sidebar = () => {
     navigate('/login');
   };
 
-  const sections = NAV_SECTIONS
-    .map((section) => ({ ...section, items: section.items.filter((item) => !item.perm || hasPermission(item.perm)) }))
-    .filter((section) => section.items.length > 0);
+  const countOf = ({ count }) => [count].flat().filter(Boolean)
+    .reduce((sum, key) => sum + (Number(kpis?.[key]) || 0), 0);
+
+  const renderItem = (item) => {
+    const { icon: Icon, label, perm } = item;
+    if (perm && !hasPermission(perm)) return null;
+    const tile = { '--ch': item.color };
+
+    if (item.group) {
+      const visibleChildren = item.children.filter((c) => !c.perm || hasPermission(c.perm));
+      if (visibleChildren.length === 0) return null;
+      const active = isGroupActive(item);
+      const isOpen = sidebarOpen ? (openGroups[item.group] ?? active) : active;
+      // Collapsed menu has no room for a sub-menu: the icon opens the group's first page.
+      const onGroupClick = () => (sidebarOpen
+        ? setOpenGroups((prev) => ({ ...prev, [item.group]: !isOpen }))
+        : navigate(visibleChildren[0].to));
+      return (
+        <div key={item.group}>
+          <button
+            onClick={onGroupClick}
+            className={`bv-grp ${active ? 'on' : ''}`}
+            style={tile}
+            title={sidebarOpen ? undefined : label}
+          >
+            <span className="bv-nico"><Icon size={13} /></span>
+            {sidebarOpen && (
+              <>
+                <span className="flex-1 truncate">{label}</span>
+                <ChevronDown size={14} className={`flex-shrink-0 text-slate-400 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
+              </>
+            )}
+          </button>
+          {isOpen && (
+            <div className="bv-sub">
+              {visibleChildren.map(({ to, label: childLabel, icon: ChildIcon, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end !== false}
+                  title={sidebarOpen ? undefined : childLabel}
+                  className={({ isActive }) => (isActive ? 'on' : '')}
+                >
+                  {sidebarOpen ? <span className="truncate">{childLabel}</span> : <ChildIcon size={14} />}
+                </NavLink>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const count = countOf(item);
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        end={item.end !== false}
+        style={tile}
+        title={sidebarOpen ? undefined : label}
+        className={({ isActive }) => `relative ${isActive ? 'on' : ''}`}
+      >
+        <span className="bv-nico"><Icon size={13} /></span>
+        {sidebarOpen && <span className="flex-1 truncate">{label}</span>}
+        {count > 0 && (sidebarOpen ? (
+          <span className="text-[11px] tabular-nums" style={{ color: 'var(--bv-muted)' }}>{count > 99 ? '99+' : count}</span>
+        ) : (
+          <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" />
+        ))}
+      </NavLink>
+    );
+  };
 
   return (
-    <aside
-      className={`fixed left-0 top-0 z-30 flex h-full flex-col border-r border-slate-200/80 bg-sidebar transition-[width] duration-200 ${
-        sidebarOpen ? 'w-64' : 'w-[72px]'
-      }`}
-    >
-      {/* Brand */}
-      <div className={`flex h-[68px] flex-shrink-0 items-center gap-3 border-b border-slate-200/80 ${sidebarOpen ? 'px-4' : 'justify-center px-2'}`}>
-        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-primary-500 to-primary-700 text-white shadow-brand">
-          <Building2 size={19} />
-        </div>
+    <aside className={`bv-side ${sidebarOpen ? '' : 'collapsed'}`} style={{ width: sidebarOpen ? 238 : 64 }}>
+      {/* Logo / Brand */}
+      <div className={`bv-brand ${sidebarOpen ? '' : 'flex-col'}`}>
+        <span className="bv-mark"><Building2 size={16} /></span>
         {sidebarOpen && (
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[15px] font-bold leading-tight text-slate-900">Supplier Portal</p>
-            <p className="truncate text-xs leading-tight text-slate-500">Buvvas One</p>
+          <div className="flex-1 min-w-0">
+            <b>Buvvas</b>
+            <small>{`Supplier ${getRoleLabel(user?.role)} Portal`}</small>
           </div>
         )}
-        {sidebarOpen && (
-          <button
-            onClick={() => dispatch(toggleSidebar())}
-            className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700"
-            title="Collapse sidebar"
-          >
-            <PanelLeftClose size={17} />
-          </button>
-        )}
+        <button onClick={() => dispatch(toggleSidebar())} className="bv-ib" title={sidebarOpen ? 'Collapse menu' : 'Expand menu'}>
+          {sidebarOpen ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+        </button>
       </div>
 
-      {!sidebarOpen && (
-        <button
-          onClick={() => dispatch(toggleSidebar())}
-          className="mx-auto mt-3 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700"
-          title="Expand sidebar"
-        >
-          <PanelLeftOpen size={17} />
-        </button>
-      )}
-
       {/* Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-3">
-        {sections.map((section, sectionIndex) => (
-          <div key={section.label} className={sectionIndex > 0 ? 'mt-4' : ''}>
-            {sidebarOpen ? (
-              <p className="mb-1.5 px-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
-                {section.label}
-              </p>
-            ) : (
-              sectionIndex > 0 && <div className="mx-2 mb-3 h-px bg-slate-200" />
-            )}
-            <div className="space-y-0.5">
-              {section.items.map(({ to, label, icon: Icon, tone, count, end }) => {
-                const countValue = (Array.isArray(count) ? count : [count].filter(Boolean))
-                  .reduce((sum, key) => sum + (Number(kpis?.[key]) || 0), 0);
-                return (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end={end !== false}
-                    title={sidebarOpen ? undefined : label}
-                    className={({ isActive }) =>
-                      `group relative flex items-center gap-3 rounded-xl py-1.5 text-sm transition-colors ${
-                        sidebarOpen ? 'px-2' : 'justify-center px-0'
-                      } ${isActive
-                        ? 'bg-primary-100/70 font-semibold text-slate-900'
-                        : 'font-medium text-slate-600 hover:bg-slate-200/50 hover:text-slate-900'}`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <span className={`icon-tile h-8 w-8 ${isActive ? 'bg-primary-600 text-white shadow-brand' : TONES[tone] || TONES.slate}`}>
-                          <Icon size={16} />
-                        </span>
-                        {sidebarOpen && <span className="flex-1 truncate">{label}</span>}
-                        {countValue > 0 && (sidebarOpen ? (
-                          <span className={`text-xs font-semibold tabular-nums ${isActive ? 'text-primary-700' : 'text-slate-400'}`}>
-                            {countValue > 99 ? '99+' : countValue}
-                          </span>
-                        ) : (
-                          <span className="absolute right-2 top-1 h-2 w-2 rounded-full bg-red-500 ring-2 ring-sidebar" />
-                        ))}
-                      </>
-                    )}
-                  </NavLink>
-                );
-              })}
+      <nav className="bv-nav">
+        {NAV_SECTIONS.map(({ label: title, items }) => {
+          const rendered = items.map(renderItem).filter(Boolean);
+          if (rendered.length === 0) return null;
+          return (
+            <div key={title}>
+              <h4>{title}</h4>
+              {rendered}
             </div>
-          </div>
-        ))}
+          );
+        })}
       </nav>
 
-      {/* User */}
-      <div className={`flex flex-shrink-0 items-center gap-3 border-t border-slate-200/80 py-3 ${sidebarOpen ? 'px-4' : 'justify-center px-2'}`}>
-        <div className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-primary-100 text-sm font-bold text-primary-700">
-          {getInitials(user?.name)}
-        </div>
+      {/* User profile */}
+      <div className={`bv-who ${!sidebarOpen ? 'justify-center' : ''}`}>
+        <span className="bv-av">{getInitials(user?.name)}</span>
         {sidebarOpen && (
           <>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold leading-tight text-slate-900">{user?.name || 'Supplier user'}</p>
-              <p className="truncate text-xs leading-tight text-slate-500">{getRoleLabel(user?.role)}</p>
+            <div className="flex-1 min-w-0">
+              <p className="text-[13px] font-semibold truncate leading-tight" style={{ color: 'var(--bv-ink)' }}>
+                {user?.name || 'Supplier User'}
+              </p>
+              <p
+                onClick={handleLogout}
+                className="text-[11.5px] cursor-pointer hover:text-red-500 transition-colors"
+                style={{ color: 'var(--bv-muted)' }}
+              >
+                Sign out
+              </p>
             </div>
-            <button
-              onClick={() => navigate('/changePassword')}
-              className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700"
-              title="Change password"
-            >
+            <button onClick={() => navigate('/changePassword')} className="bv-ib" title="Change password">
               <KeyRound size={15} />
             </button>
-            <button
-              onClick={handleLogout}
-              className="flex-shrink-0 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
-              title="Sign out"
-            >
+            <button onClick={handleLogout} className="bv-ib hover:!text-red-500" title="Sign out">
               <LogOut size={15} />
             </button>
           </>

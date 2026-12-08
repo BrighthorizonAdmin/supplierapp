@@ -107,7 +107,7 @@ const ProductReviewsPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         icon={Star}
         title="Product reviews"
@@ -140,7 +140,7 @@ const ProductReviewsPage = () => {
             <Loader2 size={22} className="mr-2 animate-spin" /> Loading reviews…
           </div>
         ) : error ? (
-          <p className="px-5 py-12 text-center text-sm text-red-600">{error}</p>
+          <p className="px-4 py-12 text-center text-sm text-red-600">{error}</p>
         ) : reviews.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-slate-400">
             <MessageSquareText size={34} className="mb-3 opacity-40" />
@@ -149,7 +149,7 @@ const ProductReviewsPage = () => {
         ) : (
           <ul className="divide-y divide-slate-100">
             {reviews.map((review) => (
-              <li key={review._id} className="space-y-3 p-5">
+              <li key={review._id} className="space-y-3 p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <a href={review.productPath ? `${WEBSITE_URL}${review.productPath}` : WEBSITE_URL}

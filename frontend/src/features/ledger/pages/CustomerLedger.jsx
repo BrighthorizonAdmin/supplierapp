@@ -110,7 +110,7 @@ const OrderModal = ({ order: initial, onClose, onChanged }) => {
 
   return (
     <Modal isOpen onClose={onClose} size="lg" title={`Order ${order.websiteOrderNumber || order.orderNumber}`}>
-      <div className="space-y-5 text-sm">
+      <div className="space-y-4 text-sm">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div><p className="text-xs text-slate-400">Order total</p><p className="font-bold text-slate-800">{inr(order.totalAmount)}</p></div>
           <div><p className="text-xs text-slate-400">Paid</p><p className="font-bold text-green-600">{inr(order.paidAmount)}</p></div>
@@ -349,7 +349,7 @@ const CustomerLedger = () => {
   const hasFilters = status || startDate || endDate;
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="space-y-3.5 pb-6">
       <PageHeader
         icon={ShoppingBag}
         title="Buvvas customer ledger"

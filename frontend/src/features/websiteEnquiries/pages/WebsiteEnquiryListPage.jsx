@@ -35,7 +35,7 @@ export default function WebsiteEnquiryListPage() {
   const setFilter = (key, val) => setFilters(f => ({ ...f, [key]: val, page: 1 }));
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={MessageSquare} title="Website enquiries" subtitle="Messages from the website's Support, Get a Quote and Free Consultation forms">
         <span className="badge-yellow px-3 py-1.5 text-sm">
           <span className="font-bold">{meta?.newCount ?? '—'}</span> new

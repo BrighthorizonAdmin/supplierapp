@@ -29,7 +29,7 @@ const ForgotPasswordPage = () => {
 
   return (
     <AuthLayout icon={Mail} title="Forgot your password?" subtitle="Enter your registered email to continue">
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="label">Email address</label>
               <input

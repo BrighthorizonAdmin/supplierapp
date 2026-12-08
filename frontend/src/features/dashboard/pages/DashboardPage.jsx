@@ -37,8 +37,13 @@ const fmtMoney = (v) => {
 const count = (v) => (Number(v) || 0).toLocaleString('en-IN');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+// How far an order has moved, for the progress column.
+const ORDER_PROGRESS = {
+  draft: 5, pending: 15, confirmed: 35, processing: 50, shipped: 70, out_for_delivery: 85, delivered: 100,
+};
+
 // Bar colours for the top-dealer ranking, in order.
-const RANK_COLORS = ['bg-amber-600', 'bg-emerald-600', 'bg-primary-600', 'bg-violet-600', 'bg-teal-600', 'bg-rose-500'];
+const RANK_COLORS = ['bg-[#b26b00]', 'bg-[#1e9a5a]', 'bg-[#2457d6]', 'bg-[#6b4fc8]', 'bg-[#17806f]', 'bg-[#c2384f]'];
 const RANK_CHIPS = [
   'bg-amber-50 text-amber-700 ring-amber-200/70',
   'bg-emerald-50 text-emerald-700 ring-emerald-200/70',
@@ -152,7 +157,7 @@ const DashboardPage = () => {
   const maxDealerRevenue = Math.max(...topDealers.map((d) => d.totalRevenue || 0), 1);
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="space-y-3.5 pb-6">
       <PageHeader
         icon={LayoutDashboard}
         title="Business overview"
@@ -171,13 +176,13 @@ const DashboardPage = () => {
         </div>
         {hasPermission('invoices:write') && (
           <button onClick={() => navigate('/invoices/new')} className="btn-primary">
-            <Plus size={16} /> New invoice
+            <Plus size={15} /> New invoice
           </button>
         )}
       </PageHeader>
 
-      {/* Headline numbers */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Headline numbers — four cards, like the CRM */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <KPICard
           title="Revenue this month"
           value={fmtMoney(k.monthRevenue)}
@@ -185,6 +190,25 @@ const DashboardPage = () => {
           color="blue"
           trend={k.revenueTrend ?? undefined}
           trendLabel="vs last month"
+          subtitle={`${count(k.totalOrders)} orders in total`}
+        />
+        <KPICard
+          title="Overdue invoices"
+          value={count(k.overdueInvoices)}
+          icon={ReceiptText}
+          color="red"
+          subtitle={k.overdueAmount > 0 ? `${fmtMoney(k.overdueAmount)} outstanding — follow up with dealers` : 'Nothing overdue'}
+          onClick={() => navigate('/invoices')}
+        />
+        <KPICard
+          title="Inventory value"
+          value={fmtMoney(k.inventoryValue)}
+          icon={Boxes}
+          color="yellow"
+          subtitle={k.outOfStockAlerts > 0 || k.lowStockAlerts > 0
+            ? `${k.outOfStockAlerts || 0} out of stock · ${k.lowStockAlerts || 0} low`
+            : 'All products in stock'}
+          onClick={() => navigate(k.outOfStockAlerts > 0 ? '/inventory?status=out-of-stock' : k.lowStockAlerts > 0 ? '/inventory?status=low-stock' : '/inventory')}
         />
         <KPICard
           title="Revenue this year"
@@ -193,104 +217,71 @@ const DashboardPage = () => {
           color="green"
           trend={k.yearRevTrend ?? undefined}
           trendLabel="vs last year"
-        />
-        <KPICard
-          title="Total orders"
-          value={count(k.totalOrders)}
-          icon={ShoppingCart}
-          color="purple"
-          trend={k.ordersTrend ?? undefined}
-          trendLabel="vs last month"
-          onClick={canReadOrders ? () => navigate('/orders') : undefined}
-        />
-        <KPICard
-          title="Active dealers"
-          value={count(k.activeDealers)}
-          icon={Store}
-          color="yellow"
-          subtitle={`${count(k.totalDealers)} dealers in total`}
-          onClick={() => navigate('/dealers')}
+          subtitle={`${count(k.activeDealers)} active dealers`}
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KPICard
-          title="KYC waiting for approval"
-          value={count(k.pendingApprovals)}
-          icon={UserPlus}
-          color="blue"
-          subtitle={k.pendingApprovals > 0 ? 'Dealers need review' : 'All dealers reviewed'}
-          onClick={() => navigate('/onboarding')}
-        />
-        <KPICard
-          title="Overdue invoices"
-          value={count(k.overdueInvoices)}
-          icon={ReceiptText}
-          color="red"
-          subtitle={k.overdueAmount > 0 ? `${fmtMoney(k.overdueAmount)} outstanding` : 'Nothing overdue'}
-          onClick={() => navigate('/invoices')}
-        />
-        <KPICard
-          title="Pending returns"
-          value={count(k.pendingReturns)}
-          icon={RotateCcw}
-          color="orange"
-          subtitle={k.pendingReturns > 0 ? 'Waiting to be processed' : 'No returns pending'}
-          onClick={() => navigate('/returns')}
-        />
-        <KPICard
-          title="Inventory value"
-          value={fmtMoney(k.inventoryValue)}
-          icon={Boxes}
-          color="green"
-          subtitle={k.outOfStockAlerts > 0 || k.lowStockAlerts > 0
-            ? `${k.outOfStockAlerts || 0} out of stock · ${k.lowStockAlerts || 0} low`
-            : 'All products in stock'}
-          onClick={() => navigate(k.outOfStockAlerts > 0 ? '/inventory?status=out-of-stock' : k.lowStockAlerts > 0 ? '/inventory?status=low-stock' : '/inventory')}
-        />
-      </div>
-
-      {/* Revenue + top dealers */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-        <SectionCard
-          className="xl:col-span-2"
-          title="Revenue"
-          subtitle={`${CHART_PERIODS.find((p) => p.value === chartPeriod)?.label} · orders net of returns`}
-          action={k.revenueTrend !== null && k.revenueTrend !== undefined && (
-            <span className={k.revenueTrend >= 0 ? 'badge-green' : 'badge-red'}>
-              {k.revenueTrend >= 0 ? '↑' : '↓'} {Math.abs(k.revenueTrend)}% vs last month
-            </span>
-          )}
-        >
-          <div className="h-full min-h-[280px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={salesChart} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
-              <defs>
-                <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#2853e0" stopOpacity={0.22} />
-                  <stop offset="100%" stopColor="#2853e0" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="4 4" stroke="#eef0f4" vertical={false} />
-              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
-              <YAxis
-                tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={56}
-                tickFormatter={(v) => fmtMoney(v)}
-              />
-              <Tooltip
-                cursor={{ stroke: '#c2d5ff', strokeWidth: 1 }}
-                contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', boxShadow: '0 12px 32px -8px rgba(16,24,40,0.18)', fontSize: 12 }}
-                formatter={(v) => [`₹${Number(v).toLocaleString('en-IN')}`, 'Revenue']}
-              />
-              <Area type="monotone" dataKey="revenue" stroke="#2853e0" strokeWidth={2.5} fill="url(#revGrad)" dot={false} activeDot={{ r: 4 }} />
-            </AreaChart>
-          </ResponsiveContainer>
-          </div>
-        </SectionCard>
+      {/* Orders side by side + top dealers — the CRM's table and "by source" layout */}
+      <div className={`grid grid-cols-1 gap-3.5 ${canReadOrders ? 'xl:grid-cols-[1.7fr_1fr]' : ''}`}>
+        {canReadOrders && (
+          <SectionCard
+            title="Recent orders"
+            subtitle="Latest dealer orders and how far each one has moved"
+            action={<Link to="/orders" className="link">All orders</Link>}
+            flush
+          >
+            <div className="overflow-x-auto">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th className="pl-4">Dealer</th>
+                    <th>Order</th>
+                    <th>Date</th>
+                    <th className="text-right">Amount</th>
+                    <th className="pr-5">Progress</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentOrders.length === 0 ? (
+                    <tr className="hover:bg-transparent">
+                      <td colSpan={5} className="py-10 text-center text-sm text-slate-400">No recent orders</td>
+                    </tr>
+                  ) : (
+                    recentOrders.map((order) => {
+                      const progress = ORDER_PROGRESS[order.status?.toLowerCase()] ?? 10;
+                      const cancelled = order.status?.toLowerCase() === 'cancelled';
+                      return (
+                        <tr key={order._id} className="cursor-pointer" onClick={() => navigate(`/orders/${order._id}`)}>
+                          <td className="pl-4 font-bold text-slate-900">{order.dealerId?.businessName || order.dealerId?.name || '—'}</td>
+                          <td className="text-slate-500">#{order._id?.slice(-6).toUpperCase()}</td>
+                          <td className="text-slate-500">{order.createdAt ? format(new Date(order.createdAt), 'dd MMM') : '—'}</td>
+                          <td className="text-right font-semibold tabular-nums">
+                            ₹{(order.netAmount || order.total || order.totalAmount || 0).toLocaleString('en-IN')}
+                          </td>
+                          <td className="pr-5">
+                            <div className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-100">
+                              <div
+                                className={`h-full rounded-full ${cancelled ? 'bg-[#c0392b]' : 'bg-[#b26b00]'}`}
+                                style={{ width: `${cancelled ? 100 : progress}%` }}
+                              />
+                            </div>
+                            <p className="mt-1 text-xs capitalize text-slate-500">
+                              {cancelled ? 'Cancelled' : `${progress}% · ${order.status?.replace(/_/g, ' ')}`}
+                            </p>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </SectionCard>
+        )}
 
         <SectionCard
           title="Top dealers"
-          subtitle="By order value"
+          subtitle={`By order value · ${count(k.activeDealers)} active`}
           action={<Link to="/dealers" className="link">All dealers</Link>}
         >
           {topDealers.length === 0 ? (
@@ -300,22 +291,20 @@ const DashboardPage = () => {
               {topDealers.slice(0, 6).map((dealer, i) => (
                 <li key={dealer._id}>
                   <div className="flex items-center justify-between gap-3">
-                    <span className={`badge truncate ${RANK_CHIPS[i % RANK_CHIPS.length]}`} title={dealer.businessName}>
-                      {dealer.businessName || 'Dealer'}
+                    <span className={`badge truncate py-1 ${RANK_CHIPS[i % RANK_CHIPS.length]}`} title={dealer.businessName}>
+                      <Store size={13} className="flex-shrink-0" />
+                      <span className="truncate">{dealer.businessName || 'Dealer'}</span>
                     </span>
-                    <span className="flex-shrink-0 text-sm font-semibold tabular-nums text-slate-700">
+                    <span className="flex-shrink-0 text-[13px] font-medium tabular-nums text-slate-700">
                       {fmtMoney(dealer.totalRevenue)}
                     </span>
                   </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                  <div className="mt-2.5 h-2 overflow-hidden rounded-full bg-slate-100">
                     <div
                       className={`h-full rounded-full ${RANK_COLORS[i % RANK_COLORS.length]}`}
                       style={{ width: `${Math.max(4, ((dealer.totalRevenue || 0) / maxDealerRevenue) * 100)}%` }}
                     />
                   </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {plural(dealer.totalOrders || 0, 'order')}{dealer.pricingTier ? ` · ${dealer.pricingTier}` : ''}
-                  </p>
                 </li>
               ))}
             </ul>
@@ -324,7 +313,7 @@ const DashboardPage = () => {
       </div>
 
       {/* Needs attention + live activity */}
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-2">
         <SectionCard title="Needs attention" subtitle="Things waiting on your team right now">
           {attention.length === 0 ? (
             <div className="flex flex-col items-center gap-2 py-10 text-center">
@@ -387,48 +376,70 @@ const DashboardPage = () => {
         </SectionCard>
       </div>
 
-      {/* Recent orders */}
-      {canReadOrders && (
+      {/* Revenue trend + operations */}
+      <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1.7fr_1fr]">
         <SectionCard
-          title="Recent orders"
-          subtitle="Latest dealer orders"
-          action={<Link to="/orders" className="link">All orders</Link>}
-          flush
+          title="Revenue"
+          subtitle={`${CHART_PERIODS.find((p) => p.value === chartPeriod)?.label} · orders net of returns`}
+          action={k.revenueTrend !== null && k.revenueTrend !== undefined && (
+            <span className={k.revenueTrend >= 0 ? 'badge-green' : 'badge-red'}>
+              {k.revenueTrend >= 0 ? '↑' : '↓'} {Math.abs(k.revenueTrend)}% vs last month
+            </span>
+          )}
         >
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th className="pl-5">Order</th>
-                  <th>Dealer</th>
-                  <th>Date</th>
-                  <th className="text-right">Amount</th>
-                  <th className="pr-5">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {recentOrders.length === 0 ? (
-                  <tr className="hover:bg-transparent">
-                    <td colSpan={5} className="py-10 text-center text-sm text-slate-400">No recent orders</td>
-                  </tr>
-                ) : (
-                  recentOrders.map((order) => (
-                    <tr key={order._id} className="cursor-pointer" onClick={() => navigate(`/orders/${order._id}`)}>
-                      <td className="pl-5 font-semibold text-primary-700">#{order._id?.slice(-6).toUpperCase()}</td>
-                      <td className="font-medium text-slate-900">{order.dealerId?.businessName || order.dealerId?.name || '—'}</td>
-                      <td className="text-slate-500">{order.createdAt ? format(new Date(order.createdAt), 'dd MMM yyyy') : '—'}</td>
-                      <td className="text-right font-semibold tabular-nums">
-                        ₹{(order.netAmount || order.total || order.totalAmount || 0).toLocaleString('en-IN')}
-                      </td>
-                      <td className="pr-5"><StatusBadge status={order.status} /></td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <div className="h-full min-h-[280px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={salesChart} margin={{ top: 8, right: 4, left: -8, bottom: 0 }}>
+              <defs>
+                <linearGradient id="revGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#1f52cc" stopOpacity={0.22} />
+                  <stop offset="100%" stopColor="#1f52cc" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="4 4" stroke="#eef0f4" vertical={false} />
+              <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} />
+              <YAxis
+                tick={{ fontSize: 11, fill: '#94a3b8' }} axisLine={false} tickLine={false} width={56}
+                tickFormatter={(v) => fmtMoney(v)}
+              />
+              <Tooltip
+                cursor={{ stroke: '#bccff6', strokeWidth: 1 }}
+                contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', boxShadow: '0 12px 32px -8px rgba(16,24,40,0.18)', fontSize: 12 }}
+                formatter={(v) => [`₹${Number(v).toLocaleString('en-IN')}`, 'Revenue']}
+              />
+              <Area type="monotone" dataKey="revenue" stroke="#1f52cc" strokeWidth={2.5} fill="url(#revGrad)" dot={false} activeDot={{ r: 4 }} />
+            </AreaChart>
+          </ResponsiveContainer>
           </div>
         </SectionCard>
-      )}
+
+        <SectionCard title="Operations" subtitle="Live counts across the portal">
+          <ul className="divide-y divide-slate-100">
+            {[
+              { label: 'Total orders', value: count(k.totalOrders), hint: k.ordersTrend != null ? `${k.ordersTrend >= 0 ? '+' : ''}${k.ordersTrend}% vs last month` : 'All time', icon: ShoppingCart, tone: 'bg-[#e3ebfc] text-[#2457d6]', to: canReadOrders ? '/orders' : null },
+              { label: 'Active dealers', value: count(k.activeDealers), hint: `${count(k.totalDealers)} dealers in total`, icon: Store, tone: 'bg-[#e1f1e7] text-[#1e7a4c]', to: '/dealers' },
+              { label: 'KYC waiting for approval', value: count(k.pendingApprovals), hint: k.pendingApprovals > 0 ? 'Dealers need review' : 'All dealers reviewed', icon: UserPlus, tone: 'bg-[#ebe5fb] text-[#6b4fc8]', to: '/onboarding' },
+              { label: 'Pending returns', value: count(k.pendingReturns), hint: k.pendingReturns > 0 ? 'Waiting to be processed' : 'No returns pending', icon: RotateCcw, tone: 'bg-[#fbe4e6] text-[#c2384f]', to: '/returns' },
+            ].map(({ label, value, hint, icon: Icon, tone, to }) => (
+              <li key={label}>
+                <button
+                  type="button"
+                  disabled={!to}
+                  onClick={() => to && navigate(to)}
+                  className="flex w-full items-center gap-3 py-3 text-left first:pt-0 enabled:hover:opacity-80"
+                >
+                  <span className={`icon-tile h-10 w-10 rounded-xl ${tone}`}><Icon size={17} /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13px] font-medium text-slate-800">{label}</span>
+                    <span className="block text-xs text-slate-500">{hint}</span>
+                  </span>
+                  <span className="text-xl font-semibold tabular-nums text-slate-900">{value}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </SectionCard>
+      </div>
     </div>
   );
 };

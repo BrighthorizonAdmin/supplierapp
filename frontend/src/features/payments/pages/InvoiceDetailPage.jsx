@@ -148,9 +148,15 @@ export default function InvoiceDetailPage() {
     : addlTotal > 0 ? [{ label: inv.additionalLabel || 'Additional Charges', amount: addlTotal }] : [];
 
   // GST split: same state → CGST + SGST, different states → IGST.
-  // Retail invoices are the dealer's own sale (seller GSTIN not on record) —
-  // left as intra-state.
-  const sellerState = isRetail ? null : resolveStateCode({ gstins: [COMPANY.gstin], texts: [COMPANY.address] });
+  // Retail invoices are the dealer's own sale, so the dealer is the seller there
+  // (unknown dealer state → intra-state, as before).
+  const retailSeller = isRetail && inv.dealerId && typeof inv.dealerId === 'object' ? inv.dealerId : null;
+  const sellerState = isRetail
+    ? (retailSeller ? resolveStateCode({
+        gstins: [retailSeller.gstin, retailSeller.gstNumber],
+        texts:  [retailSeller.address?.state, retailSeller.state],
+      }) : null)
+    : resolveStateCode({ gstins: [COMPANY.gstin], texts: [COMPANY.address] });
   const buyerState  = resolveStateCode({
     gstins: [billGST],
     texts:  [inv.shippingAddress?.state, dealerState, billAddress],
@@ -207,7 +213,7 @@ export default function InvoiceDetailPage() {
   return (
     <div>
       {/* Action bar */}
-      <div className="mb-5 print:hidden flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-50/70 via-white to-white px-5 py-3.5 shadow-card">
+      <div className="mb-5 print:hidden flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-5 py-3.5 shadow-card">
         <button onClick={() => navigate('/invoices')} className="flex items-center gap-1.5 text-sm font-semibold text-slate-600 hover:text-slate-900">
           <ArrowLeft size={16} /> Back to Invoices
         </button>
@@ -265,7 +271,7 @@ export default function InvoiceDetailPage() {
       )}
 
       {/* Invoice Document */}
-      <div ref={printRef} className="bg-white max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full"
+      <div ref={printRef} className="print-doc bg-white max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full"
         style={{ fontFamily: 'Arial, sans-serif', fontSize: '13px', border: '1px solid #ccc' }}>
 
         {/* Header */}

@@ -65,7 +65,7 @@ function NotifyModal({ target, matched, pushReady, onClose, onSent }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <form onSubmit={send} role="dialog" aria-modal="true" aria-labelledby="notify-title" className="card w-full max-w-lg p-6">
+      <form onSubmit={send} role="dialog" aria-modal="true" aria-labelledby="notify-title" className="card w-full max-w-lg p-5">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h2 id="notify-title" className="text-lg font-semibold text-slate-900">
@@ -170,7 +170,7 @@ const WebsiteCookiesPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader icon={Cookie} title="Cookies" subtitle="Visitors of buvvas.com who accepted offers & notifications cookies">
         <div className="relative">
           <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

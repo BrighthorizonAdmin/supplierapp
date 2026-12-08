@@ -68,7 +68,7 @@ const ChangePassword = () => {
       title={isFirstLogin ? 'Set your password' : 'Change password'}
       subtitle={isFirstLogin ? 'Please set a new password before continuing' : 'Update your account password'}
     >
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="label">Current Password</label>
               <input

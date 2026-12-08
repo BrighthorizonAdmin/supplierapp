@@ -1,4 +1,5 @@
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useFieldArray, useForm } from 'react-hook-form';
+import { FileText, HelpCircle, Image as ImageIcon, Link2, ListChecks, Plus, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import ReactQuill from 'react-quill-new';
@@ -12,6 +13,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import Modal from '../../../components/ui/Modal';
 import ProductDatasheetField from '../components/ProductDatasheetField';
+import ProductSpecsEditor from '../components/ProductSpecsEditor';
 import { getProductImageUrl } from '../../../utils/productImage';
 import { STOCK_STATUS_META, getStockStatus } from '../../../utils/stockLevels';
 
@@ -19,16 +21,38 @@ const toPreviewUrl = (image) => getProductImageUrl(image);
 
 const DESCRIPTION_MODULES = {
   toolbar: [
+    [{ header: [2, 3, false] }],
     ['bold', 'italic', 'underline'],
     [{ list: 'ordered' }, { list: 'bullet' }],
+    ['link'],
     ['clean'],
   ],
 };
 
+const SEO_LIMITS = { metaTitle: 70, metaDescription: 320, h1: 160, h2: 200 };
+const MAX_FAQS = 30;
+
+const FORM_TABS = [
+  { key: 'details', label: 'Details', icon: ListChecks },
+  { key: 'content', label: 'Description', icon: FileText },
+  { key: 'specs',   label: 'Specifications', icon: SlidersHorizontal },
+  { key: 'seo',     label: 'SEO & images', icon: Search },
+  { key: 'faqs',    label: 'FAQs', icon: HelpCircle },
+];
+
+const stripHtml = (html = '') => String(html).replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+
 const decodeDescriptionMarkup = (text = '') => text.replace(
-  /&lt;(\/?)(p|ul|ol|li|strong|b|em|i|u|br)\b([\s\S]*?)&gt;/gi,
+  /&lt;(\/?)(p|ul|ol|li|strong|b|em|i|u|br|h2|h3|a)\b([\s\S]*?)&gt;/gi,
   '<$1$2$3>'
 );
+
+// Character counter shown beside SEO inputs.
+const CharCount = ({ value = '', max, ideal }) => {
+  const n = String(value || '').length;
+  const cls = n > max ? 'text-red-600' : ideal && n > ideal ? 'text-amber-600' : 'text-slate-400';
+  return <span className={`text-xs tabular-nums ${cls}`}>{n}/{max}</span>;
+};
 
 const descriptionForEditor = (description = '') => {
   const decodedDescription = decodeDescriptionMarkup(description);
@@ -130,7 +154,7 @@ const ImageUploader = ({ images, onChange, onDeleteExisting, onSetPrimaryExistin
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         onClick={() => fileInputRef.current?.click()}
-        className={`border-2 border-dashed rounded-lg p-5 text-center cursor-pointer transition-colors
+        className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors
           ${dragging ? 'border-primary-500 bg-primary-50' : 'border-gray-300 hover:border-primary-400 hover:bg-gray-50'}`}
       >
         <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFiles} />
@@ -419,12 +443,24 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
   const [productImages,   setProductImages]   = useState([]);
   const [interfaceGroups, setInterfaceGroups] = useState([]);
   const [hsnValue,        setHsnValue]        = useState('');
+  const [tab,             setTab]             = useState('details');
+  const [altTexts,        setAltTexts]        = useState({});
+  const [altDirty,        setAltDirty]        = useState(false);
   const descriptionEditorRef = useRef(null);
   const aboutProductEditorRef = useRef(null);
 
-  const { register, handleSubmit, reset, watch, setValue, control, formState: { errors, isDirty } } = useForm({
-    defaultValues: { isActive: true, isFeatured: false, description: '', aboutProduct: '' },
+  const { register, handleSubmit, reset, watch, setValue, getValues, control, formState: { errors, isDirty } } = useForm({
+    defaultValues: {
+      isActive: true, isFeatured: false, description: '', aboutProduct: '',
+      seo: { metaTitle: '', metaDescription: '', h1: '', h2: '' }, faqs: [], technicalSpecs: [],
+    },
   });
+  const { fields: faqFields, append: appendFaq, remove: removeFaq, move: moveFaq } = useFieldArray({ control, name: 'faqs' });
+  const specArray = useFieldArray({ control, name: 'technicalSpecs' });
+  const categoryValue = watch('category');
+  const seoValues = watch('seo') || {};
+  const nameValue = watch('name');
+  const descriptionValue = watch('description');
   const isActiveValue = watch('isActive');
   const isFeaturedValue = watch('isFeatured');
   const { ref: catRef, onChange: catRhfChange, ...catRest } = register('category', { required: 'Required' });
@@ -434,7 +470,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
   const handleRichTextPaste = (event, editorRef) => {
     const clipboardText = event.clipboardData?.getData('text/plain') || '';
     const pastedMarkup = decodeDescriptionMarkup(clipboardText);
-    if (!/<\/?(?:p|ul|ol|li|strong|b|em|i|u|br)\b/i.test(pastedMarkup)) return;
+    if (!/<\/?(?:p|ul|ol|li|strong|b|em|i|u|br|h2|h3|a)\b/i.test(pastedMarkup)) return;
 
     const editor = editorRef.current?.getEditor();
     if (!editor) return;
@@ -468,7 +504,17 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
         specWeight:     selected.specifications?.weight     || '',
         specDimensions: selected.specifications?.dimensions || '',
         specColor:      selected.specifications?.color      || '',
+        seo: {
+          metaTitle:       selected.seo?.metaTitle       || '',
+          metaDescription: selected.seo?.metaDescription || '',
+          h1:              selected.seo?.h1              || '',
+          h2:              selected.seo?.h2              || '',
+        },
+        faqs: (selected.faqs || []).map((f) => ({ question: f.question || '', answer: f.answer || '' })),
+        technicalSpecs: (selected.technicalSpecs || []).map((s) => ({ key: s.key || '', value: s.value || '', unit: s.unit || '' })),
       });
+      setAltTexts(Object.fromEntries((selected.images || []).map((img) => [img.fileName, img.altText || ''])));
+      setAltDirty(false);
 
       setProductImages(
         (selected.images || []).map((img, i) => ({
@@ -524,7 +570,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
   // ── Form submit ───────────────────────────────────────────────────────────
   const onSubmit = async (data) => {
     const newFiles = productImages.filter((img) => img.isNew);
-    if (isEdit && !isDirty && newFiles.length === 0) {
+    if (isEdit && !isDirty && !altDirty && newFiles.length === 0) {
       toast('No changes to save.', { icon: 'ℹ️' });
       return;
     }
@@ -534,6 +580,21 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
     productData.isFeatured = isFeaturedValue;
     productData.description = normalizeDescriptionLists(productData.description);
     productData.aboutProduct = normalizeDescriptionLists(productData.aboutProduct);
+
+    // Optional discount limits: blank = use Settings default (sent as null)
+    ['minDiscount', 'maxDiscount'].forEach((k) => {
+      const v = productData[k];
+      productData[k] = v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v);
+    });
+    if (productData.minDiscount != null && productData.maxDiscount != null
+        && productData.minDiscount > productData.maxDiscount) {
+      toast.error('Min discount cannot be more than max discount.');
+      return;
+    }
+    if ([productData.minDiscount, productData.maxDiscount].some((v) => v != null && (v < 0 || v > 100))) {
+      toast.error('Discount must be between 0 and 100%.');
+      return;
+    }
 
     if (!isEdit) {
       productData.openingStockDate = stockDate || undefined;
@@ -546,6 +607,14 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
     };
 
     productData.interfaceGroups = interfaceGroups;
+    productData.faqs = (productData.faqs || [])
+      .map((f) => ({ question: (f.question || '').trim(), answer: (f.answer || '').trim() }))
+      .filter((f) => f.question || f.answer);
+    productData.technicalSpecs = (productData.technicalSpecs || [])
+      .map((s) => ({ key: (s.key || '').trim(), value: (s.value || '').trim(), unit: (s.unit || '').trim() }))
+      .filter((s) => s.key || s.value);
+    delete productData.images;
+    if (isEdit) productData.imageAltTexts = altTexts;
 
     const action = isEdit ? updateProduct({ id, ...productData }) : createProduct(productData);
     const res    = await dispatch(action);
@@ -563,6 +632,25 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
     navigate('/products');
   };
+
+  // Jump to the tab holding the first invalid field.
+  const onInvalid = (formErrors) => {
+    if (formErrors.technicalSpecs) setTab('specs');
+    else if (formErrors.seo) setTab('seo');
+    else if (formErrors.faqs) setTab('faqs');
+    else setTab('details');
+    toast.error('Please fix the highlighted fields');
+  };
+
+  const savedImages = productImages.filter((img) => !img.isNew);
+  const unsavedImages = productImages.filter((img) => img.isNew);
+  const tabBadge = {
+    seo: ['metaTitle', 'metaDescription', 'h1', 'h2'].filter((k) => seoValues[k]).length,
+    faqs: faqFields.length,
+    specs: specArray.fields.length,
+  };
+  const previewTitle = seoValues.metaTitle || (nameValue ? `${nameValue} | Buvvas` : 'Product title | Buvvas');
+  const previewDescription = seoValues.metaDescription || stripHtml(descriptionValue).slice(0, 160) || 'Meta description shown in search results.';
 
   const F = ({ label, name, type = 'text', required = false, options, step }) => (
     <div>
@@ -588,9 +676,37 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
   );
 
   return (
-    <Modal isOpen={true} onClose={() => navigate('/products')} title={isEdit ? 'Edit Product' : 'Add New Product'} size="lg">
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+    <Modal isOpen={true} onClose={() => navigate('/products')} title={isEdit ? 'Edit Product' : 'Add New Product'} size="xl">
+      <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-3.5">
+        {/* ── Tabs ── */}
+        <div className="-mt-1 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1" role="tablist">
+          {FORM_TABS.map(({ key, label, icon: Icon }) => {
+            const active = tab === key;
+            const badge = tabBadge[key];
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(key)}
+                className={`flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-sm transition-colors ${
+                  active ? 'bg-white font-semibold text-primary-700 shadow-card' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Icon size={15} />
+                {label}
+                {badge > 0 && (
+                  <span className={`rounded-full px-1.5 text-[11px] font-semibold tabular-nums ${active ? 'bg-primary-100 text-primary-700' : 'bg-slate-200 text-slate-600'}`}>{badge}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* ══ Details ══ */}
+        <div className={tab === 'details' ? 'space-y-3.5' : 'hidden'}>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
 
           {/* ── Left ── */}
           <div className="flex flex-col gap-4">
@@ -634,6 +750,13 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
            
             {/* <F label="Tax"          name="taxRate"   type="number" /> */}
             <F label="Base Price"   name="basePrice" type="number" step="0.01" required />
+            <div>
+              <div className="grid grid-cols-2 gap-3">
+                <F label="Min Discount (%)" name="minDiscount" type="number" step="0.01" />
+                <F label="Max Discount (%)" name="maxDiscount" type="number" step="0.01" />
+              </div>
+              <p className="text-xs text-gray-400 mt-1">Allowed discount on Quotes for this product. The dealer's limit also applies; the stricter one wins. Leave blank for no product limit.</p>
+            </div>
             <div>
               <F label="Buvvas Price" name="buvvasPrice" type="number" step="0.01" />
               <p className="text-xs text-gray-400 mt-1">Customer-facing price shown on the Buvvas Ecommerce site. Leave blank to fall back to Base Price.</p>
@@ -782,9 +905,31 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                 <label className="label">Warranty Period</label>
                 <input className="input" placeholder="e.g. 1 Year, 6 Months, 2 Years" {...register('warrantyPeriod')} />
               </div>
+            </div>
+          </div>
+
+        </div>
+
+        {/* ── Interface Groups Section (full width) ── */}
+        <div className="border-t border-gray-100 pt-5">
+          <div className="flex items-center gap-2 mb-4">
+            <h3 className="text-sm font-semibold text-gray-700">Product Interfaces</h3>
+            <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
+              Optional — add multiple selectable interface groups (e.g. MSR, Second Display)
+            </span>
+          </div>
+          <InterfaceGroupsManager
+            interfaceGroups={interfaceGroups}
+            onInterfaceGroupsChange={setInterfaceGroups}
+          />
+        </div>
+        </div>
+
+        {/* ══ Description ══ */}
+        <div className={tab === 'content' ? 'space-y-2' : 'hidden'}>
               <div className="flex-1 flex flex-col">
                 <label className="label">Description</label>
-                <p className="text-xs text-gray-400 mb-2">Format text with bold and add ordered or bullet points.</p>
+                <p className="text-xs text-gray-400 mb-2">Use H2/H3 for sub-headings, bold, lists and the link tool for internal links (e.g. <code className="rounded bg-slate-100 px-1">/products/receipt-printers</code>).</p>
                 <div onPasteCapture={(event) => handleRichTextPaste(event, descriptionEditorRef)}>
                   <Controller
                     name="description"
@@ -797,7 +942,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                         onChange={field.onChange}
                         modules={DESCRIPTION_MODULES}
                         placeholder="Enter product description..."
-                        className="bg-white [&_.ql-container]:min-h-[150px] [&_.ql-container]:text-sm"
+                        className="bg-white [&_.ql-container]:min-h-[200px] [&_.ql-container]:text-sm"
                       />
                     )}
                   />
@@ -817,34 +962,205 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                           onChange={field.onChange}
                           modules={DESCRIPTION_MODULES}
                           placeholder="Enter the product overview..."
-                          className="bg-white [&_.ql-container]:min-h-[150px] [&_.ql-container]:text-sm"
+                          className="bg-white [&_.ql-container]:min-h-[200px] [&_.ql-container]:text-sm"
                         />
                       )}
                     />
                   </div>
                 </div>
               </div>
+          <div className="mt-4 flex items-start gap-2 rounded-xl border border-primary-100 bg-primary-50/60 px-3 py-2.5 text-xs text-slate-600">
+            <Link2 size={14} className="mt-0.5 flex-shrink-0 text-primary-600" />
+            <span>Internal links: select text, click the link icon and enter a site path such as <code className="rounded bg-white px-1">/products/…</code> or <code className="rounded bg-white px-1">/category/…</code>. External links open in a new tab automatically.</span>
+          </div>
+        </div>
+
+        {/* ══ SEO & images ══ */}
+        <div className={tab === 'seo' ? 'space-y-3.5' : 'hidden'}>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <p className="mb-2 text-xs font-semibold uppercase tracking-[0.07em] text-slate-500">Search preview</p>
+            <p className="truncate text-[13px] text-emerald-700">buvvas.com › products › {(nameValue || 'product').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}</p>
+            <p className="truncate text-lg leading-snug text-[#1a0dab]">{previewTitle}</p>
+            <p className="line-clamp-2 text-sm text-slate-600">{previewDescription}</p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <div className="flex items-center justify-between">
+                <label className="label">Meta title</label>
+                <CharCount value={seoValues.metaTitle} max={SEO_LIMITS.metaTitle} ideal={60} />
+              </div>
+              <input
+                className="input"
+                placeholder={nameValue ? `${nameValue} | Buvvas` : 'e.g. 80mm Thermal Receipt Printer | Buvvas'}
+                {...register('seo.metaTitle', { maxLength: { value: SEO_LIMITS.metaTitle, message: `Keep it within ${SEO_LIMITS.metaTitle} characters` } })}
+              />
+              {errors.seo?.metaTitle ? <p className="mt-1 text-xs text-red-500">{errors.seo.metaTitle.message}</p>
+                : <p className="mt-1 text-xs text-slate-400">Shown in the browser tab and search results. 50–60 characters works best. Blank uses the product name.</p>}
+            </div>
+            <div className="md:col-span-2">
+              <div className="flex items-center justify-between">
+                <label className="label">Meta description</label>
+                <CharCount value={seoValues.metaDescription} max={SEO_LIMITS.metaDescription} ideal={160} />
+              </div>
+              <textarea
+                rows={3}
+                className="input resize-y"
+                placeholder="A one or two sentence summary that makes people click."
+                {...register('seo.metaDescription', { maxLength: { value: SEO_LIMITS.metaDescription, message: `Keep it within ${SEO_LIMITS.metaDescription} characters` } })}
+              />
+              {errors.seo?.metaDescription ? <p className="mt-1 text-xs text-red-500">{errors.seo.metaDescription.message}</p>
+                : <p className="mt-1 text-xs text-slate-400">120–160 characters is ideal. Blank uses the start of the description.</p>}
+            </div>
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="label">H1 heading</label>
+                <CharCount value={seoValues.h1} max={SEO_LIMITS.h1} />
+              </div>
+              <input
+                className="input"
+                placeholder={nameValue || 'Main heading on the product page'}
+                {...register('seo.h1', { maxLength: { value: SEO_LIMITS.h1, message: `Keep it within ${SEO_LIMITS.h1} characters` } })}
+              />
+              {errors.seo?.h1 ? <p className="mt-1 text-xs text-red-500">{errors.seo.h1.message}</p>
+                : <p className="mt-1 text-xs text-slate-400">The page's main heading. Blank uses the product name.</p>}
+            </div>
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="label">H2 sub-heading</label>
+                <CharCount value={seoValues.h2} max={SEO_LIMITS.h2} />
+              </div>
+              <input
+                className="input"
+                placeholder="e.g. Fast, reliable billing for retail counters"
+                {...register('seo.h2', { maxLength: { value: SEO_LIMITS.h2, message: `Keep it within ${SEO_LIMITS.h2} characters` } })}
+              />
+              {errors.seo?.h2 ? <p className="mt-1 text-xs text-red-500">{errors.seo.h2.message}</p>
+                : <p className="mt-1 text-xs text-slate-400">Shown under the H1. Add more H2/H3 inside the description.</p>}
             </div>
           </div>
 
+          <div className="border-t border-slate-100 pt-5">
+            <div className="mb-3 flex items-center gap-2">
+              <ImageIcon size={16} className="text-slate-500" />
+              <h3 className="text-sm font-semibold text-slate-800">Image ALT text</h3>
+              <span className="text-xs text-slate-400">Describe each image for search engines and screen readers.</span>
+            </div>
+            {savedImages.length === 0 && unsavedImages.length === 0 && (
+              <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
+                No images yet. Upload them in the Details tab.
+              </p>
+            )}
+            <div className="space-y-2">
+              {savedImages.map((img) => (
+                <div key={img.id} className="flex items-center gap-3 rounded-xl border border-slate-200 p-2">
+                  <img src={img.preview} alt={altTexts[img.fileName] || img.fileName} className="h-14 w-14 flex-shrink-0 rounded-lg bg-slate-100 object-cover" />
+                  <div className="min-w-0 flex-1">
+                    <div className="mb-1 flex items-center gap-2">
+                      <span className="truncate text-xs text-slate-500">{img.fileName}</span>
+                      {img.isPrimary && <span className="badge-blue">Primary</span>}
+                    </div>
+                    <input
+                      className="input py-1.5"
+                      maxLength={250}
+                      placeholder={nameValue ? `e.g. ${nameValue} front view` : 'Describe this image'}
+                      value={altTexts[img.fileName] || ''}
+                      onChange={(e) => { setAltTexts((prev) => ({ ...prev, [img.fileName]: e.target.value })); setAltDirty(true); }}
+                    />
+                  </div>
+                </div>
+              ))}
+              {unsavedImages.length > 0 && (
+                <p className="text-xs text-slate-400">
+                  {unsavedImages.length} new image{unsavedImages.length > 1 ? 's' : ''} will get ALT text fields after you save the product.
+                </p>
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* ── Interface Groups Section (full width) ── */}
-        <div className="border-t border-gray-100 pt-5">
-          <div className="flex items-center gap-2 mb-4">
-            <h3 className="text-sm font-semibold text-gray-700">Product Interfaces</h3>
-            <span className="text-xs text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">
-              Optional — add multiple selectable interface groups (e.g. MSR, Second Display)
-            </span>
-          </div>
-          <InterfaceGroupsManager
-            interfaceGroups={interfaceGroups}
-            onInterfaceGroupsChange={setInterfaceGroups}
+        {/* ══ Technical specifications ══ */}
+        <div className={tab === 'specs' ? '' : 'hidden'}>
+          <ProductSpecsEditor
+            {...specArray}
+            register={register}
+            getValues={getValues}
+            errors={errors}
+            category={categoryValue}
+            productId={id}
           />
         </div>
 
+        {/* ══ FAQs ══ */}
+        <div className={tab === 'faqs' ? 'space-y-4' : 'hidden'}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-800">Frequently asked questions</h3>
+              <p className="text-xs text-slate-400">Shown on the product page and published as FAQ rich results.</p>
+            </div>
+            <button
+              type="button"
+              disabled={faqFields.length >= MAX_FAQS}
+              onClick={() => appendFaq({ question: '', answer: '' })}
+              className="btn-secondary"
+            >
+              <Plus size={15} /> Add FAQ
+            </button>
+          </div>
+
+          {faqFields.length === 0 ? (
+            <button
+              type="button"
+              onClick={() => appendFaq({ question: '', answer: '' })}
+              className="flex w-full flex-col items-center gap-1 rounded-xl border border-dashed border-slate-300 px-4 py-8 text-sm text-slate-500 hover:border-primary-300 hover:bg-primary-50/40"
+            >
+              <HelpCircle size={22} className="text-slate-400" />
+              No FAQs yet. Click to add the first question.
+            </button>
+          ) : (
+            <div className="space-y-3">
+              {faqFields.map((field, index) => {
+                const err = errors.faqs?.[index];
+                return (
+                  <div key={field.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                    <div className="mb-2 flex items-center gap-2">
+                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary-50 text-xs font-semibold text-primary-700">{index + 1}</span>
+                      <span className="flex-1 text-xs font-semibold uppercase tracking-[0.07em] text-slate-400">Question</span>
+                      <button type="button" disabled={index === 0} onClick={() => moveFaq(index, index - 1)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30" title="Move up">↑</button>
+                      <button type="button" disabled={index === faqFields.length - 1} onClick={() => moveFaq(index, index + 1)} className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-30" title="Move down">↓</button>
+                      <button type="button" onClick={() => removeFaq(index)} className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600" title="Remove FAQ">
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                    <input
+                      className="input"
+                      placeholder="e.g. Does this printer support 58mm paper?"
+                      {...register(`faqs.${index}.question`, {
+                        maxLength: { value: 300, message: 'Keep the question within 300 characters' },
+                        validate: (v, all) => (v?.trim() || !all.faqs?.[index]?.answer?.trim()) || 'Add the question for this answer',
+                      })}
+                    />
+                    {err?.question && <p className="mt-1 text-xs text-red-500">{err.question.message}</p>}
+                    <textarea
+                      rows={3}
+                      className="input mt-2 resize-y"
+                      placeholder="Answer"
+                      {...register(`faqs.${index}.answer`, {
+                        maxLength: { value: 3000, message: 'Keep the answer within 3000 characters' },
+                        validate: (v, all) => (v?.trim() || !all.faqs?.[index]?.question?.trim()) || 'Add an answer for this question',
+                      })}
+                    />
+                    {err?.answer && <p className="mt-1 text-xs text-red-500">{err.answer.message}</p>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+
         {/* ── Actions ── */}
-        <div className="flex justify-end gap-3 mt-4">
+        <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
           <button type="button" onClick={() => navigate('/products')} className="btn-secondary">Cancel</button>
           <button type="submit" disabled={loading} className="btn-primary">
             {loading ? 'Saving...' : isEdit ? 'Update Product' : 'Add Product'}

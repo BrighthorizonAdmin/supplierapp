@@ -123,7 +123,7 @@ export default function BlogFormPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-4xl space-y-4">
       <PageHeader
         compact
         icon={Newspaper}
@@ -132,8 +132,8 @@ export default function BlogFormPage() {
         back={{ label: 'Blog', onClick: () => navigate('/blog') }}
       />
 
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-        <div className="card p-5 space-y-4">
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <div className="card p-4 space-y-4">
           <div>
             <label className={labelCls}>Title *</label>
             <input {...register('title', { required: true })} placeholder="e.g. 5 Ways Modern POS Systems Boost Retail Sales" className={inputCls} />
@@ -185,7 +185,7 @@ export default function BlogFormPage() {
           </div>
         </div>
 
-        <div className="card p-5 shadow-sm">
+        <div className="card p-4 shadow-sm">
           <label className={labelCls}>Content *</label>
           <Controller
             name="content"
@@ -203,7 +203,7 @@ export default function BlogFormPage() {
           />
         </div>
 
-        <div className="card p-5 shadow-sm flex items-center justify-between">
+        <div className="card p-4 shadow-sm flex items-center justify-between">
           <div>
             <label className={labelCls}>Status</label>
             <select {...register('status')} className={inputCls}>
@@ -212,7 +212,7 @@ export default function BlogFormPage() {
             </select>
           </div>
           <button type="submit" disabled={saving}
-            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-6 py-2.5 rounded-lg transition-colors disabled:opacity-50">
+            className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-5 py-2.5 rounded-lg transition-colors disabled:opacity-50">
             {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
             {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Post'}
           </button>

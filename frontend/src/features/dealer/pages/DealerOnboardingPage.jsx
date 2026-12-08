@@ -314,7 +314,7 @@ const DealerOnboardingPage = () => {
   const activeTabLabel = STATUS_TABS.find((t) => t.value === activeTab)?.label || 'Applications';
 
   return (
-    <div className="flex flex-col gap-5" style={{ height: 'calc(100vh - 116px)' }}>
+    <div className="flex flex-col gap-3.5" style={{ height: '100%' }}>
 
       <div className="flex-shrink-0">
         <PageHeader icon={UserPlus} title="Dealer onboarding" subtitle="Review pending applications and approve new dealers">
@@ -409,7 +409,7 @@ const DealerOnboardingPage = () => {
         {/* Right: Detail panel */}
         {selected ? (
           <div className="flex-1 overflow-y-auto bg-slate-50/60">
-            <div className="p-6 space-y-4">
+            <div className="p-5 space-y-4">
 
               {/* Header row */}
               <div className="flex items-center justify-between">
@@ -473,7 +473,7 @@ const DealerOnboardingPage = () => {
               </div>
 
               {/* Contact Information */}
-              <div className="card p-5">
+              <div className="card p-4">
                 <h3 className="text-sm font-semibold text-slate-800 mb-4">Contact Information</h3>
                 <div className="grid grid-cols-2 gap-x-8 gap-y-4">
                   <div>
@@ -497,7 +497,7 @@ const DealerOnboardingPage = () => {
 
               {/* Applicant's note about their current business */}
               {selected.applicantNote && (
-                <div className="card p-5">
+                <div className="card p-4">
                   <h3 className="text-sm font-semibold text-slate-800 mb-2">Applicant's Note</h3>
                   <p className="text-sm text-slate-600 leading-relaxed">{selected.applicantNote}</p>
                 </div>
@@ -505,7 +505,7 @@ const DealerOnboardingPage = () => {
 
               {/* ── CASE 1: Update Requested — waiting for dealer to fix (status = updates-required) ── */}
               {isAwaitingUpdate && (
-                <div className="bg-amber-50 rounded-xl border border-amber-200 p-5">
+                <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
                   <div className="flex items-center gap-2 mb-3">
                     <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" />
                     <h3 className="text-sm font-semibold text-amber-800">Update Requested to Dealer</h3>
@@ -538,7 +538,7 @@ const DealerOnboardingPage = () => {
 
               {/* ── CASE 2: Resubmitted — dealer fixed and sent back (status = pending, came from update-request) ── */}
               {isResubmitted && (
-                <div className="bg-amber-50 rounded-xl border border-amber-200 p-5">
+                <div className="bg-amber-50 rounded-xl border border-amber-200 p-4">
                   <div className="flex items-center gap-2 mb-3">
                     <AlertTriangle size={15} className="text-amber-500 flex-shrink-0" />
                     <h3 className="text-sm font-semibold text-amber-800">Update Request — Dealer Resubmitted</h3>
@@ -573,7 +573,7 @@ const DealerOnboardingPage = () => {
 
               {/* ── CASE 3: Reapplied — dealer came back after rejection (status = pending, came from rejection) ── */}
               {isReapplied && (
-                <div className="bg-red-50 rounded-xl border border-red-200 p-5">
+                <div className="bg-red-50 rounded-xl border border-red-200 p-4">
                   <div className="flex items-center gap-2 mb-3">
                     <AlertCircle size={15} className="text-red-500 flex-shrink-0" />
                     <h3 className="text-sm font-semibold text-red-800">Dealer Reapplied After Rejection</h3>
@@ -597,7 +597,7 @@ const DealerOnboardingPage = () => {
               {/* ── Submitted Documents ── */}
               {selected?.submittedDocuments &&
                 Object.values(selected.submittedDocuments).some((d) => d?.fileUrl) && (
-                  <div className="card p-5">
+                  <div className="card p-4">
                     <div className="flex items-center gap-2 mb-4">
                       <h3 className="text-sm font-semibold text-slate-800">Submitted Documents</h3>
                       {isResubmitted && (
@@ -648,7 +648,7 @@ const DealerOnboardingPage = () => {
 
               {/* ── Rejection Details — only shown when status IS rejected (not re-applied) ── */}
               {selected.status === 'rejected' && selected.rejectionReason && (
-                <div className="bg-red-50 rounded-xl border border-red-200 p-5">
+                <div className="bg-red-50 rounded-xl border border-red-200 p-4">
                   <div className="flex items-center gap-2 mb-3">
                     <AlertCircle size={15} className="text-red-500 flex-shrink-0" />
                     <h3 className="text-sm font-semibold text-red-800">Rejection Reason</h3>
@@ -662,27 +662,27 @@ const DealerOnboardingPage = () => {
 
               {/* ── Approval Actions — shown for pending, updates-required, in-review ── */}
               {canTakeAction && (
-                <div className="card p-5">
+                <div className="card p-4">
                   <h3 className="text-sm font-semibold text-slate-800 mb-4">Approval Actions</h3>
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => setShowRejectModal(true)}
-                      className="px-5 py-2 border border-red-300 text-red-600 text-sm font-semibold rounded-lg hover:bg-red-50 transition-colors"
+                      className="px-4 py-2 border border-red-300 text-red-600 text-sm font-semibold rounded-lg hover:bg-red-50 transition-colors"
                     >
                       Reject Application
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowRequestModal(true)}
-                      className="px-5 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
+                      className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
                     >
                       Request Changes
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowApproveModal(true)}
-                      className="flex items-center gap-2 px-5 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 transition-colors"
+                      className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 transition-colors"
                     >
                       <CheckCircle size={15} />
                       Approve Dealer
@@ -727,7 +727,7 @@ const DealerOnboardingPage = () => {
           )}
         </div>
 
-        <div className="mb-6">
+        <div className="mb-4">
           <label className="text-sm font-semibold text-slate-800 mb-2 block">Additional Comments (Optional)</label>
           <textarea
             value={rejectComment}
@@ -741,13 +741,13 @@ const DealerOnboardingPage = () => {
         <div className="flex items-center justify-end gap-3">
           <button
             onClick={() => { setShowRejectModal(false); setRejectReason(''); setRejectComment(''); setRejectTouched(false); }}
-            className="px-5 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
+            className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={handleConfirmReject}
-            className="px-5 py-2 bg-red-700 text-white text-sm font-semibold rounded-lg hover:bg-red-800 transition-colors"
+            className="px-4 py-2 bg-red-700 text-white text-sm font-semibold rounded-lg hover:bg-red-800 transition-colors"
           >
             Reject Application
           </button>
@@ -794,7 +794,7 @@ const DealerOnboardingPage = () => {
           )}
         </div>
 
-        <div className="mb-6">
+        <div className="mb-4">
           <label className="text-sm font-semibold text-slate-800 mb-2 block">Instructions for Applicant</label>
           <textarea
             value={requestInstructions}
@@ -808,14 +808,14 @@ const DealerOnboardingPage = () => {
         <div className="flex items-center justify-end gap-3">
           <button
             onClick={() => { setShowRequestModal(false); setRequestFields([]); setRequestInstructions(''); }}
-            className="px-5 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
+            className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={handleSendRequest}
             disabled={requestFields.length === 0}
-            className="px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Send Request
           </button>
@@ -875,7 +875,7 @@ const DealerOnboardingPage = () => {
           />
         </div>
 
-        <div className="mb-6">
+        <div className="mb-4">
           <label className="text-sm font-semibold text-slate-800 mb-2 block">Onboarded By</label>
           <input
             type="text"
@@ -889,13 +889,13 @@ const DealerOnboardingPage = () => {
         <div className="flex items-center justify-end gap-3">
           <button
             onClick={handleCloseApproveModal}
-            className="px-5 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
+            className="px-4 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={handleConfirmApprove}
-            className="px-5 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 transition-colors"
+            className="px-4 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 transition-colors"
           >
             Confirm Approval
           </button>

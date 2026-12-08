@@ -216,10 +216,10 @@ const DetailModal = ({ orderId, onClose }) => {
           <div className="animate-spin rounded-full h-7 w-7 border-b-2 border-primary-600" />
         </div>
       ) : (
-        <div className="space-y-6">
+        <div className="space-y-3.5">
           {/* headline band */}
           <div className="rounded-2xl border border-slate-200 overflow-hidden">
-            <div className={`flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r ${r.settled ? 'from-green-50' : 'from-red-50'} to-white px-5 py-4`}>
+            <div className={`flex flex-wrap items-center justify-between gap-4 bg-gradient-to-r ${r.settled ? 'from-green-50' : 'from-red-50'} to-white px-4 py-4`}>
               {r.settled ? (
                 <div>
                   <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">Paid in full</p>
@@ -446,7 +446,7 @@ Reason:`);
           </section>
 
           {/* footer — pinned to the bottom of the scroll area */}
-          <div className="sticky bottom-0 -mx-5 -mb-5 px-5 pt-4 pb-5 bg-white/95 backdrop-blur border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="sticky bottom-0 -mx-5 -mb-5 px-4 pt-4 pb-5 bg-white/95 backdrop-blur border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <IconBtn icon={FileText} label="CSV" onClick={() => downloadLedger({ scope: 'order', orderId: r.orderId, format: 'csv' })} />
               <IconBtn icon={FileSpreadsheet} label="Excel" onClick={() => downloadLedger({ scope: 'order', orderId: r.orderId, format: 'xlsx' })} />
@@ -519,7 +519,7 @@ const DealerGroup = ({ g, onOpen, defaultOpen, view = 'outstanding', exportParam
                 <p className="font-bold text-green-600 tabular-nums leading-tight">{inr(g.totalPaid)}</p>
               </>
             ) : view === 'all' ? (
-              <div className="flex items-center gap-5">
+              <div className="flex items-center gap-3.5">
                 <div>
                   <p className="text-[11px] text-slate-400 font-medium uppercase tracking-wide">Collected</p>
                   <p className="font-bold text-green-600 tabular-nums leading-tight">{inr(g.totalPaid)}</p>
@@ -676,7 +676,7 @@ const DealerLedger = () => {
   const field = 'text-sm font-normal text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent';
 
   return (
-    <div className="space-y-6 pb-6">
+    <div className="space-y-3.5 pb-6">
       <PageHeader
         icon={BookOpenText}
         title="Ledger"

@@ -46,7 +46,7 @@ const LoginPage = () => {
 
   return (
     <AuthLayout icon={LogIn} title="Welcome back" subtitle="Sign in to your supplier account">
-          <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
               <label className="label">Email address</label>
               <input

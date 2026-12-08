@@ -267,7 +267,7 @@ const SerialNumberSection = ({ order, onSerialsComplete }) => {
 
   return (
     <div className="card">
-      <div className="flex flex-wrap items-start justify-between gap-2 px-5 pt-5 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 px-4 pt-5 pb-4">
         <div>
           <div className="flex items-center gap-2">
             <h2 className="section-title">Serial numbers</h2>
@@ -284,7 +284,7 @@ const SerialNumberSection = ({ order, onSerialsComplete }) => {
         <div className="fixed inset-0 z-10" onClick={() => setOpenDropdown(null)} />
       )}
 
-      <div className="space-y-5 border-t border-slate-100 px-5 py-4">
+      <div className="space-y-4 border-t border-slate-100 px-4 py-4">
         {lineItems.map((item, i) => {
           const selected = getSerials(i);
           const qty = item.quantity;
@@ -647,7 +647,7 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
       return;
     }
     toast.custom((t) => (
-      <div className="card shadow-lg px-5 py-4 flex flex-col gap-3 min-w-[260px]">
+      <div className="card shadow-lg px-4 py-4 flex flex-col gap-3 min-w-[260px]">
         <div className="flex items-center gap-2">
           <CheckCircle size={16} className="text-green-500 shrink-0" />
           <p className="font-semibold text-slate-800 text-sm">Confirm this order?</p>
@@ -789,10 +789,10 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1fr_360px]">
+      <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-[1fr_360px]">
 
         {/* ── Main column ───────────────────────────────────────────────── */}
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-4">
 
           <SectionCard title="Fulfilment" subtitle="Move the order forward one step at a time">
             <OrderProgress order={order} onStatusUpdate={handleStatusUpdate} loading={statusLoading || loading} serialsComplete={serialsComplete} />
@@ -843,7 +843,7 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
               </table>
             </div>
 
-            <div className="flex justify-end border-t border-slate-100 bg-slate-50/60 px-5 py-4">
+            <div className="flex justify-end border-t border-slate-100 bg-slate-50/60 px-4 py-4">
               <dl className="w-full max-w-xs space-y-2 text-sm">
                 <div className="flex justify-between text-slate-600"><dt>Subtotal</dt><dd className="tabular-nums">{fmt(subtotal)}</dd></div>
                 <div className="flex justify-between text-slate-600">
@@ -894,7 +894,7 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
         </div>
 
         {/* ── Side column ───────────────────────────────────────────────── */}
-        <div className="space-y-5">
+        <div className="space-y-4">
 
           <SectionCard
             title={order.dealerId ? 'Dealer' : 'Customer'}
@@ -923,6 +923,19 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
                 </a>
               )}
             </div>
+            {order.placedBy?.type && (
+              <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Placed by</p>
+                {order.placedBy.type === 'team' ? (
+                  <>
+                    <p className="text-sm text-slate-700">{order.placedBy.name || 'Team member'} <span className="text-xs text-slate-400">(Team member)</span></p>
+                    {order.placedBy.phone && <p className="text-sm text-slate-500">{order.placedBy.phone}</p>}
+                  </>
+                ) : (
+                  <p className="text-sm text-slate-700">Owner</p>
+                )}
+              </div>
+            )}
             {(addr.fullAddress || addr.city) && (
               <div className="mt-4 rounded-xl border border-slate-100 bg-slate-50/70 p-3">
                 <p className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">

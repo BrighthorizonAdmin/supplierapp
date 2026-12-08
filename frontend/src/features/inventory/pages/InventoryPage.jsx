@@ -8,7 +8,7 @@ import {
   Eye, Pencil, PackageCheck, PackageMinus, PackageX, Info, ChevronRight,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { fetchInventory, fetchInventoryStats, fetchWarehouses, adjustStock, editStockWithSerials, setStockQuantity } from '../inventorySlice';
+import { fetchInventory, fetchInventoryStats, fetchWarehouses, adjustStock, editStockWithSerials } from '../inventorySlice';
 import { fetchProducts } from '../../products/productSlice';
 import Pagination from '../../../components/ui/Pagination';
 import { format } from 'date-fns';
@@ -98,7 +98,7 @@ const AddStockModal = ({ warehouses, onClose, onSubmit, saving }) => {
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-pop">
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-bold text-slate-900">Adjust Stock</h2>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400"><X size={18} /></button>
@@ -166,9 +166,12 @@ const AddStockModal = ({ warehouses, onClose, onSubmit, saving }) => {
   );
 };
 
-const TagInput = ({ tags, onChange }) => {
-  const [inputValue, setInputValue] = useState('');
+const TagInput = ({ tags, onChange, onPendingChange }) => {
+  const [inputValue, setInputValueState] = useState('');
   const inputRef = useRef(null);
+  // Tell the parent about a serial that is typed but not yet committed with Enter/comma,
+  // so it still counts toward the new stock and is saved on submit.
+  const setInputValue = (v) => { setInputValueState(v); onPendingChange?.(v); };
 
   const normalizeTag = (raw) => ({
     value: raw.trim().toUpperCase(),
@@ -180,7 +183,7 @@ const TagInput = ({ tags, onChange }) => {
     const v = raw.trim().toUpperCase();
     if (!v) return;
     setInputValue('');
-    if (tags.includes(v)) { toast.error(`"${v}" already added`); return; }
+    if (tags.some((t) => (typeof t === 'string' ? t : t.value) === v)) { toast.error(`"${v}" already added`); return; }
     onChange([...tags, v]);
   };
 
@@ -225,6 +228,7 @@ const TagInput = ({ tags, onChange }) => {
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
+          onBlur={() => addTag(inputValue)}
           placeholder="Press enter or add a comma after each serial"
           className="flex-1 text-sm text-slate-700 placeholder-slate-400 outline-none bg-transparent"
         />
@@ -268,39 +272,47 @@ const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
   const origCurrentQty = item.currentStockQty ?? 0;
 
   const [tags, setTags] = useState([]);
-  const [stockQuantity, setStockQuantityValue] = useState(String(origCurrentQty));
+  // A serial typed in the box but not yet confirmed with Enter/comma still counts.
+  const [pendingSerial, setPendingSerial] = useState('');
+  const pendingValue = pendingSerial.trim().toUpperCase();
+  const tagValue = (t) => (typeof t === 'string' ? t : t.value);
+  const hasPending = Boolean(pendingValue) && !tags.some((t) => tagValue(t) === pendingValue);
+  const allTags = hasPending ? [...tags, pendingValue] : tags;
+  // Stock only changes when serial numbers are assigned: each new serial adds one unit.
+  const delta = allTags.length;
+  const newStockQty = origCurrentQty + delta;
   const [loadingExist, setLoadingExist] = useState(true);
-  const [existingCount, setExistingCount] = useState(0);
+  const [existingSerials, setExistingSerials] = useState([]);
+  const existingCount = existingSerials.length;
 
   useEffect(() => {
     if (!prod._id) { setLoadingExist(false); return; }
     api.get(`/dispatched-units/in-stock?productId=${prod._id}`)
-      .then(({ data }) => setExistingCount((data.data || []).length))
-      .catch(() => setExistingCount(0))
+      .then(({ data }) => setExistingSerials((data.data || []).map((u) => u.serialNumber).filter(Boolean)))
+      .catch(() => setExistingSerials([]))
       .finally(() => setLoadingExist(false));
   }, [prod._id]);
 
-  const newStockQty = stockQuantity === '' ? NaN : Number(stockQuantity);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!Number.isInteger(newStockQty) || newStockQty < 0) return;
+    // No serials assigned → nothing to update.
+    if (allTags.length === 0) { onClose(); return; }
     const result = await onSubmit({
       productId: prod._id,
       warehouseId: item.warehouseId?._id || null,
-      stockQuantity: newStockQty,
+      stockQuantity: allTags.length,
       // send array of objects so backend can store per-serial dates
-      serialNumbers: tags.map((tag) => (typeof tag === 'string'
+      serialNumbers: allTags.map((tag) => (typeof tag === 'string'
         ? { serialNumber: tag, dispatchedAt: new Date().toISOString() }
         : { serialNumber: tag.value, dispatchedAt: tag.dateISO || new Date().toISOString() })),
       productName: prod.name,
     });
-    if (result === false) setTags([]);
+    if (result === false) { setTags([]); setPendingSerial(''); }
   };
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6">
+      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-pop">
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-lg font-bold text-slate-900">Edit Stock</h2>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400"><X size={18} /></button>
@@ -316,30 +328,48 @@ const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <p className="text-xs text-slate-400 mb-0.5">Current Stock</p>
-              <span className="text-lg font-bold text-slate-800">{origCurrentQty}</span>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="mb-0.5 text-xs text-slate-500">Current stock</p>
+              <div className="flex items-baseline gap-2">
+                <span className="text-lg font-bold tabular-nums text-slate-800">{origCurrentQty}</span>
+                {delta !== 0 && (
+                  <span className={`rounded-md px-1.5 py-0.5 text-sm font-bold tabular-nums ${
+                    delta > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'
+                  }`}>
+                    {delta > 0 ? `+${delta}` : delta}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <label htmlFor="edit-stock-quantity" className="text-xs text-slate-400 mb-0.5 block">New Stock (units)</label>
-              <input
-                id="edit-stock-quantity"
-                type="number"
-                min="0"
-                step="1"
-                required
-                value={stockQuantity}
-                onChange={(e) => setStockQuantityValue(e.target.value)}
-                className="w-full bg-transparent text-lg font-bold text-slate-800 outline-none"
-              />
+            <div className="rounded-xl border border-primary-200 bg-primary-50/60 px-3 py-2.5">
+              <p className="mb-0.5 text-xs text-slate-500">New stock</p>
+              <span className="text-lg font-bold tabular-nums text-slate-900">{newStockQty}</span>
             </div>
           </div>
+          <p className={`rounded-lg px-3 py-2 text-sm font-medium ${
+            delta > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-500'
+          }`}>
+            {delta > 0
+              ? `+${delta} unit${delta === 1 ? '' : 's'} will be added — stock goes from ${origCurrentQty} to ${newStockQty}`
+              : 'Stock increases only when serial numbers are added below'}
+          </p>
           {!loadingExist && (
-            <p className="text-xs text-slate-400 -mt-2">
-              {existingCount > 0
-                ? `${existingCount} serial${existingCount !== 1 ? 's' : ''} already registered`
-                : 'No serials registered yet'}
-            </p>
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-slate-600">
+                {existingCount > 0
+                  ? `Registered serials (${existingCount})`
+                  : 'No serials registered yet'}
+              </p>
+              {existingCount > 0 && (
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                  {existingSerials.map((sn) => (
+                    <span key={sn} className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
+                      {sn}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Serial Numbers */}
@@ -350,12 +380,12 @@ const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
                 <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-600" />
               </div>
             ) : (
-              <TagInput tags={tags} onChange={setTags} />
+              <TagInput tags={tags} onChange={setTags} onPendingChange={setPendingSerial} />
             )}
             {tags.length > 0 && (
               <p className="text-xs mt-1 font-medium text-slate-500">
                 {tags.length} serial{tags.length !== 1 ? 's' : ''} entered
-                {' · set the final unit count above'}
+                {' · included in the new stock above'}
               </p>
             )}
           </div>
@@ -465,12 +495,12 @@ const InventoryPage = () => {
   const handleEditStock = async (form) => {
     setEditSaving(true);
 
-    // Register serials separately; the quantity update below sets the exact final stock count.
+    // Register serial numbers — stock goes up by one unit per serial.
     if (form.serialNumbers.length > 0) {
       const res = await dispatch(editStockWithSerials({
         productId: form.productId,
         warehouseId: form.warehouseId,
-        stockQuantity: 0,
+        stockQuantity: form.serialNumbers.length,
         serialNumbers: form.serialNumbers,
         productName: form.productName,
       }));
@@ -483,17 +513,6 @@ const InventoryPage = () => {
         setEditSaving(false);
         return false;
       }
-    }
-
-    const stockRes = await dispatch(setStockQuantity({
-      productId: form.productId,
-      warehouseId: form.warehouseId,
-      stockQuantity: form.stockQuantity,
-    }));
-    if (stockRes.error) {
-      toast.error(stockRes.payload || 'Failed to update stock quantity');
-      setEditSaving(false);
-      return false;
     }
 
     setEditSaving(false);
@@ -533,7 +552,7 @@ const InventoryPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {showModal && (
         <AddStockModal
           warehouses={warehouses}
@@ -588,9 +607,9 @@ const InventoryPage = () => {
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-5">
         {/* Distribution */}
-        <div className="card flex flex-col p-5 lg:col-span-2">
+        <div className="card flex flex-col p-4 lg:col-span-2">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h2 className="section-title">Stock health</h2>

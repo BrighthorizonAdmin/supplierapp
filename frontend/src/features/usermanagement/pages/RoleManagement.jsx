@@ -100,14 +100,14 @@ const RoleManagementPage = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         icon={KeyRound}
         title="Role permissions"
         subtitle="Decide what each team can see and do in the portal"
       />
 
-      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3.5 xl:grid-cols-3">
         <SectionCard
           title={editingId ? 'Edit role' : 'Create role'}
           subtitle={`${form.permissions.length} permission${form.permissions.length === 1 ? '' : 's'} selected`}

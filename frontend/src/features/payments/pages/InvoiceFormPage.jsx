@@ -74,13 +74,13 @@ const Modal = ({ open, onClose, title, children, size = 'md' }) => {
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className={`relative bg-white rounded-2xl shadow-2xl w-full ${w[size]} max-h-[90vh] overflow-y-auto`}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
           <h3 className="text-base font-bold text-gray-800">{title}</h3>
           <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors">
             <X size={18} />
           </button>
         </div>
-        <div className="p-6">{children}</div>
+        <div className="p-5">{children}</div>
       </div>
     </div>
   );
@@ -285,6 +285,8 @@ export default function InvoiceFormPage() {
           });
         })
       );
+      // In-stock serials to pick from for each line
+      fromOrder.items.forEach((item, i) => { if (item.productId) loadStockSerials(i, item.productId); });
     }
     // Link the new invoice back to its order so the order's Invoice button
     // opens it next time instead of creating another one.
@@ -414,12 +416,15 @@ export default function InvoiceFormPage() {
   };
   // Dealer invoices pick from the dealer's own serials (checked in the dealer app)
   const pickSerials = canManage && !selectedInvoice?.dbeInvoiceId;
+  // New invoices also list the product's in-stock serials to pick from
+  // (display only — serials stay optional on a new invoice, as before)
+  const showStockSerials = pickSerials || !isEdit;
 
   const pickProduct = (idx, p) => {
     // A different product can't keep the old product's serials
     if (String(items[idx]?.productId || '') !== String(p._id)) {
       setSerialInputs((s) => ({ ...s, [idx]: '' }));
-      if (pickSerials) loadStockSerials(idx, p._id);
+      if (showStockSerials) loadStockSerials(idx, p._id);
     }
     setProdQuery((q) => ({ ...q, [idx]: '' }));
     setItems((prev) => { const n=[...prev]; n[idx]=calcItem({...n[idx],productId:p._id,productName:p.name,unitPrice:p.basePrice||0,taxRate:p.taxRate||0,unit:(p.unit||'PCS').toUpperCase(),hsnCode:p.hsnCode||'',discountValue:0}); return n; });
@@ -466,6 +471,10 @@ export default function InvoiceFormPage() {
     const ps = {};
     newRows.forEach((row, i) => { ps[items.filter(x=>x.productName?.trim()).length + i] = row.productName; });
     setProdSearch((p) => ({ ...p, ...ps }));
+    if (showStockSerials) {
+      const base = items.filter((x) => x.productName?.trim()).length;
+      newRows.forEach((row, i) => loadStockSerials(base + i, row.productId));
+    }
     setSelectedModalItems({});
     setItemModalSearch('');
     setShowItemModal(false);
@@ -499,7 +508,7 @@ export default function InvoiceFormPage() {
   const keptParty   = isEdit && !dealer ? selectedInvoice : null; // B2C edit keeps its party snapshot
   const sellerState = resolveStateCode({ gstins: [companySettings.companyGSTIN], texts: [companySettings.companyAddress] });
   const buyerState  = resolveStateCode({
-    gstins: [dealer?.gstin, keptParty?.partyGST],
+    gstins: [dealer?.gstNumber, dealer?.gstin, keptParty?.partyGST],
     texts:  [shipAddress?.state, dealer?.address?.state, keptParty?.partyAddress],
   });
   const interState  = isInterState(sellerState, buyerState);
@@ -549,7 +558,7 @@ export default function InvoiceFormPage() {
         ? `${invoicePrefix||''}-${invoiceSequence||1}`
         : (invoiceNo || undefined),
       partyAddress: dealer ? [dealer.address?.street,dealer.address?.city,dealer.address?.state,dealer.address?.pincode].filter(Boolean).join(', ') : '',
-      partyGST:     dealer?.gstin||'',
+      partyGST:     dealer?.gstNumber||dealer?.gstin||'',
       partyPhone:   dealer?.phone||'',
       invoiceDate,
       dueDate,
@@ -609,7 +618,7 @@ export default function InvoiceFormPage() {
     if (result.error) savingRef.current = false;
     if (!result.error) {
       if (andNew) {
-        setDealer(null); setDealerSearch(''); setItems([{...EMPTY_ITEM}]); setProdSearch({});
+        setDealer(null); setDealerSearch(''); setItems([{...EMPTY_ITEM}]); setProdSearch({}); setStockSerials({});
         setNotes(''); setWarrantyPeriod(''); setSalesmanName(''); setInvoiceDisc(0); setAmtReceived(0); setMarkPaid(false);
         setShowDisc(false); setShowNotes(false); setInvoiceNo(''); setInvoiceDate(today);
         setAddlCharges(0); setShowAddlChg(false); setBankAccount(null); setErrors({});
@@ -619,7 +628,8 @@ export default function InvoiceFormPage() {
   };
 
   // ── Filtered lists ────────────────────────────────────────────────────────
-  const filteredDealers = (dealers||[]).filter((d)=>{const q=(dealerSearch||'').toLowerCase();return !q||partyLabel(d).toLowerCase().includes(q)||String(d?.phone||'').includes(q)||String(d?.dealerCode||'').toLowerCase().includes(q);}).slice(0,8);
+  // Party list: active dealers only
+  const filteredDealers = (dealers||[]).filter((d)=>d?.status==='active').filter((d)=>{const q=(dealerSearch||'').toLowerCase();return !q||partyLabel(d).toLowerCase().includes(q)||String(d?.phone||'').includes(q)||String(d?.dealerCode||'').toLowerCase().includes(q);}).slice(0,8);
   // Empty box or just focused: every product; typing narrows it down
   const getFilteredProds = (idx) => { const q=(prodQuery[idx]||'').toLowerCase().trim(); const list=(products||[]).filter((p)=>!q||p?.name?.toLowerCase().includes(q)||p?.productCode?.toLowerCase().includes(q)); return list.slice(0,100); };
 
@@ -631,10 +641,10 @@ export default function InvoiceFormPage() {
   //  RENDER
   // ═══════════════════════════════════════════════════════════════════════════
   return (
-    <div className="h-screen flex flex-col overflow-hidden">
+    <div className="h-full flex flex-col overflow-hidden">
 
       {/* ── Top bar ── */}
-      <div className="relative z-50 mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-50/70 via-white to-white px-5 py-3.5 shadow-card">
+      <div className="relative z-50 mb-4 flex flex-shrink-0 flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-gradient-to-r from-primary-100 via-white to-white px-4 py-3.5 shadow-card">
         <div className="flex items-center gap-3">
           <button onClick={()=>navigate('/invoices')} className="btn-ghost p-2" title="Back to invoices"><ArrowLeft size={18}/></button>
           <h1 className="text-xl font-bold tracking-tight text-slate-900">{isEdit?(selectedInvoice?.dbeInvoiceId?'Edit Dealer Invoice (also updates DealerKart)':'Edit Sales Invoice'):'Create Sales Invoice'}</h1>
@@ -662,7 +672,7 @@ export default function InvoiceFormPage() {
             <div className="grid grid-cols-2 divide-x divide-gray-200">
 
               {/* Bill To */}
-              <div className="p-5">
+              <div className="p-4">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Bill To</span>
                   {dealer && (
@@ -685,7 +695,7 @@ export default function InvoiceFormPage() {
                     {dealer.ownerName && <p className="text-sm text-gray-500 mt-0.5">{dealer.ownerName}</p>}
                     {dealer.phone     && <p className="text-sm text-gray-500">{dealer.phone}</p>}
                     {dealer.address?.city && <p className="text-sm text-gray-500">{[dealer.address.street,dealer.address.city,dealer.address.state,dealer.address.pincode].filter(Boolean).join(', ')}</p>}
-                    {dealer.gstin && <p className="text-xs text-gray-400 mt-1">GSTIN: {dealer.gstin}</p>}
+                    {(dealer.gstNumber || dealer.gstin) && <p className="text-xs text-gray-400 mt-1">GSTIN: {dealer.gstNumber || dealer.gstin}</p>}
                     <button onClick={()=>{setDealer(null);setDealerSearch('');}} className="absolute top-0 right-0 p-1 text-gray-300 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"><X size={14}/></button>
                   </div>
                 ) : (
@@ -711,6 +721,7 @@ export default function InvoiceFormPage() {
                             className="w-full text-left px-4 py-2.5 hover:bg-blue-50 border-b border-gray-100 last:border-0 transition-colors">
                             <p className="text-sm font-semibold text-gray-800">{partyLabel(d)}</p>
                             <p className="text-xs text-gray-400">{d.dealerCode}{d.phone?` · ${d.phone}`:''}</p>
+                            {(d.gstNumber || d.gstin) && <p className="text-xs text-gray-400">GSTIN: {d.gstNumber || d.gstin}</p>}
                           </button>
                         ))}
                       </div>
@@ -720,7 +731,7 @@ export default function InvoiceFormPage() {
               </div>
 
               {/* Ship To */}
-              <div className="p-5">
+              <div className="p-4">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Ship To</span>
                   <button onClick={()=>setShowShipModal(true)} className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
@@ -876,7 +887,7 @@ export default function InvoiceFormPage() {
                                 {canManage && (
                                   <p className="text-xs text-blue-600 mt-0.5">Remove or replace a serial — removed serials go back to available stock.</p>
                                 )}
-                                {pickSerials && stockSerials[idx]?.length > 0 && (
+                                {showStockSerials && stockSerials[idx]?.length > 0 && (
                                   <div className="flex flex-wrap items-center gap-1 mt-1">
                                     <span className="text-xs text-gray-500">In stock for this product:</span>
                                     {stockSerials[idx].filter((sn) => !(serialInputs[idx] || '').split(',').map((s) => s.trim().toUpperCase()).includes(sn)).slice(0, 30).map((sn) => (
@@ -943,7 +954,7 @@ export default function InvoiceFormPage() {
           </div>
 
           {/* Warranty Period */}
-          <div className="bg-white border-b border-gray-200 px-5 py-3">
+          <div className="bg-white border-b border-gray-200 px-4 py-3">
             <div className="flex items-center gap-3">
               <label className="text-sm font-semibold text-gray-600 w-36 shrink-0">Warranty Period</label>
               <input
@@ -957,7 +968,7 @@ export default function InvoiceFormPage() {
           </div>
 
           {/* Salesman Name */}
-          <div className="bg-white border-b border-gray-200 px-5 py-3">
+          <div className="bg-white border-b border-gray-200 px-4 py-3">
             <div className="flex items-center gap-3">
               <label className="text-sm font-semibold text-gray-600 w-36 shrink-0">Salesman Name</label>
               <input
@@ -971,8 +982,8 @@ export default function InvoiceFormPage() {
           </div>
 
           {/* Notes + Terms + Add New Account */}
-          <div className="bg-white border-b border-gray-200 px-5 py-4 space-y-4">
-            <div className="grid grid-cols-2 gap-6">
+          <div className="bg-white border-b border-gray-200 px-4 py-4 space-y-4">
+            <div className="grid grid-cols-2 gap-4">
               <div>
                 {!showNotes ? (
                   <button onClick={()=>setShowNotes(true)} className="flex items-center gap-1 text-sm font-semibold text-blue-600 hover:underline">
@@ -1341,7 +1352,7 @@ export default function InvoiceFormPage() {
             <button onClick={()=>{setShowItemModal(false);setSelectedModalItems({});}} className="px-4 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-xl hover:bg-gray-50">Cancel [ESC]</button>
             <button onClick={addModalItemsToInvoice}
               disabled={Object.keys(selectedModalItems).length===0}
-              className="px-5 py-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+              className="px-4 py-2 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
               Add to Bill [F7]
             </button>
           </div>

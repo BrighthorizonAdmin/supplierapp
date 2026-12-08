@@ -73,7 +73,7 @@ export default function QuoteListPage() {
           <button
             key={tab.key}
             onClick={() => handleTabChange(tab.key)}
-            className={`px-5 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-b-2 -mb-px ${
+            className={`px-4 py-2.5 text-sm font-semibold rounded-t-lg transition-colors border-b-2 -mb-px ${
               activeTab === tab.key
                 ? 'border-blue-600 text-blue-700 bg-blue-50'
                 : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'
@@ -135,7 +135,7 @@ export default function QuoteListPage() {
             {activeTab !== 'dealer' && (
               <button
                 onClick={() => navigate('/quotes/new')}
-                className="mt-4 px-5 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700"
+                className="mt-4 px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-xl hover:bg-blue-700"
               >
                 Create your first quote
               </button>
@@ -145,18 +145,18 @@ export default function QuoteListPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-200">
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Quote No.</th>
+                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Quote No.</th>
                 {activeTab === 'all' && (
-                  <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Type</th>
+                  <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Type</th>
                 )}
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">
                   {activeTab === 'dealer' ? 'Customer / Dealer' : 'Party'}
                 </th>
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Quote Date</th>
-                <th className="px-5 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Expiry Date</th>
-                <th className="px-5 py-3.5 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Amount</th>
-                <th className="px-5 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
-                <th className="px-5 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
+                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Quote Date</th>
+                <th className="px-4 py-3.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Expiry Date</th>
+                <th className="px-4 py-3.5 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Amount</th>
+                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+                <th className="px-4 py-3.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -164,11 +164,11 @@ export default function QuoteListPage() {
                 const isDealer = q.source === 'dealer';
                 return (
                   <tr key={q._id} className={`hover:bg-gray-50/60 transition-colors ${isDealer ? 'bg-orange-50/30' : ''}`}>
-                    <td className="px-5 py-3.5">
+                    <td className="px-4 py-3.5">
                       <span className="font-semibold text-blue-700">{q.quoteNumber}</span>
                     </td>
                     {activeTab === 'all' && (
-                      <td className="px-5 py-3.5">
+                      <td className="px-4 py-3.5">
                         {isDealer ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-700">
                             Dealer
@@ -180,7 +180,7 @@ export default function QuoteListPage() {
                         )}
                       </td>
                     )}
-                    <td className="px-5 py-3.5">
+                    <td className="px-4 py-3.5">
                       <p className="font-medium text-gray-800">{q.partyName || '—'}</p>
                       {isDealer && q.dealerId?.businessName && (
                         <p className="text-xs text-orange-500 font-medium">via {q.dealerId.businessName}</p>
@@ -189,15 +189,15 @@ export default function QuoteListPage() {
                         <p className="text-xs text-gray-400">{q.dealerId.dealerCode}</p>
                       )}
                     </td>
-                    <td className="px-5 py-3.5 text-gray-600">{fmtDate(q.quoteDate)}</td>
-                    <td className="px-5 py-3.5 text-gray-600">{fmtDate(q.expiryDate)}</td>
-                    <td className="px-5 py-3.5 text-right font-semibold text-gray-800">{fmtAmt(q.totalAmount)}</td>
-                    <td className="px-5 py-3.5 text-center">
+                    <td className="px-4 py-3.5 text-gray-600">{fmtDate(q.quoteDate)}</td>
+                    <td className="px-4 py-3.5 text-gray-600">{fmtDate(q.expiryDate)}</td>
+                    <td className="px-4 py-3.5 text-right font-semibold text-gray-800">{fmtAmt(q.totalAmount)}</td>
+                    <td className="px-4 py-3.5 text-center">
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold capitalize ${STATUS_COLORS[q.status] || 'bg-gray-100 text-gray-600'}`}>
                         {STATUS_LABELS[q.status] || q.status}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5">
+                    <td className="px-4 py-3.5">
                       <div className="flex items-center justify-center gap-1">
                         <button
                           onClick={() => navigate(`/quotes/${q._id}`)}
@@ -278,7 +278,7 @@ export default function QuoteListPage() {
       {confirmDel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/40" onClick={() => setConfirmDel(null)} />
-          <div className="relative bg-white rounded-2xl shadow-2xl p-6 w-full max-w-sm">
+          <div className="relative bg-white rounded-2xl shadow-2xl p-5 w-full max-w-sm">
             <h3 className="text-base font-bold text-gray-800 mb-2">Delete Quote?</h3>
             <p className="text-sm text-gray-500 mb-5">This action cannot be undone.</p>
             <div className="flex gap-3 justify-end">

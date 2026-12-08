@@ -60,7 +60,7 @@ export default function WebsiteEnquiryDetailPage() {
   if (!enquiry) return null;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         compact
         icon={MessageSquare}
@@ -74,7 +74,7 @@ export default function WebsiteEnquiryDetailPage() {
         back={{ label: 'Website enquiries', onClick: () => navigate('/website-enquiries') }}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5">
         {/* Left — enquiry details */}
         <div className="lg:col-span-2 space-y-4">
 
