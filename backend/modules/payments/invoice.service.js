@@ -5,6 +5,7 @@ const Product = require('../products/model/Product.model');
 const DispatchedUnit = require('../dispatchedUnits/model/DispatchedUnit.model');
 const Order = require('../orders/model/Order.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const invoiceHistory = require('./invoiceHistory.service');
 const invoiceCustomers = require('./invoiceCustomer.service');
@@ -794,7 +795,7 @@ const releaseSerials = async (invoice, serials) => {
   const joined = new Map();
   fresh.forEach((u) => { if (u.productId) joined.set(String(u.productId), (joined.get(String(u.productId)) || 0) + 1); });
   for (const [pid, n] of joined) {
-    await Product.findByIdAndUpdate(pid, { $inc: { currentStockQty: n, openingStockQty: n } });
+    await changeStock(pid, n, { opening: n });
   }
 };
 
@@ -822,11 +823,7 @@ const qtyByProduct = (lineItems = []) => {
 const adjustProductStock = async (deltaByProduct) => {
   for (const [pid, delta] of deltaByProduct) {
     if (!delta) continue;
-    await Product.findByIdAndUpdate(
-      pid,
-      [{ $set: { currentStockQty: { $max: [0, { $add: ['$currentStockQty', delta] }] } } }],
-      { updatePipeline: true }
-    );
+    await changeStock(pid, delta);
   }
 };
 

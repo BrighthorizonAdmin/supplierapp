@@ -98,7 +98,7 @@ const StockBadge = ({ product }) => {
 
 const ProductCard = ({ product, onEdit, onToggleStatus, togglingId }) => {
   const srcs = getImageSrcs(product);
-  const cur = product.currentStockQty ?? 0;
+  const cur = Math.max(0, product.currentStockQty ?? 0);
   const open = product.openingStockQty ?? 0;
   const status = getStockStatus(cur);
   const isActive = product.isActive !== false;

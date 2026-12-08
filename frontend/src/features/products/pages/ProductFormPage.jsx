@@ -807,7 +807,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
             </div> */}
 
             {isEdit && (() => {
-              const cur  = selected?.currentStockQty  ?? 0;
+              const cur  = Math.max(0, selected?.currentStockQty ?? 0);
               const open = selected?.openingStockQty ?? 0;
               // App-wide rule: 0 = out of stock, 1–15 = low stock, more = in stock.
               const status = {
