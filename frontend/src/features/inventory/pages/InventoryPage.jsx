@@ -164,6 +164,8 @@ const TagInput = ({ tags, onChange, onPendingChange }) => {
   // Tell the parent about a serial that is typed but not yet committed with Enter/comma,
   // so it still counts toward the new stock and is saved on submit.
   const setInputValue = (v) => { setInputValueState(v); onPendingChange?.(v); };
+  const typed = inputValue.trim().toUpperCase();
+  const serialCount = tags.length + (typed && !tags.some((t) => (typeof t === 'string' ? t : t.value) === typed) ? 1 : 0);
 
   const normalizeTag = (raw) => ({
     value: raw.trim().toUpperCase(),
@@ -247,7 +249,7 @@ const TagInput = ({ tags, onChange, onPendingChange }) => {
       )}
 
       <div className="flex items-center justify-between px-3 py-2 border-t border-slate-100 bg-slate-50">
-        <span className="text-xs text-slate-500">{tags.length} serial{tags.length !== 1 ? 's' : ''} added</span>
+        <span className="text-xs text-slate-500">{serialCount} serial{serialCount !== 1 ? 's' : ''} added</span>
         {tags.length > 0 && (
           <button type="button" onClick={() => onChange([])}
             className="text-xs font-semibold text-white bg-slate-800 hover:bg-slate-700 px-3 py-1 rounded-lg">
@@ -261,7 +263,8 @@ const TagInput = ({ tags, onChange, onPendingChange }) => {
 
 const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
   const prod = item.productId || {};
-  const origCurrentQty = item.currentStockQty ?? 0;
+  // Never below zero — the server counts a negative stock as 0 too when units are added
+  const origCurrentQty = Math.max(0, item.currentStockQty ?? 0);
 
   const [tags, setTags] = useState([]);
   // A serial typed in the box but not yet confirmed with Enter/comma still counts.

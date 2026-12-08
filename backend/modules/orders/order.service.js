@@ -5,6 +5,7 @@ const Dealer = require('../dealer/model/Dealer.model');
 const Product = require('../products/model/Product.model');
 const stockLevels = require('../../utils/stockLevels');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const { withTransaction } = require('../../utils/transaction');
 const inventoryService = require('../inventory/inventory.service');
@@ -477,11 +478,7 @@ const confirmOrder = async (orderId, userId) => {
         const pid = item.productId;
 
         if (pid && qty > 0) {
-          await Product.findByIdAndUpdate(
-            pid,
-            { $inc: { currentStockQty: -qty } },
-            { session, returnDocument: 'after' }
-          );
+          await changeStock(pid, -qty, { session });
         }
       }
     }
@@ -662,11 +659,7 @@ const cancelOrder = async (orderId, reason, userId) => {
         if (item.warehouseId) {
           await inventoryService.releaseAllocation(item.productId, item.warehouseId, item.quantity, session);
         }
-        await Product.findByIdAndUpdate(
-          item.productId,
-          { $inc: { currentStockQty: item.quantity } },
-          { session }
-        );
+        await changeStock(item.productId, item.quantity, { session });
       }
 
       // Reverse creditUsed — only for supplier-created orders
@@ -1143,11 +1136,7 @@ const updateOrderStatus = async (orderId, status, userId, extraFields = {}) => {
         if (!pid || qty <= 0) continue;
         console.log(`[updateOrderStatus] deducting qty=${qty} from productId=${pid}`);
         try {
-          const updated = await Product.findByIdAndUpdate(
-            pid,
-            [{ $set: { currentStockQty: { $max: [0, { $subtract: ['$currentStockQty', qty] }] } } }],
-            { new: true, updatePipeline: true }
-          );
+          const updated = await changeStock(pid, -qty);
           console.log(`[updateOrderStatus] product=${pid} newStockQty=${updated?.currentStockQty ?? 'NOT FOUND'}`);
         } catch (stockErr) {
           console.error(`[updateOrderStatus] stock deduction failed for product ${pid}:`, stockErr.message);

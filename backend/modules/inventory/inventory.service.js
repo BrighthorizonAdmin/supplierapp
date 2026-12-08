@@ -5,6 +5,7 @@ const Warehouse = require('./model/Warehouse.model');
 const Product = require('../products/model/Product.model');
 const DispatchedUnit = require('../dispatchedUnits/model/DispatchedUnit.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const auditService = require('../audit/audit.service');
 const { emitToRole } = require('../../websocket/socket');
@@ -278,7 +279,7 @@ const getInventoryStats = async () => {
           inStock: { $sum: { $cond: [inStockExpr('$currentStockQty'), 1, 0] } },
           lowStock: { $sum: { $cond: [lowStockExpr('$currentStockQty'), 1, 0] } },
           outOfStock: { $sum: { $cond: [outOfStockExpr('$currentStockQty'), 1, 0] } },
-          totalCurrentStock: { $sum: '$currentStockQty' },
+          totalCurrentStock: { $sum: { $max: [0, '$currentStockQty'] } },
         },
       },
     ]),
@@ -420,9 +421,7 @@ const editStockWithSerials = async (
       // Increase stock for restored serials
       const restoredCount = softDeletedSerials.length;
       await adjustStock(productId, warehouseId, restoredCount, 'add', userId);
-      await Product.findByIdAndUpdate(productId, {
-        $inc: { currentStockQty: restoredCount, openingStockQty: restoredCount },
-      });
+      await changeStock(productId, restoredCount, { opening: restoredCount });
 
       await auditService.log('inventory', productId, 'serial-restore', userId, {
         after: { restoredSerials: softDeletedSerials, restoredCount },
@@ -448,9 +447,7 @@ const editStockWithSerials = async (
 
   if (effectiveStockQty > 0) {
     inv = await adjustStock(productId, warehouseId, effectiveStockQty, 'add', userId);
-    await Product.findByIdAndUpdate(productId, {
-      $inc: { currentStockQty: effectiveStockQty, openingStockQty: effectiveStockQty },
-    });
+    await changeStock(productId, effectiveStockQty, { opening: effectiveStockQty });
   }
 
   // Insert only brand-new serial numbers
@@ -487,7 +484,7 @@ const updateOpeningStock = async (productId, warehouseId, newOpeningQty, reason,
   if (!product) throw new AppError('Product not found', 404);
 
   const oldOpening = product.openingStockQty || 0;
-  const oldCurrent = product.currentStockQty || 0;
+  const oldCurrent = Math.max(0, product.currentStockQty || 0);
   const delta = newOpeningQty - oldOpening;
 
   // Update openingStockQty and currentStockQty on Product (findByIdAndUpdate bypasses pre-save guard)
@@ -543,7 +540,7 @@ const softDeleteSerialNumbers = async (serialIds, reason, userId) => {
 
   for (const [productId, count] of Object.entries(countByProduct)) {
     // Decrease Product.currentStockQty
-    await Product.findByIdAndUpdate(productId, { $inc: { currentStockQty: -count } });
+    await changeStock(productId, -count);
 
     // Decrease quantityOnHand on the Inventory record with the most stock for this product
     const inv = await Inventory.findOne({ productId, quantityOnHand: { $gte: count } })
@@ -586,7 +583,7 @@ const restoreSerialNumbers = async (serialIds, userId) => {
   }
 
   for (const [productId, count] of Object.entries(countByProduct)) {
-    await Product.findByIdAndUpdate(productId, { $inc: { currentStockQty: count } });
+    await changeStock(productId, count);
 
     // Increase quantityOnHand on the Inventory record with the least stock for this product
     const inv = await Inventory.findOne({ productId }).sort({ quantityOnHand: 1 });

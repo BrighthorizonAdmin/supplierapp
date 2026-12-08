@@ -3,6 +3,7 @@ const Invoice = require('../payments/model/Invoice.model');
 const Dealer = require('../dealer/model/Dealer.model');
 const Product = require('../products/model/Product.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const auditService = require('../audit/audit.service');
 
@@ -35,11 +36,7 @@ const createRetailOrder = async (data, userId) => {
   // Deduct currentStockQty for each product in the order
   for (const item of order.items) {
     if (item.productId) {
-      await Product.findByIdAndUpdate(
-        item.productId,
-        [{ $set: { currentStockQty: { $max: [0, { $add: ['$currentStockQty', -item.quantity] }] } } }],
-        { updatePipeline: true }
-      );
+      await changeStock(item.productId, -item.quantity);
     }
   }
 
@@ -179,7 +176,7 @@ const updateRetailOrderStatus = async (orderId, status, userId) => {
   if (status === 'cancelled' && prevStatus !== 'cancelled') {
     for (const item of order.items) {
       if (item.productId) {
-        await Product.findByIdAndUpdate(item.productId, { $inc: { currentStockQty: item.quantity } });
+        await changeStock(item.productId, item.quantity);
       }
     }
   }
