@@ -1,0 +1,65 @@
+// Buvvas CRM — shared CRM data for all CRM screens (leads list, masters, users, prospects).
+// Kept inside the CRM module; nothing outside the CRM reads or writes it.
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { crmApi } from '../crmApi';
+
+const Ctx = createContext(null);
+export const useCrm = () => useContext(Ctx);
+
+// UI state that the mockup keeps between screens (S.nl / S.od): filters, grouping, view, page...
+export const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
+  // list columns (requirement doc: Lead, Email, City, Country, Salesperson, Sales Team; more can be shown)
+  order: ['name', 'email', 'city', 'country', 'sp', 'team', 'product', 'source', 'stage', 'next', 'received', 'created', 'contact', 'phone', 'campaign', 'priority', 'prob'],
+  vis: { name: 1, email: 1, city: 1, country: 1, sp: 1, team: 1 }, cf: {}, cfOn: true, cust: [] };
+
+export const CrmStore = ({ children }) => {
+  const [leads, setLeads] = useState([]);
+  const [leadsLoaded, setLeadsLoaded] = useState(false);
+  const [opps, setOpps] = useState([]);
+  const [oppsLoaded, setOppsLoaded] = useState(false);
+  const [masters, setMasters] = useState({ lists: {}, salespersonTeams: {} });
+  const [users, setUsers] = useState([]);
+  const [prospects, setProspects] = useState([]);
+  const [nl, setNl] = useState(NL0);
+
+  const reloadLeads = useCallback(() => crmApi.leads().then((d) => { setLeads(d); setLeadsLoaded(true); return d; }).catch(() => setLeadsLoaded(true)), []);
+  const reloadOpps = useCallback(() => crmApi.opps().then((d) => { setOpps(d); setOppsLoaded(true); return d; }).catch(() => setOppsLoaded(true)), []);
+  const reloadMasters = useCallback(() => crmApi.masters().then(setMasters).catch(() => {}), []);
+  const reloadProspects = useCallback(() => crmApi.prospects().then(setProspects).catch(() => {}), []);
+
+  useEffect(() => {
+    reloadLeads();
+    reloadOpps();
+    reloadMasters();
+    reloadProspects();
+    crmApi.users().then(setUsers).catch(() => {});
+  }, [reloadLeads, reloadOpps, reloadMasters, reloadProspects]);
+
+  // refresh every minute so "Not started" and activity colours stay current
+  useEffect(() => { const t2 = setInterval(() => { reloadLeads(); reloadOpps(); }, 60000); return () => clearInterval(t2); }, [reloadLeads, reloadOpps]);
+
+  // keep the list in step after a lead is saved on the lead screen
+  const putLead = useCallback((l) => {
+    if (!l || !l._id) return;
+    setLeads((list) => {
+      const slim = { ...l, timeline: undefined };
+      const i = list.findIndex((x) => x._id === l._id);
+      if (i < 0) return [slim, ...list];
+      const n = [...list]; n[i] = { ...n[i], ...slim }; return n;
+    });
+  }, []);
+
+  const putOpp = useCallback((o) => {
+    if (!o || !o._id) return;
+    setOpps((list) => { const slim = { ...o, timeline: undefined, messages: (o.timeline || []).length || 1 }; const i = list.findIndex((x) => x._id === o._id); if (i < 0) return [slim, ...list]; const n = [...list]; n[i] = { ...n[i], ...slim }; return n; });
+  }, []);
+
+  const value = useMemo(() => ({
+    leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp,
+    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters,
+    users, prospects, setProspects, reloadProspects,
+    nl, setNl, patchNl: (p) => setNl((s) => ({ ...s, ...p })),
+  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, users, prospects, reloadProspects, nl]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+};
