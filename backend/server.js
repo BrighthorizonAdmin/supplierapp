@@ -1,140 +1,277 @@
-const path = require('path');
-const fs = require('fs');
-require('dotenv').config({ path: path.join(__dirname, '.env') });
-
+require('express-async-errors');
+const http = require('http');
 const express = require('express');
-const cookieParser = require('cookie-parser');
 const cors = require('cors');
-const connectDB = require('./config/db');
-const authRoutes = require('./routes/authRoutes');
-const testRoutes = require('./routes/testRoutes');
-const employeeRoutes = require('./routes/employeeRoutes');
-const managerRoutes = require('./routes/managerRoutes');
-const scheduleRoutes = require('./routes/scheduleRoutes');
-const claimRoutes = require('./routes/claimRoutes');
-const announcementRoutes = require('./routes/announcementRoutes');
-const helpdeskRoutes = require('./routes/helpdeskRoutes');
-const assetRoutes = require('./routes/assetRoutes');
-const recruitmentRoutes = require('./routes/recruitmentRoutes');
-const onboardingRoutes = require('./routes/onboardingRoutes');
-const payrollRoutes = require('./routes/payrollRoutes');
-const securityRoutes = require('./routes/securityRoutes');
-const accessRoutes = require('./routes/accessRoutes');
-const notificationRoutes = require('./routes/notificationRoutes');
-const reportRoutes = require('./routes/reportRoutes');
+const helmet = require('helmet');
+const morgan = require('morgan');
+const mongoSanitize = require('express-mongo-sanitize');
+const rateLimit = require('express-rate-limit');
+const path = require('path');
 
-if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
-  console.error('JWT_SECRET is missing or shorter than 32 characters. Set a long random value in backend/.env.');
-  process.exit(1);
-}
-if (!process.env.OTP_SECRET || process.env.OTP_SECRET.length < 32) {
-  console.error('OTP_SECRET is missing or shorter than 32 characters. Set a long random value in backend/.env (it keys the password-reset code hashes).');
-  process.exit(1);
-}
+const env = require('./config/env');
+const connectDB = require('./config/db');
+const logger = require('./utils/logger');
+const { initSocket } = require('./websocket/socket');
+const errorMiddleware = require('./middlewares/error.middleware');
+
+// Route imports
+const webhookRoutes = require('./modules/webhooks/webhook.routes');
+const authRoutes = require('./modules/auth/auth.routes');
+const dealerRoutes = require('./modules/dealer/dealer.routes');
+const documentRoutes = require('./modules/dealer/document.routes');
+const productRoutes = require('./modules/products/product.routes');
+const warehouseRoutes = require('./modules/inventory/warehouse.routes');
+const inventoryRoutes = require('./modules/inventory/inventory.routes');
+const orderRoutes = require('./modules/orders/order.routes');
+const retailOrderRoutes = require('./modules/retailOrders/retailOrder.routes');
+const paymentRoutes = require('./modules/payments/payment.routes');
+const invoiceRoutes = require('./modules/payments/invoice.routes');
+const returnRoutes = require('./modules/returns/return.routes');
+const exchangeRoutes = require('./modules/exchanges/exchange.routes');
+const financeRoutes = require('./modules/finance/finance.routes');
+const auditRoutes = require('./modules/audit/audit.routes');
+const notificationRoutes = require('./modules/notifications/notification.routes');
+const dashboardRoutes = require('./modules/dashboard/dashboard.routes');
+const settingsRoutes = require('./modules/settings/settings.routes');
+const roleRoutes = require('./modules/roles/role.routes');
+const marketingLeadRoutes = require('./modules/marketingLeads/marketingLead.routes');
+const { router: supportRoutes, whRouter: supportWebhookRoutes } = require('./modules/support/support.routes');
+const { router: enquiryRoutes, whRouter: enquiryWebhookRoutes } = require('./modules/websiteEnquiries/websiteEnquiry.routes');
+const warrantyRoutes = require('./modules/warranty/warranty.routes');
+const dispatchedUnitRoutes = require('./modules/dispatchedUnits/dispatchedUnit.routes');
+const quoteRoutes          = require('./modules/quotes/quote.routes');
+const categoryRoutes       = require('./modules/categories/category.routes');
+const challanRoutes        = require('./modules/deliveryChallan/deliveryChallan.routes');
+const blogRoutes           = require('./modules/blog/blog.routes');
+const flashSaleRoutes      = require('./modules/flashSale/flashSale.routes');
+const seoRoutes            = require('./modules/seo/seo.routes');
+const productReviewRoutes  = require('./modules/productReviews/productReview.routes');
+const ledgerRoutes         = require('./modules/ledger/ledger.routes');
+const customerLedgerRoutes = require('./modules/customerLedger/customerLedger.routes');
+const crmRoutes            = require('./modules/crm/crm.routes');
 
 const app = express();
-const PORT = Number(process.env.PORT) || 5000;
 
-try { require('./utils/fieldCrypto').assertKey(); } catch (err) {
-  console.error(err.message);
-  process.exit(1);
+// Security headers
+app.use(helmet({
+  contentSecurityPolicy: false, // Disable CSP to allow frontend assets to load
+}));
+
+// Static uploads are public assets (product images) — allow any origin to fetch them.
+// This must come BEFORE the restricted CORS middleware below so the open policy
+// applies to /uploads and the API routes stay protected.
+app.use('/uploads', cors({ origin: '*' }), (req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+}, express.static(env.UPLOAD_PATH));
+
+// Proxy dealer document files to D-BE — mirrors the Vite dev proxy for production.
+// The frontend uses /dealer-uploads/... URLs. In dev, Vite rewrites them to D-BE.
+// In production (built frontend served by S-BE), this route does the same rewrite.
+app.use('/dealer-uploads', cors({ origin: '*' }), async (req, res) => {
+  const axios = require('axios');
+  const DEALER_API_URL = process.env.DEALER_API_URL || 'http://localhost:5000';
+  const targetUrl = `${DEALER_API_URL}/uploads${req.path}`;
+  try {
+    const response = await axios.get(targetUrl, { responseType: 'stream', timeout: 10000 });
+    res.setHeader('Content-Type', response.headers['content-type'] || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    response.data.pipe(res);
+  } catch (err) {
+    console.error('[DealerUploadsProxy] Failed to fetch from D-BE:', err.message);
+    res.status(502).json({ success: false, message: 'Could not fetch dealer document' });
+  }
+});
+
+// ─── WEBHOOK CORS (server-to-server — bypass all origin restrictions) ──────────
+// All webhook endpoints are called by D-BE backend, not a browser.
+// They need: x-webhook-secret (retail invoice, support) and x-api-key (dealership apply).
+// Must be registered BEFORE the general CORS middleware below so it isn't overridden.
+const webhookCors = cors({
+  origin: '*',
+  methods: ['POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'x-webhook-secret', 'x-api-key'],
+});
+app.use('/api/webhooks', webhookCors);
+app.use('/api/dealers/webhook', webhookCors); // dealership application webhook uses this path
+
+// The curated featured-products feed is public; other APIs remain restricted to
+// the configured frontend and local development origins.
+app.use((req, res, next) => {
+  const isFeaturedFeed = req.path === '/api/products/featured';
+  const isPublicSeoPage = req.path === '/api/seo/public';
+  const options = isFeaturedFeed || isPublicSeoPage
+    ? {
+        origin: '*',
+        methods: ['GET', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+      }
+    : {
+        origin: env.isDev
+          ? [env.FRONTEND_URL, 'http://localhost:5001', 'http://127.0.0.1:5001']
+          : env.FRONTEND_URL,
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization', 'x-webhook-secret', 'x-api-key'],
+      };
+  cors(options)(req, res, next);
+});
+
+// Auth rate limit (100 req / 15 min)
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  message: { success: false, message: 'Too many requests, please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+// General API rate limit
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 500,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+app.use('/api/auth', authLimiter);
+app.use('/api', apiLimiter);
+
+// Body parsing
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+// ✅ Register webhooks BEFORE mongoSanitize so payload isn't mutated
+app.use('/api/webhooks', webhookRoutes);
+app.use('/api/webhooks', supportWebhookRoutes);
+app.use('/api/webhooks', enquiryWebhookRoutes);
+
+// NoSQL injection sanitization
+app.use(mongoSanitize());
+
+// HTTP logging
+if (env.isDev) {
+  app.use(morgan('dev'));
 }
 
-app.disable('x-powered-by');
-// Employee records (family rows, photo) need more room than the login requests
-const jsonSmall = express.json({ limit: '10kb' }), jsonLarge = express.json({ limit: '200kb' });
-app.use((req, res, next) => (req.path.startsWith('/api/employees') ? jsonLarge : jsonSmall)(req, res, next));
-app.use(cookieParser());
+// Serve frontend static files
+app.use(express.static(path.join(__dirname, '../frontend/dist')));
 
-// CORS is only needed when the React app calls the API from another origin.
-// The usual setups need none: the Vite dev server proxies /api (same origin for the browser), and in production
-// this server serves the built React app itself. CLIENT_ORIGIN lists any other allowed origins, comma separated.
-// Outside production, the Vite dev server's own origin is allowed by default so a direct VITE_API_BASE_URL also works.
-const isProd = process.env.NODE_ENV === 'production';
-const allowedOrigins = (process.env.CLIENT_ORIGIN || (isProd ? '' : 'http://localhost:5173,http://127.0.0.1:5173'))
-  .split(',').map(s => s.trim()).filter(Boolean);
-if (allowedOrigins.length) {
-  app.use('/api', cors({ origin: allowedOrigins, credentials: true }));
-}
+// Health check
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString(), env: env.NODE_ENV });
+});
 
-// API responses (tokens, user data) must never be cached by the browser or proxies
-app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
-
-// API
-app.get('/api/health', (req, res) => res.json({ success: true, message: 'API is running' }));
+// API Routes
+app.use('/api/support',  supportRoutes);
+app.use('/api/website-enquiries', enquiryRoutes);
+app.use('/api/blog', blogRoutes);
+app.use('/api/seo', seoRoutes);
+app.use('/api/product-reviews', productReviewRoutes);
 app.use('/api/auth', authRoutes);
-app.use('/api/protected', testRoutes);
-app.use('/api/employees', employeeRoutes.employees);
-app.use('/api/documents', employeeRoutes.documents);
-app.use('/api/policies', employeeRoutes.policies);
-app.use('/api/corrections', employeeRoutes.corrections);
-app.use('/api/exits', employeeRoutes.exits);
-app.use('/api/audit-logs', employeeRoutes.auditLogs);
-app.use('/api/manager', managerRoutes.manager);
-app.use('/api/leaves', managerRoutes.leaves);
-app.use('/api/attendance', managerRoutes.attendance);
-app.use('/api/worklogs', managerRoutes.worklogs);
-app.use('/api/tasks', managerRoutes.tasks);
-app.use('/api/performance', managerRoutes.performance);
-app.use('/api/shifts', scheduleRoutes.shifts);
-app.use('/api/holidays', scheduleRoutes.holidays);
-app.use('/api/offices', scheduleRoutes.offices);
-app.use('/api/claims', claimRoutes.claims);
-app.use('/api/announcements', announcementRoutes.announcements);
-app.use('/api/helpdesk', helpdeskRoutes.helpdesk);
-app.use('/api/assets', assetRoutes.assets);
-app.use('/api/recruitment', recruitmentRoutes.recruitment);
-app.use('/api/onboarding', onboardingRoutes.onboarding);
-app.use('/api/payroll', payrollRoutes.payroll);
-app.use('/api/security', securityRoutes.security);
-app.use('/api/access', accessRoutes.access);
-app.use('/api/notifications', notificationRoutes.notifications);
-app.use('/api/reports', reportRoutes.reports);
-app.use('/api', (req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
+app.use('/api/dealers', dealerRoutes);
+app.use('/api/documents', documentRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/flash-sales', flashSaleRoutes);
+app.use('/api/warehouses', warehouseRoutes);
+app.use('/api/inventory', inventoryRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/retail-orders', retailOrderRoutes);
+app.use('/api/payments', paymentRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/returns', returnRoutes);
+app.use('/api/exchanges', exchangeRoutes);
+app.use('/api/finance', financeRoutes);
+app.use('/api/audit', auditRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/roles', roleRoutes);
+app.use('/api/marketing-leads', marketingLeadRoutes);
+app.use('/api/warranty-requests', warrantyRoutes);
+app.use('/api/dispatched-units', dispatchedUnitRoutes);
+app.use('/api/quotes',          quoteRoutes);
+app.use('/api/categories',     categoryRoutes);
+app.use('/api/delivery-challans', challanRoutes);
+app.use('/api/ledger',          ledgerRoutes);
+app.use('/api/customer-ledger', customerLedgerRoutes);
+app.use('/api/crm',             crmRoutes);
 
-// The React app (built with `npm run build` in ../frontend) is served at http://localhost:5000/.
-// /api routes are registered above, so an unknown /api path still gets the JSON 404, never the page.
-const DIST = path.join(__dirname, '..', 'frontend', 'dist');
-const INDEX = path.join(DIST, 'index.html');
-// hashed build files can be cached for a long time; index.html must always be fresh so a new build is picked up
-app.use('/assets', express.static(path.join(DIST, 'assets'), { immutable: true, maxAge: '1y', fallthrough: false }));
-app.use(express.static(DIST, { index: false }));
-app.get('*', (req, res) => {
-  if (!fs.existsSync(INDEX)) {
-    return res.status(503).type('text/plain').send('The React frontend has not been built yet. Run "npm run build" in the frontend folder, or use "npm run dev" there for development (http://localhost:5173).');
-  }
-  res.set('Cache-Control', 'no-cache');
-  return res.sendFile(INDEX);
+// Frontend routing - serve index.html for all non-API routes (React Router support)
+app.get('*', (req, res, next) => {
+  if (req.originalUrl.startsWith('/api')) return next();
+  res.sendFile(path.join(__dirname, '../frontend/dist', 'index.html'));
 });
 
-// Malformed JSON body: 400 instead of a stack trace
-// eslint-disable-next-line no-unused-vars
-app.use((err, req, res, next) => {
-  if (err.type === 'entity.parse.failed') {
-    return res.status(400).json({ success: false, message: 'Request body must be valid JSON' });
-  }
-  if (err.type === 'entity.too.large') {
-    return res.status(413).json({ success: false, message: 'Request body is too large' });
-  }
-  if (err.name === 'ValidationError') {
-    const errors = Object.values(err.errors || {}).map(e => ({ field: e.path, message: e.message }));
-    return res.status(400).json({ success: false, message: errors.length === 1 ? errors[0].message : 'Some fields are not valid', errors });
-  }
-  if (err.status && err.status < 500) {
-    return res.status(err.status).json({ success: false, message: err.message });
-  }
-  console.error(err);
-  return res.status(500).json({ success: false, message: 'Something went wrong. Please try again.' });
+// 404 handler (only for unmatched API routes)
+app.use((req, res) => {
+  res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
 });
 
-connectDB().then(() => {
-  app.listen(PORT, () => {
-    require('./controllers/reportController').startScheduler(); // scheduled reports (emails only when NOTIFY_EMAIL_ENABLED=true and SMTP is set)
-    console.log(`Server running at http://localhost:${PORT}`);
-    console.log(`Login API:        POST http://localhost:${PORT}/api/auth/login`);
-    const { emailConfigured, smsConfigured, devConsole } = require('./services/notify');
-    const status = on => (on ? 'configured' : devConsole() ? 'NOT configured (dev: reset codes print in this terminal)' : 'NOT configured');
-    console.log(`Password reset by email (SMTP): ${status(emailConfigured())}`);
-    console.log(`Password reset by SMS (Twilio): ${status(smsConfigured())}`);
+// Centralized error handler
+app.use(errorMiddleware);
+
+/**
+ * Seed default roles if the Role collection is empty.
+ * Runs once on startup so existing deployments retain their access without manual setup.
+ */
+const seedDefaultRoles = async () => {
+  const Role = require('./modules/roles/role.model');
+  const { DEFAULT_ROLES } = require('./utils/permissions');
+
+  const count = await Role.countDocuments();
+  if (count === 0) {
+    await Role.insertMany(DEFAULT_ROLES);
+    logger.info('Default roles seeded successfully');
+    return;
+  }
+
+  const seoManagerRole = DEFAULT_ROLES.find((role) => role.name === 'seo-manager');
+  const existingSeoManagerRole = await Role.findOne({ name: seoManagerRole.name });
+  if (!existingSeoManagerRole) {
+    await Role.create(seoManagerRole);
+    logger.info('SEO Manager role seeded successfully');
+  }
+
+  // Roles created before a permission group existed get its new permissions here.
+  const addMissingPermissions = async (role, defaults, prefixes) => {
+    if (!role || !defaults) return;
+    const missing = defaults.permissions.filter(
+      (permission) => prefixes.some((prefix) => permission.startsWith(prefix)) && !role.permissions.includes(permission)
+    );
+    if (!missing.length) return;
+    role.permissions.push(...missing);
+    await role.save();
+    logger.info(`Added ${missing.join(', ')} to the ${role.name} role`);
+  };
+
+  const adminRole = await Role.findOne({ name: 'admin', isSystem: true });
+  const defaultAdminRole = DEFAULT_ROLES.find((role) => role.name === 'admin');
+  await addMissingPermissions(adminRole, defaultAdminRole, ['seo:', 'reviews:']);
+  await addMissingPermissions(existingSeoManagerRole, seoManagerRole, ['reviews:']);
+};
+
+// Bootstrap
+const startServer = async () => {
+  await connectDB();
+  await seedDefaultRoles();
+  const httpServer = http.createServer(app);
+  initSocket(httpServer);
+
+  httpServer.listen(env.PORT, () => {
+    logger.info(`Server running on port ${env.PORT} [${env.NODE_ENV}]`);
+    logger.info(`Health: http://localhost:${env.PORT}/health`);
   });
-});
+
+  process.on('unhandledRejection', (err) => {
+    logger.error(`Unhandled Rejection: ${err.message}`);
+    httpServer.close(() => process.exit(1));
+  });
+};
+
+if (require.main === module) {
+  startServer();
+}
+
+module.exports = app;

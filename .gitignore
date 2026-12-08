@@ -1,6 +1,10 @@
 node_modules/
+dist/
 .env
 *.log
-frontend/dist/
-frontend/.env
-frontend/.env.local
+logs/
+uploads/documents/*
+uploads/products/*
+!uploads/documents/.gitkeep
+!uploads/products/.gitkeep
+.DS_Store

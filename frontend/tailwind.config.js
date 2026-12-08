@@ -1,23 +1,31 @@
-/* Same theme as the tailwind.config block in the original index.html. */
+/** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
       colors: {
-        canvas: 'rgb(var(--canvas) / <alpha-value>)',
-        surface: 'rgb(var(--surface) / <alpha-value>)',
-        ink: 'rgb(var(--ink) / <alpha-value>)',
-        muted: 'rgb(var(--muted) / <alpha-value>)',
-        line: 'rgb(var(--line) / <alpha-value>)',
-        side: 'rgb(var(--side) / <alpha-value>)',
-        acc: 'rgb(var(--acc) / <alpha-value>)',
-        accfg: 'rgb(var(--acc-fg) / <alpha-value>)'
+        primary: {
+          50: '#eff6ff',
+          100: '#dbeafe',
+          200: '#bfdbfe',
+          300: '#93c5fd',
+          400: '#60a5fa',
+          500: '#3b82f6',
+          600: '#2563eb',
+          700: '#1d4ed8',
+          800: '#1e40af',
+          900: '#1e3a8a',
+        },
+        sidebar: '#0f2744',
       },
       fontFamily: {
-        display: ['Geist', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-        body: ['Geist', '-apple-system', 'BlinkMacSystemFont', '"Segoe UI"', 'sans-serif'],
-        mono: ['"Geist Mono"', '"SF Mono"', 'ui-monospace', 'monospace']
-      }
-    }
-  }
+        sans: ['Geist', 'Inter', 'system-ui', 'sans-serif'],
+      },
+      borderRadius: {
+        '2xl': '1rem',
+        '3xl': '1.25rem',
+      },
+    },
+  },
+  plugins: [],
 };
