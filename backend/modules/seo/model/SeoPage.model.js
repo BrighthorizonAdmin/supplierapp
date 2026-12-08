@@ -64,6 +64,21 @@ const homeContentSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// Category blog: an article the SEO team writes for one product category
+// (/products/<category>). The website shows it below that category's products.
+const categoryBlogSchema = new mongoose.Schema(
+  {
+    title: { type: String, trim: true, maxlength: 160, default: '' },
+    author: { type: String, trim: true, maxlength: 80, default: '' },
+    excerpt: { type: String, trim: true, maxlength: 500, default: '' },
+    coverImageUrl: { type: String, trim: true, maxlength: 2048, default: '' },
+    coverImageAlt: { type: String, trim: true, maxlength: 250, default: '' },
+    contentHtml: { type: String, default: '' },
+    publishedAt: { type: Date },
+  },
+  { _id: false }
+);
+
 const seoPageSchema = new mongoose.Schema(
   {
     pageName: { type: String, required: true, trim: true, maxlength: 120 },
@@ -92,6 +107,7 @@ const seoPageSchema = new mongoose.Schema(
     pageSections: { type: [pageSectionSchema], default: [] },
     homeContent: { type: homeContentSchema, default: undefined },
     contentHtml: { type: String, default: '' },
+    categoryBlog: { type: categoryBlogSchema, default: null },
     status: { type: String, enum: ['draft', 'published'], default: 'draft' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

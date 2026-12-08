@@ -6,6 +6,7 @@ import Pagination from '../../../components/ui/Pagination';
 import { Plus, Search, Package, Pencil, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight } from 'lucide-react';
 import { getProductImageUrl } from '../../../utils/productImage';
 import { productDescriptionText } from '../../../utils/productDescription';
+import { STOCK_STATUS_META, getStockStatus } from '../../../utils/stockLevels';
 
 // Build a URL from a single image object (handles Windows backslashes, leading "./")
 const buildSrc = getProductImageUrl;
@@ -90,29 +91,16 @@ const ImageCarousel = ({ srcs, name }) => {
 //   No Stock  → currentStockQty <= 0
 //   Low Stock → > 0 but ≤ 25% of openingStockQty (or ≤ 10 when no opening qty set)
 //   In Stock  → everything else
-const getStockStatus = (cur = 0, open = 0) => {
-  if (cur === 0) return 'no-stock';
-  if (open > 0 && cur <= open * 0.25) return 'low-stock';
-  if (open === 0 && cur <= 10) return 'low-stock';
-  return 'in-stock';
-};
-
 const StockBadge = ({ product }) => {
-  const cur = product.currentStockQty ?? 0;
-  const open = product.openingStockQty ?? 0;
-  const status = getStockStatus(cur, open);
-
-  const label = status === 'no-stock' ? 'Out of Stock' : status === 'low-stock' ? 'Low Stock' : 'In Stock';
-  const cls = status === 'no-stock' ? 'badge-red' : status === 'low-stock' ? 'badge-yellow' : 'badge-green';
-
-  return <span className={cls}>{label}</span>;
+  const meta = STOCK_STATUS_META[getStockStatus(product.currentStockQty)];
+  return <span className={meta.badge} title={meta.rule}>{meta.label}</span>;
 };
 
 const ProductCard = ({ product, onEdit, onToggleStatus, togglingId }) => {
   const srcs = getImageSrcs(product);
   const cur = product.currentStockQty ?? 0;
   const open = product.openingStockQty ?? 0;
-  const status = getStockStatus(cur, open);
+  const status = getStockStatus(cur);
   const isActive = product.isActive !== false;
   const isToggling = togglingId === product._id;
   const description = productDescriptionText(product.description);

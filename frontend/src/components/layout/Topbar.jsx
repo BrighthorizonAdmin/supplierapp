@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Mail, Shield, Hash, CheckCheck } from 'lucide-react';
+import { Bell, LogOut, Mail, Shield, Hash, CheckCheck, KeyRound, Search } from 'lucide-react';
 import { logout } from '../../features/auth/authSlice';
 import {
   fetchNotifications,
@@ -10,6 +10,7 @@ import {
 } from '../../features/notifications/notificationSlice';
 import toast from 'react-hot-toast';
 import { useState, useRef, useEffect } from 'react';
+import CommandPalette from './CommandPalette';
  
 const ROLE_LABELS = {
   'super-admin': 'Super Admin',
@@ -35,6 +36,7 @@ const TYPE_COLORS = {
 const getNotificationRoute = (n) => {
   const entityType = n.relatedEntity?.entityType?.toLowerCase();
   const type = n.type?.toLowerCase();
+  if (entityType === 'crmlead' && n.relatedEntity?.entityId) return `/crm/leads/${n.relatedEntity.entityId}`;
   if (entityType === 'inventory' || type === 'warning') return '/inventory';
   if (entityType === 'supportticket' || entityType === 'support_ticket' || type === 'info' || type === 'support') return '/support';
   if (entityType === 'dealer' || type === 'dealer') return '/onboarding';
@@ -62,6 +64,7 @@ const Topbar = () => {
  
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
  
   const dropdownRef = useRef(null);
   const notifRef = useRef(null);
@@ -93,8 +96,18 @@ const Topbar = () => {
         setNotifOpen(false);
       }
     };
+    const handleShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleShortcut);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleShortcut);
+    };
   }, []);
  
   useEffect(() => {
@@ -112,7 +125,15 @@ const Topbar = () => {
  
   return (
     <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 flex-shrink-0 shadow-sm">
-      <div />
+      {/* Page search (Ctrl K) */}
+      <button
+        onClick={() => setSearchOpen(true)}
+        className="flex w-64 items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-400 transition-colors hover:border-slate-300"
+      >
+        <Search size={15} />
+        <span className="flex-1 text-left">Search pages…</span>
+        <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-500">Ctrl K</kbd>
+      </button>
  
       <div className="flex items-center gap-3">
         {/* Notification bell */}
@@ -267,6 +288,14 @@ const Topbar = () => {
                 </div>
               </div>
  
+              <button
+                onClick={() => { setDropdownOpen(false); navigate('/changePassword'); }}
+                className="w-full flex items-center gap-2 px-4 py-3 text-sm text-slate-700 border-b border-slate-100 hover:bg-slate-50 transition-colors"
+              >
+                <KeyRound size={14} />
+                Change password
+              </button>
+
               {/* Logout */}
               <button
                 onClick={handleLogout}
@@ -279,6 +308,7 @@ const Topbar = () => {
           )}
         </div>
       </div>
+      {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
     </header>
   );
 };

@@ -1,4 +1,5 @@
 const fs = require('fs');
+const mongoose = require('mongoose');
 const path = require('path');
 const axios = require('axios');
 const sanitizeHtml = require('sanitize-html');
@@ -13,22 +14,94 @@ const { emitToRole } = require('../../websocket/socket');
 const { PRODUCT_CREATED, PRODUCT_UPDATED } = require('../../websocket/events');
 const logger = require('../../utils/logger');
 
+// Descriptions may use sub-headings (H2/H3) and links — internal paths such as
+// /products/receipt-printers or full http(s) URLs.
 const productDescriptionOptions = {
-  allowedTags: ['b', 'br', 'em', 'i', 'li', 'ol', 'p', 's', 'strong', 'u', 'ul'],
-  allowedAttributes: {},
+  allowedTags: ['a', 'b', 'br', 'em', 'h2', 'h3', 'i', 'li', 'ol', 'p', 's', 'strong', 'u', 'ul'],
+  allowedAttributes: { a: ['href', 'target', 'rel'] },
+  allowedSchemes: ['http', 'https', 'mailto', 'tel'],
+  allowedSchemesAppliedToAttributes: ['href'],
+  allowProtocolRelative: false,
+  transformTags: {
+    a: (tagName, attribs) => {
+      const href = String(attribs.href || '').trim();
+      const external = /^https?:\/\//i.test(href) && !/^https?:\/\/(www\.)?buvvas\.com/i.test(href);
+      return {
+        tagName,
+        attribs: external ? { href, target: '_blank', rel: 'noopener noreferrer' } : { href },
+      };
+    },
+  },
 };
 
 const sanitizeProductDescription = (description) => (
   typeof description === 'string'
     ? sanitizeHtml(
       description.replace(
-        /&lt;(\/?)(p|ul|ol|li|strong|b|em|i|u|br)\b([\s\S]*?)&gt;/gi,
+        /&lt;(\/?)(p|ul|ol|li|strong|b|em|i|u|br|h2|h3|a)\b([\s\S]*?)&gt;/gi,
         '<$1$2$3>'
       ),
       productDescriptionOptions
     )
     : description
 );
+
+// SEO + FAQ fields from the product form: trimmed, empty FAQs dropped.
+const SEO_LIMITS = { metaTitle: 70, metaDescription: 320, h1: 160, h2: 200 };
+const normalizeProductContent = (data) => {
+  const out = {};
+  if (data.seo !== undefined) {
+    const seo = data.seo && typeof data.seo === 'object' ? data.seo : {};
+    out.seo = {};
+    Object.entries(SEO_LIMITS).forEach(([key, max]) => {
+      const value = typeof seo[key] === 'string' ? seo[key].trim() : '';
+      if (value.length > max) throw new AppError(`SEO ${key} must be ${max} characters or fewer`, 400);
+      out.seo[key] = value;
+    });
+  }
+  if (data.faqs !== undefined) {
+    if (!Array.isArray(data.faqs)) throw new AppError('FAQs must be a list', 400);
+    if (data.faqs.length > 30) throw new AppError('A product can have at most 30 FAQs', 400);
+    out.faqs = data.faqs
+      .map((f) => ({ question: String(f?.question || '').trim(), answer: String(f?.answer || '').trim() }))
+      .filter((f) => f.question || f.answer);
+    if (out.faqs.some((f) => !f.question || !f.answer)) {
+      throw new AppError('Each FAQ needs both a question and an answer', 400);
+    }
+  }
+  if (data.technicalSpecs !== undefined) {
+    if (!Array.isArray(data.technicalSpecs)) throw new AppError('Technical specifications must be a list', 400);
+    if (data.technicalSpecs.length > 100) throw new AppError('A product can have at most 100 specification rows', 400);
+    out.technicalSpecs = data.technicalSpecs
+      .map((s) => ({
+        key: String(s?.key || '').trim().slice(0, 120),
+        value: String(s?.value ?? '').trim().slice(0, 500),
+        unit: String(s?.unit || '').trim().slice(0, 30),
+      }))
+      .filter((s) => s.key || s.value);
+    if (out.technicalSpecs.some((s) => !s.key)) {
+      throw new AppError('Each specification needs a name (e.g. "Print speed")', 400);
+    }
+  }
+  return out;
+};
+
+// Products that already have technical specifications, so the form can copy a
+// product's specs or reuse the spec names of its category. Same category first.
+const getSpecSources = async ({ category, excludeId } = {}) => {
+  const filter = { 'technicalSpecs.0': { $exists: true } };
+  if (excludeId && mongoose.Types.ObjectId.isValid(excludeId)) filter._id = { $ne: excludeId };
+  const products = await Product.find(filter)
+    .select('name category technicalSpecs updatedAt')
+    .sort({ updatedAt: -1 })
+    .limit(300)
+    .lean();
+  if (!category) return products;
+  return [
+    ...products.filter((p) => p.category === category),
+    ...products.filter((p) => p.category !== category),
+  ];
+};
 
 // Recompute image URLs from the stored path so legacy records use the current server URL.
 const resolveImageUrl = (img) => {
@@ -122,8 +195,10 @@ const assertUniqueName = async (name, excludeId) => {
 const createProduct = async (data, userId) => {
   await assertUniqueName(data.name);
   // Seed currentStockQty from openingStockQty so live stock starts at the opening value
+  const { imageAltTexts: _alts, ...rest } = data;
   const payload = {
-    ...data,
+    ...rest,
+    ...normalizeProductContent(data),
     description: sanitizeProductDescription(data.description),
     aboutProduct: sanitizeProductDescription(data.aboutProduct),
     createdBy: userId,
@@ -164,7 +239,7 @@ const getProducts = async (query = {}) => {
 
 const getFeaturedProducts = async () => {
   const products = await Product.find({ isActive: true, isFeatured: true })
-    .select('name description aboutProduct category subCategory brand sku buvvasPrice mrp warrantyPeriod specifications images interfaceGroups tags isActive isFeatured')
+    .select('name description aboutProduct category subCategory brand sku buvvasPrice mrp warrantyPeriod specifications technicalSpecs images interfaceGroups tags isActive isFeatured seo faqs')
     .sort({ updatedAt: -1 })
     .lean();
 
@@ -183,8 +258,18 @@ const updateProduct = async (id, updates, userId) => {
 
   const before = { name: product.name, basePrice: product.basePrice, isActive: product.isActive };
 
-  // openingStockQty is immutable after creation — strip it from any update payload
-  const { openingStockQty: _ignored, ...safeUpdates } = updates;
+  // openingStockQty is immutable after creation — strip it from any update payload.
+  // Images are managed by their own endpoints; only their alt text is editable here.
+  const { openingStockQty: _ignored, images: _images, imageAltTexts, ...rawUpdates } = updates;
+  const safeUpdates = { ...rawUpdates, ...normalizeProductContent(rawUpdates) };
+  if (imageAltTexts && typeof imageAltTexts === 'object') {
+    product.images.forEach((img) => {
+      if (Object.prototype.hasOwnProperty.call(imageAltTexts, img.fileName)) {
+        img.altText = String(imageAltTexts[img.fileName] || '').trim().slice(0, 250);
+      }
+    });
+    product.markModified('images');
+  }
   if (safeUpdates.description !== undefined) {
     safeUpdates.description = sanitizeProductDescription(safeUpdates.description);
   }
@@ -280,6 +365,8 @@ const getCategories = async () => {
 };
 
 module.exports = {
+  normalizeProductContent,
+  sanitizeProductDescription,
   createProduct, getProducts, getFeaturedProducts, getProductById, updateProduct,
-  deleteProduct, addProductImage, deleteProductImage, setPrimaryImage, getCategories,
+  deleteProduct, addProductImage, deleteProductImage, setPrimaryImage, getCategories, getSpecSources,
 };

@@ -46,6 +46,11 @@ const UserManagementPage = () => {
     setEditingId(null);
   };
 
+  const cancelEdit = () => {
+    setForm({ name: '', email: '', password: '', role: [] });
+    setEditingId(null);
+  };
+
   const handleEdit = (user) => {
     setForm({
       name: user.name,
@@ -132,6 +137,14 @@ const UserManagementPage = () => {
         >
           {editingId ? 'Update User' : 'Create User'}
         </button>
+        {editingId && (
+          <button
+            onClick={cancelEdit}
+            className="mt-4 ml-2 border px-4 py-2 rounded"
+          >
+            Cancel
+          </button>
+        )}
       </div>
 
       <div>

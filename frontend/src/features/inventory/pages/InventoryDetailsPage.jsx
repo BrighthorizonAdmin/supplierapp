@@ -4,6 +4,7 @@ import { useSelector } from 'react-redux';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
+import { LOW_STOCK_THRESHOLD, STOCK_STATUS_META, getStockStatus, stockHint } from '../../../utils/stockLevels';
 import { productDescriptionText } from '../../../utils/productDescription';
  
 const InventoryDetailsPage = () => {
@@ -116,8 +117,7 @@ console.log(isSuperAdmin)
   const prod = data.productId || {};
   const availableQty = Math.max(0, data.currentStockQty || 0);
   const stockValue = prod.basePrice ? prod.basePrice * availableQty : null;
-  const lowStockThreshold = data.openingStockQty ? Math.floor((data.openingStockQty || 0) * 0.2) : null;
-  const lowStockEnabled = lowStockThreshold != null && availableQty <= lowStockThreshold && availableQty > 0;
+  const stockStatus = getStockStatus(availableQty);
   const purchasePrice = prod.purchasePrice ?? prod.basePrice ?? 0;
   const gstRate = prod.taxRate != null ? `${prod.taxRate}%` : '—';
   const showOnline = prod.showOnline ? 'Yes' : 'No';
@@ -181,13 +181,12 @@ console.log(isSuperAdmin)
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
                 <p className="text-xs text-slate-500">Low Stock Quantity</p>
-                <p className="font-medium text-slate-800">{lowStockThreshold != null ? lowStockThreshold.toLocaleString('en-IN') : '—'}</p>
+                <p className="font-medium text-slate-800">{LOW_STOCK_THRESHOLD} pieces or fewer</p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs text-slate-500">Low Stock Warning</p>
-                <p className={`font-medium ${lowStockEnabled ? 'text-emerald-600' : 'text-slate-500'}`}>
-                  {lowStockEnabled ? 'Enabled' : 'Disabled'}
-                </p>
+                <p className="text-xs text-slate-500">Stock Status</p>
+                <p><span className={STOCK_STATUS_META[stockStatus].badge}>{STOCK_STATUS_META[stockStatus].label}</span></p>
+                <p className="text-xs text-slate-500">{stockHint(availableQty)}</p>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">

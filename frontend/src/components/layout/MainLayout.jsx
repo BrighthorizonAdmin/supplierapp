@@ -1,13 +1,25 @@
+import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import Sidebar from './Sidebar';
 import Topbar from './Topbar';
 import Footer from './Footer';
 import { useSocketEvents } from '../../hooks/useSocketEvents';
+import { usePermission } from '../../routes/ProtectedRoute';
+import { fetchKPIs } from '../../features/dashboard/dashboardSlice';
 
 const MainLayout = () => {
+  const dispatch = useDispatch();
   const sidebarOpen = useSelector((s) => s.ui.sidebarOpen);
+  const hasKpis = useSelector((s) => Boolean(s.dashboard.kpis));
+  const { hasPermission } = usePermission();
+  const canReadDashboard = hasPermission('dashboard:read');
   useSocketEvents(); // Connect socket and listen to events
+
+  // Sidebar counts (pending KYC, returns, tickets…) come from the dashboard KPIs.
+  useEffect(() => {
+    if (canReadDashboard && !hasKpis) dispatch(fetchKPIs());
+  }, [canReadDashboard, hasKpis, dispatch]);
 
   return (
     <div className="flex h-screen overflow-hidden bg-slate-50 print:block print:h-auto print:overflow-visible">

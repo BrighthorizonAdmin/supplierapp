@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import {
@@ -7,11 +7,12 @@ import {
   TrendingUp, TrendingDown, Package, BarChart2, ChevronDown, Plus, X, Tag,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { fetchInventory, fetchInventoryStats, fetchWarehouses, adjustStock, editStockWithSerials, setStockQuantity } from '../inventorySlice';
+import { fetchInventory, fetchInventoryStats, fetchWarehouses, adjustStock, editStockWithSerials } from '../inventorySlice';
 import { fetchProducts } from '../../products/productSlice';
 import Pagination from '../../../components/ui/Pagination';
 import { format } from 'date-fns';
 import api from '../../../services/api';
+import { LOW_STOCK_THRESHOLD, STOCK_STATUS_META, getStockStatus, stockHint } from '../../../utils/stockLevels';
 
 const fmtNum = (n) => {
   if (!n && n !== 0) return '—';
@@ -23,33 +24,19 @@ const fmtCurrency = (n) => (n != null ? `₹${Number(n).toLocaleString('en-IN')}
 
 const DONUT_COLORS = ['#22c55e', '#f59e0b', '#ef4444'];
 
-const stockStatus = (item) => {
-  const cur = item.currentStockQty ?? 0;
-  const open = item.openingStockQty ?? 0;
-  if (cur === 0) return 'out-of-stock';
-  if (open > 0 && cur <= open * 0.25) return 'low stock';
-  return 'in stock';
-};
+// Status from the product's live stock: 0 = out of stock, 1–15 = low stock, more = in stock.
+const stockStatus = (item) => getStockStatus(item.currentStockQty);
 
 const StockChip = ({ item }) => {
-  const s = stockStatus(item);
-  if (s === 'out-of-stock') return <span className="badge-red">Out of Stock</span>;
-  if (s === 'low stock') return <span className="badge-yellow">Low Stock</span>;
-  return <span className="badge-green">In-Stock</span>;
-};
-
-const forecastLabel = (item) => {
-  const s = stockStatus(item);
-  if (s === 'out of stock') return 'Replenishment Required';
-  if (s === 'low stock') return 'Projected to Spike – order soon';
-  return 'Stable Demand – next 30 days';
+  const meta = STOCK_STATUS_META[stockStatus(item)];
+  return <span className={meta.badge}>{meta.label}</span>;
 };
 
 const STOCK_TABS = [
-  { id: '', label: 'All Items' },
-  { id: 'low-stock', label: 'Low Stock' },
-  { id: 'high-stock', label: 'High Stock' },
-  { id: 'out-of-stock', label: 'Out of Stock' },
+  { id: '', label: 'All Items', countKey: 'totalSKUs' },
+  { id: 'in-stock', label: 'In Stock', countKey: 'inStockCount' },
+  { id: 'low-stock', label: 'Low Stock', countKey: 'lowStockCount' },
+  { id: 'out-of-stock', label: 'Out of Stock', countKey: 'outOfStockCount' },
 ];
 
 const StatCard = ({ label, value, sub, subIcon: SubIcon, icon: Icon, iconBg, badge, badgeCls }) => (
@@ -171,9 +158,12 @@ const AddStockModal = ({ warehouses, onClose, onSubmit, saving }) => {
   );
 };
 
-const TagInput = ({ tags, onChange }) => {
-  const [inputValue, setInputValue] = useState('');
+const TagInput = ({ tags, onChange, onPendingChange }) => {
+  const [inputValue, setInputValueState] = useState('');
   const inputRef = useRef(null);
+  // Tell the parent about a serial that is typed but not yet committed with Enter/comma,
+  // so it still counts toward the new stock and is saved on submit.
+  const setInputValue = (v) => { setInputValueState(v); onPendingChange?.(v); };
 
   const normalizeTag = (raw) => ({
     value: raw.trim().toUpperCase(),
@@ -185,7 +175,7 @@ const TagInput = ({ tags, onChange }) => {
     const v = raw.trim().toUpperCase();
     if (!v) return;
     setInputValue('');
-    if (tags.includes(v)) { toast.error(`"${v}" already added`); return; }
+    if (tags.some((t) => (typeof t === 'string' ? t : t.value) === v)) { toast.error(`"${v}" already added`); return; }
     onChange([...tags, v]);
   };
 
@@ -230,6 +220,7 @@ const TagInput = ({ tags, onChange }) => {
           onChange={handleChange}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
+          onBlur={() => addTag(inputValue)}
           placeholder="Press enter or add a comma after each serial"
           className="flex-1 text-sm text-slate-700 placeholder-slate-400 outline-none bg-transparent"
         />
@@ -273,34 +264,42 @@ const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
   const origCurrentQty = item.currentStockQty ?? 0;
 
   const [tags, setTags] = useState([]);
-  const [stockQuantity, setStockQuantityValue] = useState(String(origCurrentQty));
+  // A serial typed in the box but not yet confirmed with Enter/comma still counts.
+  const [pendingSerial, setPendingSerial] = useState('');
+  const pendingValue = pendingSerial.trim().toUpperCase();
+  const tagValue = (t) => (typeof t === 'string' ? t : t.value);
+  const hasPending = Boolean(pendingValue) && !tags.some((t) => tagValue(t) === pendingValue);
+  const allTags = hasPending ? [...tags, pendingValue] : tags;
+  // Stock only changes when serial numbers are assigned: each new serial adds one unit.
+  const delta = allTags.length;
+  const newStockQty = origCurrentQty + delta;
   const [loadingExist, setLoadingExist] = useState(true);
-  const [existingCount, setExistingCount] = useState(0);
+  const [existingSerials, setExistingSerials] = useState([]);
+  const existingCount = existingSerials.length;
 
   useEffect(() => {
     if (!prod._id) { setLoadingExist(false); return; }
     api.get(`/dispatched-units/in-stock?productId=${prod._id}`)
-      .then(({ data }) => setExistingCount((data.data || []).length))
-      .catch(() => setExistingCount(0))
+      .then(({ data }) => setExistingSerials((data.data || []).map((u) => u.serialNumber).filter(Boolean)))
+      .catch(() => setExistingSerials([]))
       .finally(() => setLoadingExist(false));
   }, [prod._id]);
 
-  const newStockQty = stockQuantity === '' ? NaN : Number(stockQuantity);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!Number.isInteger(newStockQty) || newStockQty < 0) return;
+    // No serials assigned → nothing to update.
+    if (allTags.length === 0) { onClose(); return; }
     const result = await onSubmit({
       productId: prod._id,
       warehouseId: item.warehouseId?._id || null,
-      stockQuantity: newStockQty,
+      stockQuantity: allTags.length,
       // send array of objects so backend can store per-serial dates
-      serialNumbers: tags.map((tag) => (typeof tag === 'string'
+      serialNumbers: allTags.map((tag) => (typeof tag === 'string'
         ? { serialNumber: tag, dispatchedAt: new Date().toISOString() }
         : { serialNumber: tag.value, dispatchedAt: tag.dateISO || new Date().toISOString() })),
       productName: prod.name,
     });
-    if (result === false) setTags([]);
+    if (result === false) { setTags([]); setPendingSerial(''); }
   };
 
   return (
@@ -321,30 +320,48 @@ const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <p className="text-xs text-slate-400 mb-0.5">Current Stock</p>
-              <span className="text-lg font-bold text-slate-800">{origCurrentQty}</span>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+              <p className="mb-0.5 text-xs text-slate-500">Current stock</p>
+              <div className="flex items-baseline gap-2">
+                <span className="text-lg font-bold tabular-nums text-slate-800">{origCurrentQty}</span>
+                {delta !== 0 && (
+                  <span className={`rounded-md px-1.5 py-0.5 text-sm font-bold tabular-nums ${
+                    delta > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'
+                  }`}>
+                    {delta > 0 ? `+${delta}` : delta}
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <label htmlFor="edit-stock-quantity" className="text-xs text-slate-400 mb-0.5 block">New Stock (units)</label>
-              <input
-                id="edit-stock-quantity"
-                type="number"
-                min="0"
-                step="1"
-                required
-                value={stockQuantity}
-                onChange={(e) => setStockQuantityValue(e.target.value)}
-                className="w-full bg-transparent text-lg font-bold text-slate-800 outline-none"
-              />
+            <div className="rounded-xl border border-primary-200 bg-primary-50/60 px-3 py-2.5">
+              <p className="mb-0.5 text-xs text-slate-500">New stock</p>
+              <span className="text-lg font-bold tabular-nums text-slate-900">{newStockQty}</span>
             </div>
           </div>
+          <p className={`rounded-lg px-3 py-2 text-sm font-medium ${
+            delta > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-50 text-slate-500'
+          }`}>
+            {delta > 0
+              ? `+${delta} unit${delta === 1 ? '' : 's'} will be added — stock goes from ${origCurrentQty} to ${newStockQty}`
+              : 'Stock increases only when serial numbers are added below'}
+          </p>
           {!loadingExist && (
-            <p className="text-xs text-slate-400 -mt-2">
-              {existingCount > 0
-                ? `${existingCount} serial${existingCount !== 1 ? 's' : ''} already registered`
-                : 'No serials registered yet'}
-            </p>
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-slate-600">
+                {existingCount > 0
+                  ? `Registered serials (${existingCount})`
+                  : 'No serials registered yet'}
+              </p>
+              {existingCount > 0 && (
+                <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                  {existingSerials.map((sn) => (
+                    <span key={sn} className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono text-xs font-medium text-slate-700">
+                      {sn}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Serial Numbers */}
@@ -355,12 +372,12 @@ const EditStockModal = ({ item, onClose, onSubmit, saving }) => {
                 <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-primary-600" />
               </div>
             ) : (
-              <TagInput tags={tags} onChange={setTags} />
+              <TagInput tags={tags} onChange={setTags} onPendingChange={setPendingSerial} />
             )}
             {tags.length > 0 && (
               <p className="text-xs mt-1 font-medium text-slate-500">
                 {tags.length} serial{tags.length !== 1 ? 's' : ''} entered
-                {' · set the final unit count above'}
+                {' · included in the new stock above'}
               </p>
             )}
           </div>
@@ -385,7 +402,9 @@ const InventoryPage = () => {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
-  const [stockTab, setStockTab] = useState('');
+  // The stock filter lives in the URL so dashboard alerts can link straight to it
+  const [searchParams, setSearchParams] = useSearchParams();
+  const stockTab = STOCK_TABS.find((t) => t.id === searchParams.get('status'))?.id || '';
   const [warehouseId, setWarehouseId] = useState('');
   const [category, setCategory] = useState('');
   const [showModal, setShowModal] = useState(false);
@@ -446,7 +465,12 @@ const InventoryPage = () => {
     ? Math.round((stats.fastMovingCount / stats.totalSKUs) * 100)
     : 0;
 
-  const switchTab = (id) => { setStockTab(id); setPage(1); };
+  const switchTab = (id) => {
+    const next = new URLSearchParams(searchParams);
+    if (id) next.set('status', id); else next.delete('status');
+    setSearchParams(next, { replace: true });
+    setPage(1);
+  };
 
   const handleAdjustStock = async (form) => {
     setAdjusting(true);
@@ -461,12 +485,12 @@ const InventoryPage = () => {
   const handleEditStock = async (form) => {
     setEditSaving(true);
 
-    // Register serials separately; the quantity update below sets the exact final stock count.
+    // Register serial numbers — stock goes up by one unit per serial.
     if (form.serialNumbers.length > 0) {
       const res = await dispatch(editStockWithSerials({
         productId: form.productId,
         warehouseId: form.warehouseId,
-        stockQuantity: 0,
+        stockQuantity: form.serialNumbers.length,
         serialNumbers: form.serialNumbers,
         productName: form.productName,
       }));
@@ -479,17 +503,6 @@ const InventoryPage = () => {
         setEditSaving(false);
         return false;
       }
-    }
-
-    const stockRes = await dispatch(setStockQuantity({
-      productId: form.productId,
-      warehouseId: form.warehouseId,
-      stockQuantity: form.stockQuantity,
-    }));
-    if (stockRes.error) {
-      toast.error(stockRes.payload || 'Failed to update stock quantity');
-      setEditSaving(false);
-      return false;
     }
 
     setEditSaving(false);
@@ -509,8 +522,7 @@ const InventoryPage = () => {
     const rows = list.map((item) => {
       const prod = item.productId || {};
       const wh = item.warehouseId || {};
-      const s = stockStatus(item);
-      const status = s === 'no-stock' ? 'Out of Stock' : s === 'low-stock' ? 'Low Stock' : 'In Stock';
+      const status = STOCK_STATUS_META[stockStatus(item)].label;
       return [
         prod.name || '—', prod.productCode || '—', prod.category || '—',
         wh.name || '—',
@@ -672,7 +684,7 @@ const InventoryPage = () => {
           </div>
 
           {/* Tabs */}
-          <div className="flex items-center border-b border-slate-100 overflow-x-auto">
+          <div className="flex min-w-0 items-center border-b border-slate-100 overflow-x-auto">
             {STOCK_TABS.map((tab) => (
               <button
                 key={tab.id}
@@ -682,7 +694,7 @@ const InventoryPage = () => {
                   : 'border-transparent text-slate-500 hover:text-slate-800'
                   }`}
               >
-                {tab.label}
+                {tab.label}{stats?.[tab.countKey] != null ? ` (${stats[tab.countKey]})` : ''}
               </button>
             ))}
           </div>
@@ -738,6 +750,7 @@ const InventoryPage = () => {
         {/* Table header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
           <p className="text-sm font-semibold text-slate-800">Stock Details</p>
+          <p className="text-xs text-slate-400">Low stock = 1–{LOW_STOCK_THRESHOLD} pieces · Out of stock = 0 pieces</p>
         </div>
 
         {/* Table */}
@@ -810,10 +823,8 @@ const InventoryPage = () => {
                       </td>
                       <td className="px-4 py-3.5">
                         <StockChip item={item} />
+                        <p className="text-xs text-slate-400 mt-1">{stockHint(item.currentStockQty)}</p>
                       </td>
-                      {/* <td className="px-4 py-3.5 text-xs text-slate-500 max-w-[160px] leading-relaxed">
-                        {forecastLabel(item)}
-                      </td> */}
                       <td className="px-4 py-3.5">
                         <button
                           onClick={() => setEditItem(item)}

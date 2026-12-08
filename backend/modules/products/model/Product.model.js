@@ -6,6 +6,37 @@ const imageSchema = new mongoose.Schema(
     filePath:  { type: String },
     url:       { type: String },
     isPrimary: { type: Boolean, default: false },
+    altText:   { type: String, trim: true, maxlength: 250, default: '' },
+  },
+  { _id: false }
+);
+
+// Website SEO for the product page. Blank fields fall back to the product name/description.
+const productSeoSchema = new mongoose.Schema(
+  {
+    metaTitle:       { type: String, trim: true, maxlength: 70, default: '' },
+    metaDescription: { type: String, trim: true, maxlength: 320, default: '' },
+    h1:              { type: String, trim: true, maxlength: 160, default: '' },
+    h2:              { type: String, trim: true, maxlength: 200, default: '' },
+  },
+  { _id: false }
+);
+
+// One row of the website's "Technical specifications" table, e.g.
+// { key: 'Print speed', value: '300', unit: 'mm/s' }.
+const technicalSpecSchema = new mongoose.Schema(
+  {
+    key:   { type: String, trim: true, required: true, maxlength: 120 },
+    value: { type: String, trim: true, default: '', maxlength: 500 },
+    unit:  { type: String, trim: true, default: '', maxlength: 30 },
+  },
+  { _id: false }
+);
+
+const productFaqSchema = new mongoose.Schema(
+  {
+    question: { type: String, trim: true, required: true, maxlength: 300 },
+    answer:   { type: String, trim: true, required: true, maxlength: 3000 },
   },
   { _id: false }
 );
@@ -148,6 +179,38 @@ const productSchema = new mongoose.Schema(
     },
     images: [imageSchema],
 
+    // ── Datasheet (PDF) ───────────────────────────────────────────────────
+    // Uploaded in Drivers & datasheets or the product form; downloadable on the
+    // website's product page. One per product (a new upload replaces it).
+    datasheet: {
+      type: new mongoose.Schema({
+        fileName:     { type: String },
+        filePath:     { type: String },
+        url:          { type: String },
+        originalName: { type: String, maxlength: 200 },
+        size:         { type: Number },
+        uploadedAt:   { type: Date },
+      }, { _id: false }),
+      default: undefined,
+    },
+
+    // ── Drivers ───────────────────────────────────────────────────────────
+    // Uploaded in Drivers & datasheets; downloadable on the website's product page.
+    drivers: {
+      type: [new mongoose.Schema({
+        title:        { type: String, required: true, trim: true, maxlength: 120 },
+        platform:     { type: String, default: 'Windows' },
+        version:      { type: String, trim: true, default: '', maxlength: 40 },
+        fileName:     { type: String },
+        filePath:     { type: String },
+        url:          { type: String },
+        originalName: { type: String, maxlength: 200 },
+        size:         { type: Number },
+        uploadedAt:   { type: Date },
+      })],
+      default: undefined,
+    },
+
     // ── Interface Groups ──────────────────────────────────────────────────
     // Optional. When present, dealer must select one option per group before
     // adding to cart. effectivePrice = basePrice + sum(selected additionalPrices).
@@ -159,6 +222,13 @@ const productSchema = new mongoose.Schema(
     // ─────────────────────────────────────────────────────────────────────
 
     tags: [{ type: String, trim: true, lowercase: true }],
+
+    // ── Website SEO & content ─────────────────────────────────────────────
+    seo:  { type: productSeoSchema, default: () => ({}) },
+    faqs: { type: [productFaqSchema], default: [] },
+    // Shown on the website product page under "Technical specifications".
+    // (`specifications` above is the internal weight/dimensions/colour used for shipping.)
+    technicalSpecs: { type: [technicalSpecSchema], default: [] },
     isActive: {
       type: Boolean,
       default: true,

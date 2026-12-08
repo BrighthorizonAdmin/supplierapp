@@ -46,8 +46,11 @@ const blogRoutes           = require('./modules/blog/blog.routes');
 const flashSaleRoutes      = require('./modules/flashSale/flashSale.routes');
 const seoRoutes            = require('./modules/seo/seo.routes');
 const productReviewRoutes  = require('./modules/productReviews/productReview.routes');
+const { router: websiteVisitorRoutes, publicRouter: websiteVisitorPublicRoutes } = require('./modules/websiteVisitors/websiteVisitor.routes');
 const ledgerRoutes         = require('./modules/ledger/ledger.routes');
 const customerLedgerRoutes = require('./modules/customerLedger/customerLedger.routes');
+const crmRoutes            = require('./modules/crm/crm.routes');
+const productDownloadRoutes = require('./modules/productDownloads/productDownload.routes');
 
 const app = express();
 
@@ -61,8 +64,10 @@ app.use(helmet({
 // applies to /uploads and the API routes stay protected.
 app.use('/uploads', cors({ origin: '*' }), (req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  // Drivers are always saved, never opened, by the browser.
+  if (req.path.startsWith('/drivers/')) res.setHeader('Content-Disposition', 'attachment');
   next();
-}, express.static(env.UPLOAD_PATH));
+}, express.static(env.UPLOAD_PATH, { dotfiles: 'ignore' })); // .partial/ holds unfinished uploads
 
 // Proxy dealer document files to D-BE — mirrors the Vite dev proxy for production.
 // The frontend uses /dealer-uploads/... URLs. In dev, Vite rewrites them to D-BE.
@@ -97,9 +102,21 @@ app.use('/api/dealers/webhook', webhookCors); // dealership application webhook 
 
 // The curated featured-products feed is public; other APIs remain restricted to
 // the configured frontend and local development origins.
+// Website visitor tracking (Cookies section) is called from buvvas.com itself.
+const WEBSITE_ORIGINS = (process.env.WEBSITE_ORIGINS || 'https://buvvas.com,https://www.buvvas.com')
+  .split(',').map((o) => o.trim()).filter(Boolean)
+  .concat(env.isDev ? ['http://localhost:5173', 'http://127.0.0.1:5173'] : []);
+
 app.use((req, res, next) => {
   const isFeaturedFeed = req.path === '/api/products/featured';
   const isPublicSeoPage = req.path === '/api/seo/public';
+  if (req.path.startsWith('/api/website-visitors/public/')) {
+    return cors({
+      origin: WEBSITE_ORIGINS,
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type'],
+    })(req, res, next);
+  }
   const options = isFeaturedFeed || isPublicSeoPage
     ? {
         origin: '*',
@@ -117,6 +134,11 @@ app.use((req, res, next) => {
   cors(options)(req, res, next);
 });
 
+// Website visitor tracking from buvvas.com: mounted before the global /api limiter
+// (it has its own per-visitor limit and body parser) so website page views never
+// use up the request budget the supplier app's own users share.
+app.use('/api/website-visitors/public', mongoSanitize(), websiteVisitorPublicRoutes);
+
 // Auth rate limit (100 req / 15 min)
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -132,6 +154,9 @@ const apiLimiter = rateLimit({
   max: 500,
   standardHeaders: true,
   legacyHeaders: false,
+  // A large driver is sent as many small chunks (signed-in users only, see productDownloads);
+  // counting them would lock the office out of the app after a couple of uploads.
+  skip: (req) => req.method === 'PUT' && /^\/product-downloads\/[^/]+\/uploads\/[^/]+$/.test(req.path),
 });
 
 app.use('/api/auth', authLimiter);
@@ -168,10 +193,12 @@ app.use('/api/website-enquiries', enquiryRoutes);
 app.use('/api/blog', blogRoutes);
 app.use('/api/seo', seoRoutes);
 app.use('/api/product-reviews', productReviewRoutes);
+app.use('/api/website-visitors', websiteVisitorRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/dealers', dealerRoutes);
 app.use('/api/documents', documentRoutes);
 app.use('/api/products', productRoutes);
+app.use('/api/product-downloads', productDownloadRoutes);
 app.use('/api/flash-sales', flashSaleRoutes);
 app.use('/api/warehouses', warehouseRoutes);
 app.use('/api/inventory', inventoryRoutes);
@@ -195,6 +222,7 @@ app.use('/api/categories',     categoryRoutes);
 app.use('/api/delivery-challans', challanRoutes);
 app.use('/api/ledger',          ledgerRoutes);
 app.use('/api/customer-ledger', customerLedgerRoutes);
+app.use('/api/crm',             crmRoutes);
 
 // Frontend routing - serve index.html for all non-API routes (React Router support)
 app.get('*', (req, res, next) => {

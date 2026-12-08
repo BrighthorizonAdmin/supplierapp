@@ -7,6 +7,8 @@ const Order = require('../orders/model/Order.model');
 const { AppError } = require('../../middlewares/error.middleware');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const invoiceHistory = require('./invoiceHistory.service');
+const invoiceCustomers = require('./invoiceCustomer.service');
+const logger = require('../../utils/logger');
 
 // Converts "12 months" / "1 year" / "2 years" → number of months
 const parseWarrantyMonths = (period = '') => {
@@ -269,13 +271,15 @@ const createInvoice = async (body, user) => {
     lineItems = [], invoiceDiscount = 0,
     additionalCharges = 0, additionalLabel,
     roundOff = false,
-    dealerId,
+    dealerId: rawDealerId,
     bankDetails, paymentMode, paymentReceivedIn,
-    shippingAddress,
+    shippingAddress: rawShippingAddress,
     invoicePrefix, invoiceSequence,
     stockDeductedAt: _stockDeductedAt, // set only by the stock logic, never from the request
     ...rest
   } = body;
+  const dealerId = rawDealerId || undefined; // the form sends '' when the party is not a dealer
+  let shippingAddress = rawShippingAddress;
 
   // One invoice per order — an order's invoice must be edited, not duplicated
   if (rest.orderId) {
@@ -322,6 +326,19 @@ const createInvoice = async (body, user) => {
       partyAddress = [dealer.address?.street, dealer.address?.city, dealer.address?.state, dealer.address?.pincode]
         .filter(Boolean).join(', ');
     }
+  }
+
+  // Not a dealer and not a website order: a customer typed in "Bill To"
+  const isDirectCustomer = !dealerId && !rest.orderId;
+  let customerAddress = null;
+  if (isDirectCustomer) {
+    partyName = String(partyName || '').trim();
+    if (!partyName) throw new AppError('Please select or enter a party name', 400);
+    customerAddress = await invoiceCustomers.addressFor(partyName, shippingAddress);
+    shippingAddress = customerAddress ? { label: partyName, ...customerAddress } : undefined;
+    partyAddress = customerAddress
+      ? [customerAddress.street, customerAddress.city, customerAddress.state, customerAddress.pincode].filter(Boolean).join(', ')
+      : partyAddress;
   }
 
   // Auto-derive warrantyPeriod from the first product if not supplied
@@ -391,6 +408,12 @@ const createInvoice = async (body, user) => {
 
   // Direct invoice (no order): it takes the stock itself, as a confirmed order does
   await deductInvoiceStock(invoice);
+
+  // The invoice is already saved — failing to add the customer to the list must not fail it
+  if (isDirectCustomer) {
+    await invoiceCustomers.remember(partyName, customerAddress)
+      .catch((err) => logger.error(`Could not save invoice customer: ${err.message}`));
+  }
 
   return invoice;
 };

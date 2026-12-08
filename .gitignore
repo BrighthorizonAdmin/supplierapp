@@ -8,3 +8,6 @@ uploads/products/*
 !uploads/documents/.gitkeep
 !uploads/products/.gitkeep
 .DS_Store
+backend/uploads/datasheets/
+backend/uploads/drivers/
+backend/uploads/.partial/
