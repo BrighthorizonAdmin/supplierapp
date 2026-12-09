@@ -3,8 +3,10 @@
 const _d = new Date();
 export const TODAY = `${_d.getFullYear()}-${String(_d.getMonth() + 1).padStart(2, '0')}-${String(_d.getDate()).padStart(2, '0')}`;
 export const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-export const DEPTS = ['Management', 'Sales', 'Support', 'Engineering', 'Operations', 'Finance', 'Human Resources'];
-export const LOCS = ['Hyderabad', 'Bengaluru', 'Chennai', 'Pune'];
+// Departments and offices come only from MongoDB (GET /api/employees/sync → masters, kept in step with Offices).
+// These stay empty so a dropdown never offers a department or office that does not exist in the database.
+export const DEPTS = [];
+export const LOCS = [];
 export const EMP_TYPES = ['Full-time', 'Part-time', 'Contract', 'Intern'];
 export const GRADE_LIST = ['E1', 'E2', 'E3', 'M1', 'M2', 'M3', 'M4', 'M5'];
 export const EMP_STATUS = ['Probation', 'Active', 'On leave', 'Exited'];
@@ -58,26 +60,24 @@ export const MODS = {
   hr: { name: 'HRMS', full: 'People & HR', icon: 'users', desc: 'Employees, attendance, leave, payroll, hiring and exits' },
   fin: { name: 'Finance', full: 'Finance & Accounts', icon: 'landmark', desc: 'Receivables, dealer ledgers, invoices, payments and GST' }
 };
-// Screens taken out of the HRMS: hidden from the sidebar, their addresses send you home and links to them are hidden.
-// The code and the server routes are kept, so one can be brought back by taking it off this list.
-export const REMOVED_SCREENS = ['hr-claims', 'hr-onboard', 'hr-perf', 'hr-reports', 'hr-shifts', 'hr-assets', 'hr-audit'];
+// Screens to hide for everyone: not in the sidebar, their addresses send you home and links to them are hidden.
+// Every module is connected to the server, so none is hidden. To hide one, add its id, e.g. ['hr-helpdesk'].
+export const REMOVED_SCREENS = [];
 export const HR_ACCESS = {
-  // Assets: Admin manages, employees see their own; HR and managers have no Assets screen (own assets show on My workspace)
-  'hr-assets': ['admin', 'employee'],
   // Documents in the sidebar is for employees; Admin, HR and managers use the Documents tab in Employees
   'hr-docs': ['employee'],
   // Resignations: Admin, HR and managers use the Resigned tab in Employees; employees keep their own Resignation page
   'hr-exit': ['employee'],
   'hr-dashboard': ['admin', 'hr', 'manager'], 'hr-employees': ['admin', 'hr', 'manager'], 'hr-attendance': ['admin', 'hr', 'manager'],
-  'hr-payroll': ['admin', 'hr'], 'hr-audit': ['admin'], 'admin-access': ['admin'], 'hr-recruit': ['admin', 'hr', 'manager'],
-  'hr-onboard': ['admin', 'hr', 'manager'], 'hr-reports': ['admin', 'hr'], 'hr-data': ['admin', 'hr']
+  'hr-payroll': ['admin', 'hr'], 'admin-access': ['admin'], 'hr-recruit': ['admin', 'hr', 'manager'],
+  'hr-data': ['admin', 'hr']
 };
 export const TITLES = {
   'hr-dashboard': 'Dashboard', 'hr-employees': 'Employees', 'hr-org': 'Org chart', 'hr-attendance': 'Attendance', 'hr-leave': 'Leave',
-  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-docs': 'Documents',
-  'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'hr-audit': 'Audit log', 'admin-access': 'Users & access',
-  'hr-recruit': 'Recruitment', 'hr-onboard': 'Onboarding', 'hr-perf': 'Performance', 'hr-claims': 'Reimbursements', 'hr-assets': 'Assets',
-  'hr-exit': 'Resignation', 'hr-reports': 'Reports', 'hr-data': 'Data & security', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets'
+  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-docs': 'Documents',
+  'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'admin-access': 'Users & access',
+  'hr-recruit': 'Recruitment',
+  'hr-exit': 'Resignation', 'hr-data': 'Data & security', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets'
 };
 
 export const LV_ST = { Pending: 'warn', 'Manager approved': 'info', Approved: 'good', Rejected: 'bad', Cancelled: 'neu' };
@@ -86,6 +86,3 @@ export const PAY_STEPS = [['Lock attendance', 'Attendance locked'], ['Confirm in
 export const ANN_CATS = { Policy: 'info', Holiday: 'vio', Event: 'good', Payroll: 'warn', General: 'neu' };
 // Helpdesk categories, their queues and service levels come from the server (GET /api/helpdesk/categories)
 export const TK_ST = { Open: 'warn', 'In progress': 'info', Resolved: 'good', Closed: 'neu' };
-export const COND_TONE = { Good: 'good', Fair: 'neu', 'Needs repair': 'warn', Damaged: 'bad' };
-export const assetIcon = t => ({ Laptop: 'laptop', 'Mobile phone': 'smartphone', 'POS demo unit': 'credit-card', 'Printer demo unit': 'printer', Monitor: 'monitor', 'ID card': 'badge' })[t] || 'package';
-export const AS_TONE = { Assigned: 'info', 'In stock': 'good', 'Under repair': 'warn', Retired: 'neu' };

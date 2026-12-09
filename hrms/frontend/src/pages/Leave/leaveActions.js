@@ -16,6 +16,8 @@ export const lvRange = l => l.from === l.to ? fmtD(l.from) : `${fmtD(l.from)} â€
 // Nobody decides their own leave. The server enforces all of this; these checks only decide which buttons to show.
 export const needsMe = l => {
   if (l.name === getUser().name) return false;
+  // the server says when this user is the one who decides now (e.g. Admin as the reporting manager of a manager)
+  if (l.awaitingMe) return true;
   if (getRole() === 'manager') return l.srv === 'Pending' && inMyTeam(l.name);
   if (isHR()) return l.srv === 'Manager approved' || (l.srv === 'Pending' && noManager(l.name));
   return false;

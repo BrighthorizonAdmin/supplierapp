@@ -12,7 +12,7 @@ import { CorrectionModal } from './AttendanceModals.jsx';
 const ITEMS = [
   ['employee', 'users', 'Employee', 'Add to HRMS', () => { if (!canOpen('hr-employees')) { toast('Only HR and managers can add employees'); return; } closeModal(); navigate('/hr-employees/new'); }],
   ['leave', 'plane', 'Leave request', 'Apply for time off', () => openModal(<ApplyLeaveModal />)],
-  ['ticket', 'life-buoy', 'HR request', 'Payroll, IT, assets, HR help', () => openModal(<TicketModal />)],
+  ['ticket', 'life-buoy', 'HR request', 'Payroll, IT, HR help', () => openModal(<TicketModal />)],
   ['correction', 'clock', 'Attendance fix', 'Correct a missed punch', () => openModal(<CorrectionModal />)]
 ];
 

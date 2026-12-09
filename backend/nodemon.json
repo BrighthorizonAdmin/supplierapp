@@ -1,4 +1,0 @@
-{
-  "ignore": ["storage/**", "node_modules/**"],
-  "ext": "js,mjs,cjs,json"
-}

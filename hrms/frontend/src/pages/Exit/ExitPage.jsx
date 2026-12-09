@@ -14,7 +14,6 @@ import { Progress, SecLabel } from '../../components/common/misc.jsx';
 import { ResignModal, ExitNewModal, FnfModal } from '../../components/modals/ExitModals.jsx';
 
 function ExitCard({ x, db, me }) {
-  const held = db.assets.filter(a => a.holder === x.name && a.status === 'Assigned');
   const total = Math.max(1, daysBetween(x.applied, x.lwd)), served = Math.min(total, Math.max(0, daysBetween(x.applied, TODAY))), left = daysBetween(TODAY, x.lwd);
   const fnf = x.fnf || { status: 'Not started', amt: 0 }, done = x.checklist.filter(c => c.done).length, canTick = isHR() && x.status === 'Serving notice' && x.name !== me;
   return (
@@ -23,7 +22,7 @@ function ExitCard({ x, db, me }) {
       <div className="grid grid-cols-3 gap-2 mt-3">{[['Submitted', fmtD(x.applied)], ['Last working day', fmtD(x.lwd)], ['Days left', left >= 0 ? left : 0]].map(([a, b]) => <div key={a} className="rounded-[10px] bg-[rgb(var(--fill))] p-2.5"><div className="text-[11px] text-muted">{a}</div><div className="text-[13.5px] font-semibold num mt-0.5">{b}</div></div>)}</div>
       <div className="mt-3"><Progress pct={served / total * 100} /><div className="text-[11px] text-muted mt-1">{`${served} of ${total} notice days served · ${x.reason}`}</div></div>
       <div className="mt-3"><SecLabel>{`Exit checklist · ${done} of ${x.checklist.length}`}</SecLabel>
-        <ul className="grid sm:grid-cols-2 gap-x-4">{x.checklist.map((c, i) => <li key={i}><label className={`flex items-center gap-2.5 py-1 text-[12.5px] ${c.done ? 'text-muted line-through' : ''}`}><input type="checkbox" className="w-4 h-4 accent-[rgb(var(--acc))]" checked={c.done} disabled={!canTick} onChange={ev => exitCheck(x.id, i, ev.target.checked)} />{c.t}{i === 1 && held.length ? <>{' '}<span className="no-underline x-warn text-[11px] font-semibold">{`${held.length} still held`}</span></> : null}</label></li>)}</ul>
+        <ul className="grid sm:grid-cols-2 gap-x-4">{x.checklist.map((c, i) => <li key={i}><label className={`flex items-center gap-2.5 py-1 text-[12.5px] ${c.done ? 'text-muted line-through' : ''}`}><input type="checkbox" className="w-4 h-4 accent-[rgb(var(--acc))]" checked={c.done} disabled={!canTick} onChange={ev => exitCheck(x.id, i, ev.target.checked)} />{c.t}</label></li>)}</ul>
       </div>
       <div className="flex flex-wrap items-center gap-2 mt-3 pt-3 border-t border-line">
         <span className="text-[12px] text-muted">Settlement <Pill tone={fnf.status === 'Paid' ? 'good' : fnf.status === 'In progress' ? 'info' : 'neu'}>{fnf.status}</Pill> {fnf.amt ? <b className="text-ink num">{inr(fnf.amt)}</b> : null}</span><span className="flex-1" />
@@ -47,7 +46,7 @@ export default function ExitPage({ embedded }) {
   const active = list.filter(exitActive), past = list.filter(x => !exitActive(x));
   return (
     <>
-      {embedded ? <div className="flex justify-end gap-2 mb-3">{isHR() ? <Button icon="door-open" onClick={() => openModal(<ExitNewModal />)}>Start a resignation</Button> : null}{!mineOpen && role !== 'admin' ? <Button kind="p" icon="log-out" onClick={() => openModal(<ResignModal />)}>Submit resignation</Button> : null}</div> : <PageHead title="Resignation" sub="Resignations, notice period, exit checklist, asset return, full and final settlement, and letters.">
+      {embedded ? <div className="flex justify-end gap-2 mb-3">{isHR() ? <Button icon="door-open" onClick={() => openModal(<ExitNewModal />)}>Start a resignation</Button> : null}{!mineOpen && role !== 'admin' ? <Button kind="p" icon="log-out" onClick={() => openModal(<ResignModal />)}>Submit resignation</Button> : null}</div> : <PageHead title="Resignation" sub="Resignations, notice period, exit checklist, full and final settlement, and letters.">
         {isHR() ? <Button icon="door-open" onClick={() => openModal(<ExitNewModal />)}>Start a resignation</Button> : null}
         {!mineOpen && role !== 'admin' ? <Button kind="p" icon="log-out" onClick={() => openModal(<ResignModal />)}>Submit resignation</Button> : null}
       </PageHead>}

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import everyday from './everyday.mjs';
+import { pruneRemoved } from './removed-endpoints.mjs';
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TOKEN = { ADMIN: 'adminToken', HR: 'hrToken', MANAGER: 'managerToken', EMPLOYEE: 'employeeToken', NONE: 'noSuchToken' };
@@ -176,7 +177,8 @@ function shiftsHolidays() {
     name: '4. Attendance uses the shift (late marking)',
     description: 'A correction with a check-in after shift start + grace is saved as Late when HR applies it. This writes a real attendance row for the test employee two days back.',
     item: [
-      R('Raise a correction with a 09:55 check-in', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{past2}}', type: 'Wrong time', checkIn: '09:55', checkOut: '18:30', reason: 'Postman test: late marking from the shift' }, [st(201), set('acId', 'pm.response.json().id')]),
+      R('A correction cannot change the check-out time → 400', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{past2}}', type: 'Wrong time', checkIn: '09:55', checkOut: '18:30', reason: 'Postman test' }, [st(400)]),
+      R('Raise a correction with a 09:55 check-in', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{past2}}', type: 'Wrong time', checkIn: '09:55', reason: 'Postman test: late marking from the shift' }, [st(201), set('acId', 'pm.response.json().id')]),
       R('Manager approves it', 'MANAGER', 'POST', '/api/manager/attendance/corrections/{{acId}}/approve', { comment: 'OK' }, [st(200)]),
       R('HR applies it', 'HR', 'POST', '/api/attendance/corrections/{{acId}}/apply', { comment: 'OK' }, [st(200)]),
       R('Saved as Late (shift start + grace passed)', 'EMPLOYEE', 'GET', '/api/attendance/mine', undefined, [st(200), t('Late on that day', 'j.items.some(a => a.date === pm.collectionVariables.get("past2") && a.status === "Late" && a.checkIn === "09:55")')], ['pm.request.url.query.add({ key: "month", value: pm.collectionVariables.get("past2").slice(0, 7) });']),
@@ -194,82 +196,6 @@ function shiftsHolidays() {
 // bills: files in the run's working folder (postman/samples/bills/ has examples; the test runner writes fresh ones each run,
 // because the API refuses the same bill twice)
 const claimForm = (cat, date, amount, desc, file) => ({ __form: [['category', cat], ['date', date], ['amount', amount], ['description', desc], ...(file ? [['file', file, true]] : [])] });
-function claims() {
-  const mine = 'j.items.every(c => c.employeeId === pm.collectionVariables.get("empId"))';
-  return {
-    info: { name: 'Buvvas_HRMS_Reimbursements', _postman_id: 'buvvas-hrms-reimbursements', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
-      description: 'Expense claims: submit with a bill, manager step, Finance step (HR/Admin), pay with salary, reject, withdraw, bill download, search, filters, pagination and access checks. Fill the four *Password variables. The bills are files in the working folder (bill-a.pdf, bill-b.pdf, bill-c.png, bill-d.pdf, not-a-bill.pdf); the same bill cannot be claimed twice, so use new files for each run.' },
-    variable: vars(['empId', 'empName', 'empDept', 'empOffice', 'mgrId', 'teamIds', 'teamMemberId', 'outsiderId', 'today', 'tomorrow', 'in3', 'in40', 'in70', 'past2', 'optDate', 'fixDate', 'stamp', 'claimA', 'claimB', 'claimC', 'claimD', 'month', 'lastMonth']),
-    item: [signIn(), {
-      name: '1. Submit and read',
-      item: [
-        ...['ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'].map(r => R('Categories and limits', r, 'GET', '/api/claims/policy', undefined, [st(200), t('Limits for every category', 'j.limits.Travel === 5000 && j.limits.Medical === 15000')])),
-        R('Submit a claim with a bill', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Travel', '{{past2}}', '450', 'Postman test: cab to customer demo', 'bill-a.pdf'), [st(201), set('claimA', 'pm.response.json().id')], [
-          'const d = new Date(); const m = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");', set('month', 'm'),
-          'const p = new Date(d.getFullYear(), d.getMonth() - 1, 1);', set('lastMonth', 'p.getFullYear() + "-" + String(p.getMonth() + 1).padStart(2, "0")')]),
-        R('The same bill again → 409', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Travel', '{{past2}}', '450', 'Postman test: duplicate', 'bill-a.pdf'), [st(409)]),
-        R('Above the category limit → 400', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Food', '{{past2}}', '5000', 'Postman test: too much', 'bill-b.pdf'), [st(400), t('Error on amount', 'j.errors.some(e => e.field === "amount")')]),
-        R('Expense date in the future → 400', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Travel', '{{tomorrow}}', '100', 'Postman test: future', 'bill-b.pdf'), [st(400), t('Error on date', 'j.errors.some(e => e.field === "date")')]),
-        R('No bill → 400', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Travel', '{{past2}}', '100', 'Postman test: no bill'), [st(400), t('Error on file', 'j.errors.some(e => e.field === "file")')]),
-        R('A file that is not a PDF/JPG/PNG → 400', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Travel', '{{past2}}', '100', 'Postman test: fake', 'not-a-bill.pdf'), [st(400), t('Error on file', 'j.errors.some(e => e.field === "file")')]),
-        R('My claims', 'EMPLOYEE', 'GET', '/api/claims?view=mine', undefined, [st(200), t('Only own claims', mine), t('New claim waits for the manager', 'j.items.some(c => c.id === pm.collectionVariables.get("claimA") && c.status === "Manager approval" && c.canWithdraw && !c.canApprove)')]),
-        R('Claim details with history', 'EMPLOYEE', 'GET', '/api/claims/{{claimA}}', undefined, [st(200), t('Saved as sent', 'j.item.amount === 450 && j.item.category === "Travel" && j.item.bill === "bill-a.pdf" && j.item.history.length === 1')]),
-        R('Download the bill', 'EMPLOYEE', 'GET', '/api/claims/{{claimA}}/receipt', undefined, [RAW, st(200), 'pm.test("A PDF", () => pm.expect(pm.response.headers.get("Content-Type")).to.include("application/pdf"));']),
-        R('Everyone\'s claims → 403', 'EMPLOYEE', 'GET', '/api/claims?view=all', undefined, [st(403)]),
-        R('Approve own claim → 403', 'EMPLOYEE', 'POST', '/api/claims/{{claimA}}/approve', {}, [st(403)]),
-        R('Manager submits their own claim', 'MANAGER', 'POST', '/api/claims', claimForm('Client meals', '{{past2}}', '1200', 'Postman test: lunch with dealer', 'bill-b.pdf'), [st(201), set('claimB', 'pm.response.json().id')]),
-        R('Another employee\'s claim is hidden → 404', 'EMPLOYEE', 'GET', '/api/claims/{{claimB}}', undefined, [st(404)]),
-        R('Another employee\'s bill is hidden → 404', 'EMPLOYEE', 'GET', '/api/claims/{{claimB}}/receipt', undefined, [st(404)]),
-      ],
-    }, {
-      name: '2. Approve, pay, reject, withdraw',
-      item: [
-        R('Waiting for the manager', 'MANAGER', 'GET', '/api/claims?view=approve', undefined, [st(200), t('Team claim listed, own claim not', 'j.items.some(c => c.id === pm.collectionVariables.get("claimA")) && !j.items.some(c => c.id === pm.collectionVariables.get("claimB"))')]),
-        R('Approve own claim → 403', 'MANAGER', 'POST', '/api/claims/{{claimB}}/approve', {}, [st(403)]),
-        R('Manager approves the team claim', 'MANAGER', 'POST', '/api/claims/{{claimA}}/approve', { comment: 'OK' }, [st(200)]),
-        R('Now with Finance', 'EMPLOYEE', 'GET', '/api/claims/{{claimA}}', undefined, [st(200), t('Finance approval', 'j.item.status === "Finance approval" && j.item.history.length === 2')]),
-        R('Approve again → 403 (not waiting for the manager)', 'MANAGER', 'POST', '/api/claims/{{claimA}}/approve', {}, [st(403)]),
-        R('Withdraw someone else\'s claim → 403', 'MANAGER', 'POST', '/api/claims/{{claimA}}/withdraw', {}, [st(403)]),
-        R('Waiting for Finance', 'HR', 'GET', '/api/claims?view=approve', undefined, [st(200), t('Listed', 'j.items.some(c => c.id === pm.collectionVariables.get("claimA") && c.canApprove)')]),
-        R('Finance approves', 'HR', 'POST', '/api/claims/{{claimA}}/approve', {}, [st(200)]),
-        R('Withdraw an approved claim → 409', 'EMPLOYEE', 'POST', '/api/claims/{{claimA}}/withdraw', {}, [st(409)]),
-        R('Pay → 403', 'MANAGER', 'POST', '/api/claims/{{claimA}}/pay', {}, [st(403)]),
-        R('Pay → 403', 'EMPLOYEE', 'POST', '/api/claims/{{claimA}}/pay', {}, [st(403)]),
-        R('Pay into a past month → 400', 'HR', 'POST', '/api/claims/{{claimA}}/pay', { month: '{{lastMonth}}' }, [st(400)]),
-        R('Pay with this month\'s salary', 'HR', 'POST', '/api/claims/{{claimA}}/pay', {}, [st(200)]),
-        R('Pay again → 409', 'ADMIN', 'POST', '/api/claims/{{claimA}}/pay', {}, [st(409)]),
-        R('Paid, with the month and full history', 'EMPLOYEE', 'GET', '/api/claims/{{claimA}}', undefined, [st(200), t('Paid this month', 'j.item.status === "Paid" && j.item.payrollMonth === pm.collectionVariables.get("month") && j.item.history.length === 4')]),
-        R('Reject without a reason → 400', 'HR', 'POST', '/api/claims/{{claimB}}/reject', {}, [st(400)]),
-        R('Reject the manager\'s claim', 'HR', 'POST', '/api/claims/{{claimB}}/reject', { reason: 'Postman test: bill is not itemised' }, [st(200)]),
-        R('Reason shown to the manager', 'MANAGER', 'GET', '/api/claims?view=mine', undefined, [st(200), t('Rejected with the reason', 'j.items.some(c => c.id === pm.collectionVariables.get("claimB") && c.status === "Rejected" && /itemised/.test(c.rejectReason))')]),
-        R('Submit a claim to withdraw', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Fuel', '{{past2}}', '300', 'Postman test: to withdraw', 'bill-c.png'), [st(201), set('claimC', 'pm.response.json().id')]),
-        R('Withdraw it', 'EMPLOYEE', 'POST', '/api/claims/{{claimC}}/withdraw', {}, [st(200)]),
-        R('Withdraw again → 409', 'EMPLOYEE', 'POST', '/api/claims/{{claimC}}/withdraw', {}, [st(409)]),
-        R('Submit a claim for Admin', 'EMPLOYEE', 'POST', '/api/claims', claimForm('Learning', '{{past2}}', '2500', 'Postman test: course fee', 'bill-d.pdf'), [st(201), set('claimD', 'pm.response.json().id')]),
-        R('Admin approves the first step: fully approved', 'ADMIN', 'POST', '/api/claims/{{claimD}}/approve', {}, [st(200)]),
-        R('Approved, waiting for payment', 'HR', 'GET', '/api/claims/{{claimD}}', undefined, [st(200), t('Approved and payable', 'j.item.status === "Approved" && j.item.canPay')]),
-      ],
-    }, {
-      name: '3. Search, filters, pagination, scope',
-      item: [
-        R('Search by claim ID', 'HR', 'GET', '/api/claims?view=all&q={{claimA}}', undefined, [st(200), t('Found', 'j.items.length === 1 && j.items[0].id === pm.collectionVariables.get("claimA")')]),
-        R('Search by employee name', 'HR', 'GET', '/api/claims?view=all&q={{empName}}', undefined, [st(200), t('Their claims', 'j.items.length >= 3 && j.items.every(c => c.employeeId === pm.collectionVariables.get("empId"))')]),
-        R('Filter by status', 'HR', 'GET', '/api/claims?view=all&status=Withdrawn', undefined, [st(200), t('Only withdrawn', 'j.items.length > 0 && j.items.every(c => c.status === "Withdrawn")')]),
-        R('Filter by category', 'ADMIN', 'GET', '/api/claims?view=all&category=Learning', undefined, [st(200), t('Only Learning', 'j.items.length > 0 && j.items.every(c => c.category === "Learning")')]),
-        R('Pagination', 'HR', 'GET', '/api/claims?view=all&limit=2&page=1', undefined, [st(200), t('Two per page', 'j.items.length === 2 && j.pagination.total >= 4 && j.pagination.pages >= 2')]),
-        R('Sort by amount', 'HR', 'GET', '/api/claims?view=all&sort=amount', undefined, [st(200), t('Largest first', 'j.items.every((c, i) => !i || j.items[i - 1].amount >= c.amount)')]),
-        R('Manager sees only their team and themselves', 'MANAGER', 'GET', '/api/claims?view=all', undefined, [st(200),
-          'const ok = JSON.parse(pm.collectionVariables.get("teamIds")).concat([pm.collectionVariables.get("mgrId")]);', t('Nobody outside the reporting tree', 'j.items.length > 0 && j.items.every(c => ok.includes(c.employeeId))')]),
-        R('Employee sees only their own', 'EMPLOYEE', 'GET', '/api/claims?view=mine&limit=100', undefined, [st(200), t('Own only', mine)]),
-        R('Nothing waits for an employee', 'EMPLOYEE', 'GET', '/api/claims?view=approve', undefined, [st(200), t('Empty', 'j.items.length === 0')]),
-        R('Unknown claim → 404', 'HR', 'GET', '/api/claims/EXP-999999', undefined, [st(404)]),
-        R('Invalid token → 401', 'NONE', 'GET', '/api/claims?view=mine', undefined, [st(401)]),
-      ],
-    }],
-  };
-}
-
-/* ───────────── Announcements ───────────── */
 function announcements() {
   const v = k => `pm.collectionVariables.get("${k}")`;
   return {
@@ -422,72 +348,6 @@ function helpdesk() {
 }
 
 /* ───────────── Assets ───────────── */
-function assets() {
-  const v = k => `pm.collectionVariables.get("${k}")`;
-  const tag = 'QA-LT-{{stamp}}', tag2 = 'QA-PH-{{stamp}}';
-  return {
-    info: { name: 'Buvvas_HRMS_Assets', _postman_id: 'buvvas-hrms-assets', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
-      description: 'Assets: Admin-only inventory (add, edit, assign, return, condition, repaired, retire, history), own assets for everyone, read-only assigned list for HR (exit clearance), asset requests to the Admin team, filters, search and pagination. Fill the four *Password variables. Test assets have tags starting "QA-".' },
-    variable: vars(['empId', 'empName', 'empDept', 'empOffice', 'mgrId', 'teamIds', 'teamMemberId', 'outsiderId', 'today', 'tomorrow', 'in3', 'in40', 'in70', 'past2', 'optDate', 'fixDate', 'stamp', 'reqTicket']),
-    item: [signIn(), {
-      name: '1. Inventory (Admin only)',
-      item: [
-        ...['HR', 'MANAGER', 'EMPLOYEE'].map(r => R('Add asset → 403', r, 'POST', '/api/assets', { type: 'Laptop', tag: 'QA-NO', model: 'x', serial: 'x' }, [st(403)])),
-        ...['HR', 'MANAGER', 'EMPLOYEE'].map(r => R('Inventory → 403', r, 'GET', '/api/assets', undefined, [st(403)])),
-        R('Bad tag → 400', 'ADMIN', 'POST', '/api/assets', { type: 'Laptop', tag: 'no spaces allowed', model: 'Dell', serial: 'S1' }, [st(400), t('Error on tag', 'j.errors.some(e => e.field === "tag")')]),
-        R('Add a laptop', 'ADMIN', 'POST', '/api/assets', { type: 'Laptop', tag, model: 'Dell Latitude 5440', serial: 'QA-SN-{{stamp}}-1', condition: 'Good' }, [st(201), t('In stock', 'j.item.status === "In stock"')]),
-        R('Add a phone', 'ADMIN', 'POST', '/api/assets', { type: 'Mobile phone', tag: tag2, model: 'Samsung A15', serial: 'QA-SN-{{stamp}}-2', condition: 'Good' }, [st(201)]),
-        R('Same tag again → 400', 'ADMIN', 'POST', '/api/assets', { type: 'Laptop', tag, model: 'Dell Vostro', serial: 'QA-SN-{{stamp}}-3' }, [st(400), t('Tag in use', 'j.errors[0].field === "tag"')]),
-        R('Same serial again → 400', 'ADMIN', 'POST', '/api/assets', { type: 'Laptop', tag: 'QA-X-{{stamp}}', model: 'Dell Vostro', serial: 'qa-sn-{{stamp}}-1' }, [st(400), t('Serial in use', 'j.errors[0].field === "serial"')]),
-        R('Edit → 403', 'HR', 'PUT', `/api/assets/${tag}`, { model: 'x' }, [st(403)]),
-        R('Edit', 'ADMIN', 'PUT', `/api/assets/${tag}`, { model: 'Dell Latitude 5450' }, [st(200), t('Saved', 'j.item.model === "Dell Latitude 5450"')]),
-        R('Search by tag', 'ADMIN', 'GET', `/api/assets?q=${tag}`, undefined, [st(200), t('Found', 'j.items.length === 1 && j.items[0].model === "Dell Latitude 5450"')]),
-        R('Filter by type', 'ADMIN', 'GET', '/api/assets?type=Mobile phone', undefined, [st(200), t('Only phones', 'j.items.length > 0 && j.items.every(a => a.type === "Mobile phone")')]),
-        R('Filter by status', 'ADMIN', 'GET', '/api/assets?status=In stock', undefined, [st(200), t('Only in stock', 'j.items.every(a => a.status === "In stock")'), t('Counts by status', 'j.counts["In stock"] >= 2')]),
-        R('Pagination', 'ADMIN', 'GET', '/api/assets?limit=1&page=1', undefined, [st(200), t('One per page', 'j.items.length === 1 && j.pagination.total >= 2')]),
-      ],
-    }, {
-      name: '2. Assign, return, repair, retire',
-      item: [
-        R('Assign → 403', 'HR', 'POST', `/api/assets/${tag}/assign`, { employeeId: '{{empId}}' }, [st(403)]),
-        R('Handover date in the future → 400', 'ADMIN', 'POST', `/api/assets/${tag}/assign`, { employeeId: '{{empId}}', since: '{{tomorrow}}' }, [st(400)]),
-        R('Assign to the employee', 'ADMIN', 'POST', `/api/assets/${tag}/assign`, { employeeId: '{{empId}}', since: '{{today}}', condition: 'Good' }, [st(200)]),
-        R('Assign again → 409', 'ADMIN', 'POST', `/api/assets/${tag}/assign`, { employeeId: '{{teamMemberId}}' }, [st(409)]),
-        R('The employee sees it under their assets', 'EMPLOYEE', 'GET', '/api/assets/mine', undefined, [st(200), t('Listed with the holder', `j.items.some(a => a.tag === "QA-LT-" + ${v('stamp')} && a.holderId === ${v('empId')})`)]),
-        R('The holder can open it', 'EMPLOYEE', 'GET', `/api/assets/${tag}`, undefined, [st(200)]),
-        R('Someone else\'s asset → 404', 'MANAGER', 'GET', `/api/assets/${tag}`, undefined, [st(404)]),
-        R('History → 403', 'HR', 'GET', `/api/assets/${tag}/history`, undefined, [st(403)]),
-        R('HR: who holds what (read-only, no serials)', 'HR', 'GET', '/api/assets/assigned', undefined, [st(200), t('Listed without serial', `j.items.some(a => a.tag === "QA-LT-" + ${v('stamp')} && a.holderId === ${v('empId')}) && j.items.every(a => a.serial === undefined)`)]),
-        ...['MANAGER', 'EMPLOYEE'].map(r => R('Who holds what → 403', r, 'GET', '/api/assets/assigned', undefined, [st(403)])),
-        R('Retire while assigned → 409', 'ADMIN', 'POST', `/api/assets/${tag}/retire`, {}, [st(409)]),
-        R('Return damaged: goes to repair', 'ADMIN', 'POST', `/api/assets/${tag}/return`, { condition: 'Damaged', note: 'Postman test: cracked screen' }, [st(200), t('Sent for repair', '/repair/.test(j.message)')]),
-        R('No longer the employee\'s', 'EMPLOYEE', 'GET', '/api/assets/mine', undefined, [st(200), t('Gone', `!j.items.some(a => a.tag === "QA-LT-" + ${v('stamp')})`)]),
-        R('Return again → 409', 'ADMIN', 'POST', `/api/assets/${tag}/return`, { condition: 'Good' }, [st(409)]),
-        R('Assign while under repair → 409', 'ADMIN', 'POST', `/api/assets/${tag}/assign`, { employeeId: '{{empId}}' }, [st(409)]),
-        R('Repaired', 'ADMIN', 'POST', `/api/assets/${tag}/repaired`, {}, [st(200)]),
-        R('Repaired again → 409', 'ADMIN', 'POST', `/api/assets/${tag}/repaired`, {}, [st(409)]),
-        R('Condition needs repair while in stock: goes to repair', 'ADMIN', 'POST', `/api/assets/${tag2}/condition`, { condition: 'Needs repair', note: 'Postman test: battery' }, [st(200), t('Sent for repair', '/repair/.test(j.message)')]),
-        R('Unknown condition → 400', 'ADMIN', 'POST', `/api/assets/${tag2}/condition`, { condition: 'Broken-ish' }, [st(400)]),
-        R('Retire the phone from repair', 'ADMIN', 'POST', `/api/assets/${tag2}/retire`, { note: 'Postman test: not worth fixing' }, [st(200)]),
-        R('Retire again → 409', 'ADMIN', 'POST', `/api/assets/${tag2}/retire`, {}, [st(409)]),
-        R('Retire the laptop', 'ADMIN', 'POST', `/api/assets/${tag}/retire`, {}, [st(200)]),
-        R('Full history kept, oldest last', 'ADMIN', 'GET', `/api/assets/${tag}/history`, undefined, [st(200), t('Every event in order', 'JSON.stringify(j.history.map(h => h.action).reverse()) === JSON.stringify(["Added", "Edited", "Assigned", "Returned", "Repaired", "Retired"])'), t('Return records who and how', 'j.history.find(h => h.action === "Returned").condition === "Damaged" && j.history.find(h => h.action === "Returned").employee.length > 0')]),
-        R('Retired assets listed under Retired', 'ADMIN', 'GET', '/api/assets?status=Retired', undefined, [st(200), t('Both test assets', 'j.items.filter(a => a.tag.startsWith("QA-") && a.tag.endsWith(pm.collectionVariables.get("stamp"))).length === 2')]),
-      ],
-    }, {
-      name: '3. Asking for an asset',
-      item: [
-        R('Ask for an asset (goes to the Admin team)', 'EMPLOYEE', 'POST', '/api/assets/requests', { subject: 'QA need a monitor {{stamp}}', details: 'Postman test: second screen for reports' }, [st(201), set('reqTicket', 'pm.response.json().id'), t('Admin team', '/Admin team/.test(j.message)')]),
-        R('Missing details → 400', 'EMPLOYEE', 'POST', '/api/assets/requests', { subject: 'QA x' }, [st(400)]),
-        R('Admin sees it as an asset request', 'ADMIN', 'GET', '/api/helpdesk/tickets/{{reqTicket}}', undefined, [st(200), t('Asset request in the Admin queue', 'j.item.category === "Asset request" && j.item.queue === "ADMIN"')]),
-        R('HR does not handle it → 404', 'HR', 'GET', '/api/helpdesk/tickets/{{reqTicket}}', undefined, [st(404)]),
-        R('Close the test request', 'ADMIN', 'POST', '/api/helpdesk/tickets/{{reqTicket}}/status', { status: 'Resolved', comment: 'Postman test' }, [st(200)]),
-      ],
-    }],
-  };
-}
-
-/* ───────────── Recruitment ───────────── */
 function recruitment() {
   const v = k => `pm.collectionVariables.get("${k}")`;
   const job = (title, mgr, openings = 1) => ({ title, department: 'Sales', location: 'Hyderabad', openings, band: '₹3–5 L', hiringManager: mgr });
@@ -591,66 +451,6 @@ function recruitment() {
 }
 
 /* ───────────── Onboarding ───────────── */
-function onboarding() {
-  const v = k => `pm.collectionVariables.get("${k}")`;
-  const joiner = (name, mgr, email) => ({ name, designation: 'Sales Executive', department: 'Sales', location: 'Hyderabad', reportsTo: mgr, joiningDate: '{{in3}}', ctc: 320000, phone: '+91 9{{stamp}}777', workEmail: email });
-  const ticks = (k, from, to) => Array.from({ length: to - from + 1 }, (_, n) => R(`Tick item ${from + n}`, 'HR', 'PATCH', `/api/onboarding/{{${k}}}/tasks/${from + n}`, { done: true }, [st(200)]));
-  return {
-    info: { name: 'Buvvas_HRMS_Onboarding', _postman_id: 'buvvas-hrms-onboarding', schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
-      description: 'Onboarding: add joiners, edit, checklist with owners (managers tick their own items), progress, creating the employee record once (same checks and ID sequence as Add employee) and the login through the existing sign-in system, manager scope (no CTC), 403s. Fill the four *Password variables. Creates a real test employee and login named "QA Joiner …" (remove them afterwards).' },
-    variable: vars(['empId', 'empName', 'empDept', 'empOffice', 'mgrId', 'teamIds', 'teamMemberId', 'outsiderId', 'today', 'tomorrow', 'in3', 'in40', 'in70', 'past2', 'optDate', 'fixDate', 'stamp', 'obA', 'obB', 'obC', 'newEmp']),
-    item: [signIn(), {
-      name: '1. Joiners',
-      item: [
-        R('Onboarding → 403', 'EMPLOYEE', 'GET', '/api/onboarding', undefined, [st(403)]),
-        R('Add joiner → 403', 'MANAGER', 'POST', '/api/onboarding', joiner('QA No', '{{mgrId}}', ''), [st(403)]),
-        R('Missing fields → 400', 'HR', 'POST', '/api/onboarding', { name: 'QA' }, [st(400)]),
-        R('Add a joiner for the manager', 'HR', 'POST', '/api/onboarding', joiner('QA Joiner {{stamp}}', '{{mgrId}}', 'qa.joiner.{{stamp}}@example.com'), [st(201), set('obA', 'pm.response.json().id')]),
-        R('Add a joiner for someone else', 'ADMIN', 'POST', '/api/onboarding', joiner('QA Joiner Two {{stamp}}', '{{outsiderId}}', ''), [st(201), set('obB', 'pm.response.json().id')]),
-        R('Manager sees only their joiners, without pay or contact', 'MANAGER', 'GET', '/api/onboarding', undefined, [st(200), t('Own joiner in, other out', `j.items.some(o => o.id === ${v('obA')}) && !j.items.some(o => o.id === ${v('obB')})`), t('No CTC, phone or email', 'j.items.every(o => o.ctc === undefined && o.phone === undefined && o.workEmail === undefined)')]),
-        R('Another manager\'s joiner → 404', 'MANAGER', 'GET', '/api/onboarding/{{obB}}', undefined, [st(404)]),
-        R('HR sees the details', 'HR', 'GET', '/api/onboarding/{{obA}}', undefined, [st(200), t('Saved as sent, 0%', 'j.item.ctc === 320000 && j.item.workEmail.startsWith("qa.joiner.") && j.item.progress === 0 && j.item.tasks.length === 8')]),
-        R('Edit → 403', 'MANAGER', 'PUT', '/api/onboarding/{{obA}}', { ctc: 1 }, [st(403)]),
-        R('Search', 'HR', 'GET', '/api/onboarding?q=QA Joiner Two {{stamp}}', undefined, [st(200), t('Found', `j.items.length === 1 && j.items[0].id === ${v('obB')}`)]),
-        R('Pagination', 'HR', 'GET', '/api/onboarding?limit=1', undefined, [st(200), t('One per page', 'j.items.length === 1 && j.pagination.total >= 2')]),
-      ],
-    }, {
-      name: '2. Checklist',
-      item: [
-        R('Manager ticks an HR item → 403', 'MANAGER', 'PATCH', '/api/onboarding/{{obA}}/tasks/0', { done: true }, [st(403)]),
-        R('Manager ticks their own item (buddy)', 'MANAGER', 'PATCH', '/api/onboarding/{{obA}}/tasks/7', { done: true }, [st(200), t('Progress 13%', 'j.progress === 13')]),
-        R('Not true/false → 400', 'HR', 'PATCH', '/api/onboarding/{{obA}}/tasks/1', { done: 'yes' }, [st(400)]),
-        R('Unknown item → 404', 'HR', 'PATCH', '/api/onboarding/{{obA}}/tasks/99', { done: true }, [st(404)]),
-        R('Create the employee too early → 409', 'HR', 'POST', '/api/onboarding/{{obA}}/complete', {}, [st(409)]),
-        ...ticks('obA', 0, 6),
-        R('Checklist complete', 'HR', 'GET', '/api/onboarding/{{obA}}', undefined, [st(200), t('100%, who did what recorded', 'j.item.progress === 100 && j.item.tasks.every(x => x.done && x.doneBy) && j.item.history.length >= 9')]),
-      ],
-    }, {
-      name: '3. Employee record and login',
-      item: [
-        R('A designation not in the list', 'HR', 'PUT', '/api/onboarding/{{obA}}', { designation: 'Galactic Overlord' }, [st(200)]),
-        R('Employee record refused by the employee checks (nothing created)', 'HR', 'POST', '/api/onboarding/{{obA}}/complete', { createLogin: true }, [st(400), t('Says why', '/could not be created/.test(j.message)')]),
-        R('Still in progress, no employee', 'HR', 'GET', '/api/onboarding/{{obA}}', undefined, [st(200), t('Not completed', 'j.item.status === "In progress" && j.item.employeeId === ""')]),
-        R('Fix the designation', 'HR', 'PUT', '/api/onboarding/{{obA}}', { designation: 'Sales Executive' }, [st(200)]),
-        R('Create → 403', 'MANAGER', 'POST', '/api/onboarding/{{obA}}/complete', {}, [st(403)]),
-        R('Create the employee record and login', 'HR', 'POST', '/api/onboarding/{{obA}}/complete', { createLogin: true }, [st(200), set('newEmp', 'pm.response.json().employeeId'), t('New employee ID, login created', '/^BV-\\d+$/.test(j.employeeId) && j.login && j.login.ok === true')]),
-        R('Again → 409 (no second employee)', 'ADMIN', 'POST', '/api/onboarding/{{obA}}/complete', {}, [st(409)]),
-        R('Completed and linked', 'HR', 'GET', '/api/onboarding/{{obA}}', undefined, [st(200), t('Completed with the employee ID', `j.item.status === "Completed" && j.item.employeeId === ${v('newEmp')}`)]),
-        R('The employee record', 'HR', 'GET', '/api/employees/{{newEmp}}', undefined, [st(200), t('Name, manager, probation, CTC, login', `j.employee.name.startsWith("QA Joiner") && j.employee.mgr.length > 1 && j.employee.st === "Probation" && j.employee.ctc === 320000 && j.employee.linkedUser.role === "EMPLOYEE"`)]),
-        R('Its joining history', 'HR', 'GET', '/api/employees/{{newEmp}}/history', undefined, [st(200), t('Joined, from onboarding', 'JSON.stringify(j).includes("Onboarding")')]),
-        R('Edit after completion → 409', 'HR', 'PUT', '/api/onboarding/{{obA}}', { ctc: 1 }, [st(409)]),
-        R('Tick after completion → 409', 'HR', 'PATCH', '/api/onboarding/{{obA}}/tasks/0', { done: false }, [st(409)]),
-        R('Same person added again as a joiner', 'HR', 'POST', '/api/onboarding', joiner('QA Joiner {{stamp}}', '{{mgrId}}', ''), [st(201), set('obC', 'pm.response.json().id')]),
-        ...ticks('obC', 0, 7),
-        R('Second employee with the same name refused', 'HR', 'POST', '/api/onboarding/{{obC}}/complete', {}, [t('Refused', 'pm.response.code === 400 || pm.response.code === 409'), t('Name check from Add employee', 'j.errors.some(e => e.field === "name") && /already has this name/.test(j.message)')]),
-        R('Still no employee for the second joiner', 'HR', 'GET', '/api/onboarding/{{obC}}', undefined, [st(200), t('In progress, no employee', 'j.item.status === "In progress" && j.item.employeeId === ""')]),
-        R('Filter by status', 'HR', 'GET', '/api/onboarding?status=Completed', undefined, [st(200), t('Only completed', 'j.items.length > 0 && j.items.every(o => o.status === "Completed")')]),
-      ],
-    }],
-  };
-}
-
-/* ───────────── Payroll ───────────── */
 function payroll() {
   const v = k => `pm.collectionVariables.get("${k}")`;
   const emp = (name, ctc, office, doj) => ({ name, des: 'Sales Executive', dep: 'Sales', loc: office, doj, mgr: '—', ctc, st: 'Active' });
@@ -704,10 +504,10 @@ function payroll() {
           findE(v('twoName'), expectTwo + ` pm.test("Days before joining unpaid; no PT below ₹15,000 (" + net + ")", () => pm.expect(e.net).to.eql(net)); pm.test("14 unpaid days", () => pm.expect(e.lopDays).to.eql(14)); pm.test("No professional tax", () => pm.expect(e.deductions.some(d => d.kind === "pt")).to.be.false);`),
           t('Journal balances', 'j.item.journal.reduce((a, r) => a + r[1], 0) === j.item.journal.reduce((a, r) => a + r[2], 0)')]),
         R('Advance from the wrong step → 409', 'HR', 'POST', '/api/payroll/runs/{{month}}/advance', { from: 2 }, [st(409)]),
-        R('A correction raised before the lock', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{month}}-01', type: 'Wrong time', checkIn: '09:30', checkOut: '18:30', reason: 'Postman test: payroll lock' }, [st(201), set('acId', 'pm.response.json().id')]),
+        R('A correction raised before the lock', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{month}}-01', type: 'Wrong time', checkIn: '09:30', reason: 'Postman test: payroll lock' }, [st(201), set('acId', 'pm.response.json().id')]),
         R('Manager approves it', 'MANAGER', 'POST', '/api/manager/attendance/corrections/{{acId}}/approve', {}, [st(200)]),
         R('Lock attendance', 'HR', 'POST', '/api/payroll/runs/{{month}}/advance', { from: 0 }, [st(200)]),
-        R('A new correction for the locked month → 409', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{month}}-02', type: 'Wrong time', checkIn: '09:30', checkOut: '18:30', reason: 'Postman test: payroll lock' }, [st(409)]),
+        R('A new correction for the locked month → 409', 'EMPLOYEE', 'POST', '/api/attendance/corrections', { date: '{{month}}-02', type: 'Wrong time', checkIn: '09:30', reason: 'Postman test: payroll lock' }, [st(409)]),
         R('HR cannot apply it: month locked → 409', 'HR', 'POST', '/api/attendance/corrections/{{acId}}/apply', {}, [st(409), t('Says locked', '/locked for payroll/.test(j.message)')]),
         R('Reject it instead', 'HR', 'POST', '/api/attendance/corrections/{{acId}}/reject', { comment: 'Postman test: locked' }, [st(200)]),
         R('Confirm incentives', 'HR', 'POST', '/api/payroll/runs/{{month}}/advance', { from: 1 }, [st(200)]),
@@ -909,14 +709,11 @@ function access() {
   };
 }
 
-const write = (file, c) => { fs.writeFileSync(path.join(OUT, file), JSON.stringify(c, null, 2) + '\n'); console.log('wrote', file, c.item.reduce((n, f) => n + f.item.length, 0), 'requests'); };
+const write = (file, c) => { pruneRemoved(c); fs.writeFileSync(path.join(OUT, file), JSON.stringify(c, null, 2) + '\n'); console.log('wrote', file, c.item.reduce((n, f) => n + f.item.length, 0), 'requests'); };
 write('Buvvas_HRMS_Shifts_Holidays.postman_collection.json', shiftsHolidays());
-write('Buvvas_HRMS_Reimbursements.postman_collection.json', claims());
 write('Buvvas_HRMS_Announcements.postman_collection.json', announcements());
 write('Buvvas_HRMS_Helpdesk.postman_collection.json', helpdesk());
-write('Buvvas_HRMS_Assets.postman_collection.json', assets());
 write('Buvvas_HRMS_Recruitment.postman_collection.json', recruitment());
-write('Buvvas_HRMS_Onboarding.postman_collection.json', onboarding());
 write('Buvvas_HRMS_Payroll.postman_collection.json', payroll());
 write('Buvvas_HRMS_Data_Security.postman_collection.json', security());
 write('Buvvas_HRMS_Users_Access.postman_collection.json', access());

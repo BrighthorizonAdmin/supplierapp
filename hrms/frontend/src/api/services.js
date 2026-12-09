@@ -18,7 +18,7 @@ export const authApi = {
   reset: (resetToken, password, confirmPassword) => api.post('/auth/password/reset', { resetToken, password, confirmPassword }, { auth: false }),
 };
 
-/* /api/employees, /api/documents, /api/corrections, /api/exits, /api/audit-logs */
+/* /api/employees, /api/documents, /api/corrections, /api/exits */
 export const employeesApi = {
   sync: () => api.get('/employees/sync'),
   list: query => api.get('/employees', query),
@@ -76,10 +76,6 @@ export const exitsApi = {
   fnf: (exitId, amount, status) => api.put(`/exits/${enc(exitId)}/fnf`, { amount, status }), // HR, Admin; Paid: Admin
 };
 
-export const auditApi = {
-  list: query => api.get('/audit-logs', query),
-};
-
 /* /api/manager (MANAGER: reporting tree; ADMIN and HR: everyone) */
 export const managerApi = {
   dashboard: () => api.get('/manager/dashboard'),
@@ -103,16 +99,9 @@ export const managerApi = {
   createTask: body => api.post('/manager/tasks', body),
   updateTask: (id, body) => api.patch(`/manager/tasks/${enc(id)}`, body),
   cancelTask: id => api.post(`/manager/tasks/${enc(id)}/cancel`),
-  goals: query => getAllPages('/manager/performance/goals', query),
-  createGoal: body => api.post('/manager/performance/goals', body),
-  updateGoal: (id, body) => api.patch(`/manager/performance/goals/${enc(id)}`, body),
-  removeGoal: id => api.del(`/manager/performance/goals/${enc(id)}`),
-  reviews: query => getAllPages('/manager/performance/reviews', query),
-  saveReview: body => api.put('/manager/performance/reviews', body),
-  history: employeeId => api.get(`/manager/performance/history/${enc(employeeId)}`),
 };
 
-/* self-service: /api/leaves, /api/attendance, /api/worklogs, /api/tasks, /api/performance */
+/* self-service: /api/leaves, /api/attendance, /api/worklogs, /api/tasks */
 export const leavesApi = {
   mine: () => api.get('/leaves/mine'),
   apply: body => api.post('/leaves', body),
@@ -163,36 +152,9 @@ export const tasksApi = {
   setStatus: (id, status, progress) => api.patch(`/tasks/${enc(id)}/status`, { status, progress }),
 };
 
-export const performanceApi = {
-  mine: () => api.get('/performance/mine'),
-  selfReview: (cycle, rating, text) => api.put('/performance/self-review', { cycle, rating, text }),
-  addGoal: body => api.post('/performance/goals', body),
-  goalProgress: (id, progress) => api.patch(`/performance/goals/${enc(id)}`, { progress }),
-  cycles: () => api.get('/performance/cycles'),
-  startCycle: name => api.post('/performance/cycles', { name }),                          // HR, Admin
-  plans: () => api.get('/performance/plans'),
-  addPlan: body => api.post('/performance/plans', body),
-  planCheckin: (id, note) => api.post(`/performance/plans/${enc(id)}/checkins`, { note }),
-  planOutcome: (id, outcome, note) => api.post(`/performance/plans/${enc(id)}/outcome`, { outcome, note }),
-  development: () => api.get('/performance/development'),
-  addDevelopment: body => api.post('/performance/development', body),
-  developmentStatus: (id, status) => api.patch(`/performance/development/${enc(id)}`, { status }),
-};
-
-/* /api/shifts, /api/holidays, /api/offices */
+/* /api/shifts (read-only), /api/holidays, /api/offices */
 export const shiftsApi = {
-  list: () => api.get('/shifts'),
-  create: body => api.post('/shifts', body),                                   // HR, Admin
-  update: (id, body) => api.put(`/shifts/${enc(id)}`, body),                   // HR, Admin
-  roster: (from, to, query = {}) => api.get('/shifts/roster', { from, to, ...query }),
-  assign: body => api.post('/shifts/assign', body),                            // HR, Admin
-  assignTeam: body => api.post('/shifts/assign-team', body),                   // HR, Admin
-  history: employeeId => api.get(`/shifts/history/${enc(employeeId)}`),
-  requests: query => getAllPages('/shifts/change-requests', query),
-  requestChange: body => api.post('/shifts/change-requests', body),
-  approve: (id, comment) => api.post(`/shifts/change-requests/${enc(id)}/approve`, { comment }), // HR, Admin
-  reject: (id, reason) => api.post(`/shifts/change-requests/${enc(id)}/reject`, { reason }),    // HR, Admin
-  cancel: id => api.post(`/shifts/change-requests/${enc(id)}/cancel`),
+  list: () => api.get('/shifts'),                                              // read-only: shift definitions used by attendance
 };
 
 export const holidaysApi = {
@@ -207,19 +169,6 @@ export const officesApi = {
   list: () => api.get('/offices'),
   create: body => api.post('/offices', body),                                  // HR, Admin
   update: (name, body) => api.put(`/offices/${enc(name)}`, body),              // HR, Admin
-};
-
-/* /api/claims – reimbursements */
-export const claimsApi = {
-  policy: () => api.get('/claims/policy'),
-  list: (view, query = {}) => getAllPages('/claims', { view, ...query }),     // view: mine | approve | all
-  get: id => api.get(`/claims/${enc(id)}`),
-  create: formData => request('POST', '/claims', formData),                     // category, date, amount, description + file
-  receipt: id => request('GET', `/claims/${enc(id)}/receipt`, undefined, { raw: true }),
-  withdraw: id => api.post(`/claims/${enc(id)}/withdraw`),
-  approve: (id, comment) => api.post(`/claims/${enc(id)}/approve`, { comment }),
-  reject: (id, reason) => api.post(`/claims/${enc(id)}/reject`, { reason }),
-  pay: (id, month) => api.post(`/claims/${enc(id)}/pay`, { month }),              // HR, Admin
 };
 
 /* /api/announcements */
@@ -246,22 +195,6 @@ export const helpdeskApi = {
   assignees: queue => api.get('/helpdesk/assignees', { queue }),                                  // HR, Admin
 };
 
-/* /api/assets */
-export const assetsApi = {
-  list: query => getAllPages('/assets', query),                                // Admin
-  mine: () => api.get('/assets/mine'),
-  assigned: () => api.get('/assets/assigned'),                                 // Admin, HR (read-only, exit clearance)
-  history: tag => api.get(`/assets/${enc(tag)}/history`),                      // Admin
-  create: body => api.post('/assets', body),                                   // Admin
-  update: (tag, body) => api.put(`/assets/${enc(tag)}`, body),                 // Admin
-  assign: (tag, body) => api.post(`/assets/${enc(tag)}/assign`, body),         // Admin
-  giveBack: (tag, body) => api.post(`/assets/${enc(tag)}/return`, body),       // Admin
-  condition: (tag, body) => api.post(`/assets/${enc(tag)}/condition`, body),   // Admin
-  repaired: tag => api.post(`/assets/${enc(tag)}/repaired`),                   // Admin
-  retire: tag => api.post(`/assets/${enc(tag)}/retire`),                       // Admin
-  request: body => api.post('/assets/requests', body),
-};
-
 /* /api/recruitment – Admin, HR, managers */
 export const recruitmentApi = {
   stats: () => api.get('/recruitment/stats'),
@@ -282,16 +215,6 @@ export const recruitmentApi = {
   makeOffer: (id, body) => api.post(`/recruitment/candidates/${enc(id)}/offer`, body),       // HR, Admin
   declineOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/decline`),          // HR, Admin
   acceptOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/accept`),            // HR, Admin
-};
-
-/* /api/onboarding – Admin, HR, managers (their joiners) */
-export const onboardingApi = {
-  list: query => getAllPages('/onboarding', query),
-  get: id => api.get(`/onboarding/${enc(id)}`),
-  create: body => api.post('/onboarding', body),                                   // HR, Admin
-  update: (id, body) => api.put(`/onboarding/${enc(id)}`, body),                   // HR, Admin
-  tick: (id, index, done) => api.patch(`/onboarding/${enc(id)}/tasks/${index}`, { done }),
-  complete: (id, createLogin) => api.post(`/onboarding/${enc(id)}/complete`, { createLogin }), // HR, Admin
 };
 
 /* /api/payroll – HR and Admin run payroll (Finance approval, payment, bank file, settings: Admin); everyone their own payslips */
@@ -357,11 +280,3 @@ export const notificationsApi = {
   remind: (kind, ref) => api.post('/notifications/remind', { kind, ref }), // Admin, HR, Manager; the server works out who has to act
 };
 
-/* /api/reports (HR, Admin) */
-export const reportsApi = {
-  schedules: () => api.get('/reports/schedules'),
-  addSchedule: body => api.post('/reports/schedules', body), // { report, frequency, recipients }
-  stopSchedule: id => api.del(`/reports/schedules/${enc(id)}`),
-  runSchedule: id => api.post(`/reports/schedules/${enc(id)}/run`),
-  attendanceTrend: () => api.get('/reports/attendance-trend'),
-};

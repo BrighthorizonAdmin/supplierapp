@@ -11,17 +11,13 @@ const testRoutes = require('./routes/testRoutes');
 const employeeRoutes = require('./routes/employeeRoutes');
 const managerRoutes = require('./routes/managerRoutes');
 const scheduleRoutes = require('./routes/scheduleRoutes');
-const claimRoutes = require('./routes/claimRoutes');
 const announcementRoutes = require('./routes/announcementRoutes');
 const helpdeskRoutes = require('./routes/helpdeskRoutes');
-const assetRoutes = require('./routes/assetRoutes');
 const recruitmentRoutes = require('./routes/recruitmentRoutes');
-const onboardingRoutes = require('./routes/onboardingRoutes');
 const payrollRoutes = require('./routes/payrollRoutes');
 const securityRoutes = require('./routes/securityRoutes');
 const accessRoutes = require('./routes/accessRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
-const reportRoutes = require('./routes/reportRoutes');
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   console.error('JWT_SECRET is missing or shorter than 32 characters. Set a long random value in backend/.env.');
@@ -69,27 +65,21 @@ app.use('/api/documents', employeeRoutes.documents);
 app.use('/api/policies', employeeRoutes.policies);
 app.use('/api/corrections', employeeRoutes.corrections);
 app.use('/api/exits', employeeRoutes.exits);
-app.use('/api/audit-logs', employeeRoutes.auditLogs);
 app.use('/api/manager', managerRoutes.manager);
 app.use('/api/leaves', managerRoutes.leaves);
 app.use('/api/attendance', managerRoutes.attendance);
 app.use('/api/worklogs', managerRoutes.worklogs);
 app.use('/api/tasks', managerRoutes.tasks);
-app.use('/api/performance', managerRoutes.performance);
 app.use('/api/shifts', scheduleRoutes.shifts);
 app.use('/api/holidays', scheduleRoutes.holidays);
 app.use('/api/offices', scheduleRoutes.offices);
-app.use('/api/claims', claimRoutes.claims);
 app.use('/api/announcements', announcementRoutes.announcements);
 app.use('/api/helpdesk', helpdeskRoutes.helpdesk);
-app.use('/api/assets', assetRoutes.assets);
 app.use('/api/recruitment', recruitmentRoutes.recruitment);
-app.use('/api/onboarding', onboardingRoutes.onboarding);
 app.use('/api/payroll', payrollRoutes.payroll);
 app.use('/api/security', securityRoutes.security);
 app.use('/api/access', accessRoutes.access);
 app.use('/api/notifications', notificationRoutes.notifications);
-app.use('/api/reports', reportRoutes.reports);
 app.use('/api', (req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
 
 // The React app (built with `npm run build` in ../frontend) is served at http://localhost:5000/.
@@ -129,7 +119,6 @@ app.use((err, req, res, next) => {
 
 connectDB().then(() => {
   app.listen(PORT, () => {
-    require('./controllers/reportController').startScheduler(); // scheduled reports (emails only when NOTIFY_EMAIL_ENABLED=true and SMTP is set)
     console.log(`Server running at http://localhost:${PORT}`);
     console.log(`Login API:        POST http://localhost:${PORT}/api/auth/login`);
     const { emailConfigured, smsConfigured, devConsole } = require('./services/notify');

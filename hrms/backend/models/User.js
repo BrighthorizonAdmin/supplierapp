@@ -94,6 +94,12 @@ userSchema.pre('save', async function hashPassword(next) {
   }
 });
 
+// False when the stored role is missing or unreadable, e.g. another application sharing this database saved it as a
+// list (["HR"]). Such an account gets no access at all until the record is repaired: npm run migrate:roles
+userSchema.methods.hasValidRole = function hasValidRole() {
+  return ROLES.includes(this.role);
+};
+
 userSchema.methods.comparePassword = function comparePassword(candidate) {
   return bcrypt.compare(candidate, this.password);
 };

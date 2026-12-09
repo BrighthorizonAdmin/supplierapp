@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useStore, getDB } from '../../store/store.js';
 import { openModal, toast } from '../../utils/ui.js';
 import { fmtDY } from '../../utils/format.js';
@@ -16,7 +15,6 @@ import Icon from '../../components/common/Icon.jsx';
 import Button from '../../components/common/Button.jsx';
 import Modal, { FieldGrid } from '../../components/common/Modal.jsx';
 import Field from '../../components/common/Field.jsx';
-import { canOpen } from '../../utils/hr.js';
 
 const ROLE_LABEL = { ADMIN: 'Admin', HR: 'HR', MANAGER: 'Manager', EMPLOYEE: 'Employee' };
 const tone = v => v === '—' ? '' : /^(Full|All)/.test(v) ? 'good' : /Team|team|Own openings|Own joiners/.test(v) ? 'info' : /^View|view/.test(v) ? 'neu' : /approve|Prepare/.test(v) ? 'warn' : 'vio';
@@ -76,7 +74,6 @@ export default function AccessPage() {
   return (
     <>
       <PageHead title="Users & access" sub="Logins and their HRMS role. A role decides what a person can do; the scope decides whose records: own, team (from the org chart) or all.">
-        {canOpen('hr-audit') ? <Link to="/hr-audit" className="btn btn-s"><Icon name="scroll-text" />Audit log</Link> : null}
         <Button kind="p" icon="user-plus" onClick={() => openModal(<InviteModal users={d.users} onDone={load} />)}>Invite user</Button>
       </PageHead>
       <div className="grid xl:grid-cols-[360px_1fr] gap-3 items-start">

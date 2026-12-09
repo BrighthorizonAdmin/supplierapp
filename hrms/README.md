@@ -12,7 +12,7 @@ frontend; the earlier single-file HTML page is kept, unused, in `backup/legacy-h
 - **React frontend**: how it talks to the API and what is not connected yet. See [React frontend](#react-frontend).
 
 ```
-HRMS_backend/
+hrms/
 ├── backend/
 │   ├── server.js                       API under /api + serves frontend/dist at http://localhost:5000
 │   ├── config/ models/ services/ controllers/ middleware/ routes/ utils/ scripts/ seed/
@@ -72,6 +72,17 @@ answers page requests with a short note on how to build.
 > ⚠️ These are test accounts. Remove the tester account (or its extra roles) and change all passwords before production.
 
 The tester's email and password come from `SEED_TESTER_EMAIL` / `SEED_TESTER_PASSWORD` in `.env`. To change them, edit `.env` before running `npm run seed:tester`.
+
+### Sign-in problems
+
+| What you see | Meaning |
+|---|---|
+| `401` on `GET /api/auth/me` when the page opens | Normal while signed out: the page asks whether a session exists and then shows the sign-in page |
+| `401` on `POST /api/auth/login`, "Invalid email or password" | The email is not in MongoDB or the password is wrong. Check that the browser did not autofill an old login |
+| `403`, "Your account has no valid role" | The `role` in MongoDB is not one of ADMIN, HR, MANAGER, EMPLOYEE. Run `npm run migrate:roles` to see it, then again with `-- --apply` to repair it |
+
+Use the `buvvas_hrms` database for this backend only. The supplier application also has a `users` collection and saves `role`
+as a list (`["HR"]`), which this backend cannot read. Give that application its own database name in its `MONGODB_URI`.
 
 ### How the tester's role switching works
 - In MongoDB, the tester has `role: "ADMIN"` and `allowedRoles: ["ADMIN","HR","MANAGER","EMPLOYEE"]`.
@@ -163,19 +174,13 @@ several roles in MongoDB, and each switch is a server call (`POST /api/auth/swit
 | Attendance (check in/out, breaks, month view, corrections, HR time edits, overtime, lock date) | `/api/attendance/*`, `/api/manager/attendance/*` |
 | Timesheets (log, edit, delete, approve, reject) | `/api/worklogs/*`, `/api/manager/timesheets/*` |
 | Tasks (assign, edit, cancel, update own progress) | `/api/manager/tasks/*`, `/api/tasks/*` |
-| Performance (own and team goals, self-assessment, manager review, cycles, improvement plans, development actions) | `/api/manager/performance/*`, `/api/performance/*` |
 | Dashboard (today's attendance, approvals, anniversaries, sending reminders) | `/api/manager/dashboard`, `/api/notifications/remind` |
 | Notifications (the bell) | `/api/notifications/*` |
-| Reports (attendance trend, scheduled reports by email) | `/api/reports/*` |
-| Audit log (Admin) | `/api/employees/sync` |
-| Shifts (shifts, assign one person or a department, weekly/monthly roster, change requests, history) | `/api/shifts/*` |
+| Shift definitions (read-only: attendance checks late arrival against them) | `GET /api/shifts` |
 | Holidays (one list per state, offices and their states, optional holiday leave, email reminders) | `/api/holidays/*`, `/api/offices/*`, `/api/leaves` |
-| Reimbursements (claim with bill, manager step, Finance step, pay with salary, reject, withdraw, bill download) | `/api/claims/*` |
 | Announcements (publish, edit, pin, delete, audience by department, read tracking, seen-by list) | `/api/announcements/*` |
 | Helpdesk (raise, HR and Admin queues, assign, comments, status, service levels, history) | `/api/helpdesk/*` |
-| Assets (Admin inventory: add, edit, assign, return, condition, repair, retire, history; own assets; asset requests) | `/api/assets/*` |
-| Recruitment (openings, requisitions, candidates, resumes, interviews, feedback, offers, hiring into onboarding) | `/api/recruitment/*` |
-| Onboarding (joiners, checklist with owners, progress, creating the employee record and login) | `/api/onboarding/*` |
+| Recruitment (openings, requisitions, candidates, resumes, interviews, feedback, offers, hiring) | `/api/recruitment/*` |
 | Payroll and payslips (monthly runs, five steps, incentives/LOP/TDS, loans, register, journal, bank file, own payslips) | `/api/payroll/*` |
 | Data & security (backup, restore, CSV import, access review, two-step verification, retention, anonymisation, exports) | `/api/security/*`, `/api/employees/import/*` |
 | Users & access (logins, the four roles, invitations, sessions, permission matrix, session policy) | `/api/access/*` |
@@ -197,16 +202,13 @@ Every HRMS screen is connected. Sales CRM and Finance on the start page have no 
 - **Settlement:** the estimate is a starting point without PF, PT, TDS, gratuity or notice recovery. HR enters the amount; only Admin
   marks it paid. Without salary information there is no estimate.
 - **Reminders:** the server works out who has to act and notifies them in the app, at most once in 4 hours. Nothing is sent by itself.
-- **Scheduled reports:** checked every minute while the server runs; emailed as CSV only with `NOTIFY_EMAIL_ENABLED=true` and SMTP.
-  Otherwise the schedule shows "Not sent" and why. Reports go only to people with a login; reports with personal or pay details go
-  only to HR and Admin.
 
-### Shifts and holidays
+### Shift definitions and holidays
 
-- **Shifts** live in `shifts` (S1–S5 were created from the existing list with the timings the app already showed). Who works which
-  shift is in `shift_assignments`: the shift on a day is the latest row whose `from` is on or before that day, so history is
-  never rewritten. `employees.shift` holds today's shift for the employee form. Employees without a saved shift work the first
-  active shift (S1 General) until HR assigns one.
+- **Shift definitions** live in `shifts` (S1–S5) and are read-only (`GET /api/shifts`): the Shifts module (creating and editing
+  shifts, the roster, assignments and change requests) was removed. Attendance still uses them: the shift on a day is the latest
+  `shift_assignments` row whose `from` is on or before that day, otherwise `employees.shift` (set on the employee form), otherwise
+  the first active shift (S1 General).
 - **Attendance:** when HR applies a correction, the check-in is compared with that day's shift start plus its grace period and
   the day is saved as `Late` or `Present`. There is no punch-in API, so nothing else calculates attendance yet.
 - **Holidays** live in `holidays`, one list per state. Each office in `offices` has a state (Hyderabad → Telangana,
@@ -216,19 +218,6 @@ Every HRMS screen is connected. Sales CRM and Finance on the start page have no 
   own state list. It goes through the normal two-step leave approval.
 - **Holiday reminder emails** are sent only when `NOTIFY_EMAIL_ENABLED=true` and SMTP is set. Otherwise the API says that nobody was
   emailed and how many people would have been.
-- **Transactions:** shift approvals use a MongoDB transaction when the database supports it (replica set). On a standalone
-  MongoDB every step is ordered and safe to repeat. See `docs/MONGODB_REPLICA_SET.md`.
-
-### Reimbursements
-
-- Claims live in `reimbursements`: Manager approval → Finance approval (HR/Admin) → Approved → Paid. Someone without a reporting
-  manager goes straight to Finance. HR or Admin approving the first step approves both steps. Nobody can approve their own claim.
-- A manager decides claims of people in their reporting tree; others' claims answer 404, as if they did not exist.
-- Every claim needs a bill (PDF, JPG or PNG, checked by content, max 5 MB), stored like employee documents and downloaded only
-  through `/api/claims/:id/receipt`. The same bill cannot be claimed twice. Limits per category are in `backend/config/claims.js`.
-- "Pay with salary" marks the claim Paid with the payroll month (`payment.payrollMonth`). Payroll will add these amounts when
-  that module is connected; until then the month is recorded only.
-- Withdrawn and rejected claims stay in the database with their history.
 
 ### Announcements
 
@@ -241,24 +230,13 @@ Every HRMS screen is connected. Sales CRM and Finance on the start page have no 
 ### Helpdesk
 
 - `helpdesk_tickets`: each category belongs to a queue (`backend/config/helpdesk.js`). HR assistance, attendance, leave, payroll
-  and workplace concerns go to the **HR team**; IT support and asset requests to the **Admin team**. No ticket is routed to a
+  and workplace concerns go to the **HR team**; IT support to the **Admin team**. No ticket is routed to a
   named person any more; a queue's team assigns it to one of its HR or Admin users.
 - Who sees a ticket: the person who raised it, the assignee, and the team that handles its queue (Admin: every queue). Managers
   do not see their team's tickets. Anyone else gets 404.
 - The person who raised it can comment, reopen a resolved request and close it. The handling team can start work, resolve,
   reassign and reopen a closed one. The resolve-by date is set from the priority (High 1 day, Medium 3, Low 5) and restarts
   when a request is reopened. Tickets are never deleted.
-
-### Assets
-
-- `assets` (one per device; tag and serial number are unique) and `asset_history` (one row per event: added, edited, assigned,
-  returned, condition, repaired, retired; rows are never changed).
-- Only **Admin** manages the inventory and opens the Assets screen with every asset. **Employees** open it to see what is
-  assigned to them and to ask for equipment (a helpdesk request to the Admin team). **HR and managers** have no Assets screen;
-  their own equipment shows on My workspace. HR also gets a read-only list of who holds what (tag, type, model; no serials, no
-  actions) for exit clearance and the employee profile.
-- A returned asset in Needs repair or Damaged condition goes to Under repair. An assigned asset cannot be retired or reassigned
-  until its return is recorded.
 
 ### Recruitment
 
@@ -268,21 +246,8 @@ Every HRMS screen is connected. Sales CRM and Finance on the start page have no 
   and candidates they interview; they raise requisitions and give feedback on their own interviews. They never receive offer
   CTC. **Employees** have no access (403).
 - Interviewers are people whose login is a manager, HR or Admin. Feedback is given once per round.
-- **Hiring:** "Offer accepted" marks the candidate Hired, takes one opening off (Filled at zero) and creates the onboarding record
-  (`onboarding`, one per candidate, unique index). Repeating it is refused, so no second onboarding or employee is created.
-
-### Onboarding
-
-- `onboarding`: one record per joiner (from an accepted offer, or added by HR) with an 8-item checklist. Each item has an owner;
-  **HR and Admin** can tick any item, the joiner's **reporting manager** only the items owned by "Manager". Managers see their
-  own joiners without CTC or contact details. Employees have no access.
-- **Create employee record** (checklist at 100%) runs the same code as `POST /api/employees`: the same checks (required
-  fields, designation list, duplicate name, email and mobile) and the next `BV-` ID. The onboarding record is claimed first and
-  linked afterwards, so a repeat or a second click cannot create a second employee. If the checks fail, nothing is created and
-  the reason is shown.
-- **Login (optional):** a user with role EMPLOYEE and the joiner's work email, with a random password nobody sees. The person
-  sets their own password with "Forgot password" (the existing code flow). An invite email is sent only when
-  `NOTIFY_EMAIL_ENABLED=true` and SMTP is set; otherwise the answer says so.
+- **Hiring:** "Offer accepted" marks the candidate Hired and takes one opening off (Filled at zero). Repeating it is refused.
+  HR then adds the person under Employees ("Add as employee" on the hired candidate opens the Add employee form).
 
 ### Payroll
 
@@ -338,7 +303,7 @@ Every HRMS screen is connected. Sales CRM and Finance on the start page have no 
 `postman/` has one collection per module (`Buvvas_HRMS_<Module>.postman_collection.json`). Each signs in as all four roles: fill
 the `*Password` collection variables with the test logins from `backend/.env`. The collections for the modules added after the
 Manager module are generated by `node postman/tools/build-collections.mjs`. Files they upload (bills, resumes, the import CSV)
-are taken from the run's working folder; examples are in `postman/samples/bills/`. Test records are named "QA …" or "UI …".
+are taken from the run's working folder; examples are in `postman/samples/` and `postman/samples/bills/`. Test records are named "QA …" or "UI …".
 Users & access ends by signing out every other session, including your own browser.
 Run **Everyday** only on a copy of the database: its last folder closes the leave year and sets the lock date, which cannot be undone.
 
@@ -349,6 +314,12 @@ Run **Everyday** only on a copy of the database: its last folder closes the leav
 
 ## Removed
 Two-step verification at login, Google sign-in and Mobile OTP sign-in. The buttons, popups, endpoints, the `google-auth-library` package and the `GOOGLE_*` settings are all gone.
+
+Modules removed for every role (December 2026): **Assets, Shifts (management), Reimbursements, Onboarding, Performance, Reports
+and the Audit log screen.** Their pages, popups, routes, APIs, controllers and models are gone. Kept on purpose: shift definitions
+(read-only, used by attendance), the `Reimbursement` model (payroll still reads claims paid in earlier months), and audit logging
+(`audit_logs` is still written by every module; Admin sees a person's activity under Users & access). The old collections
+(`goals`, `performance_reviews`, `assets`, `onboarding`, …) were not deleted and are still included in Data & security backups.
 
 ---
 
@@ -375,7 +346,7 @@ npm run dev
 
 | Login | Employee record | Sees in full |
 |---|---|---|
-| admin@buvvas.com | BV-1001 Meera Iyer | everyone + audit log |
+| admin@buvvas.com | BV-1001 Meera Iyer | everyone |
 | hr@buvvas.com | BV-1013 Lavanya Kumar | everyone |
 | manager@buvvas.com | BV-1008 Sanjay Rao | himself + his reporting line |
 | employee@buvvas.com | BV-1021 Priya Sharma | only herself |

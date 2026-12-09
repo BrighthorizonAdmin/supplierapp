@@ -2,7 +2,7 @@
 module.exports = {
   CATEGORIES: {
     'HR assistance': 'HR', 'Attendance correction': 'HR', 'Leave issue': 'HR', 'Payroll query': 'HR', 'Workplace concern': 'HR',
-    'IT support': 'ADMIN', 'Asset request': 'ADMIN',
+    'IT support': 'ADMIN',
   },
   QUEUE_LABEL: { HR: 'HR team', ADMIN: 'Admin team' },
   // days to resolve, by priority

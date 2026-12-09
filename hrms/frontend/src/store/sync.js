@@ -1,6 +1,6 @@
 // Loads the signed-in user's data from the backend into the store, in the shapes the screens use.
 // What each role receives is decided by the server (scope = own / team / all); the page only shows it.
-import { employeesApi, leavesApi, attendanceApi, managerApi, performanceApi, tasksApi, worklogsApi, shiftsApi, holidaysApi, officesApi, claimsApi, announcementsApi, helpdeskApi, assetsApi, recruitmentApi, onboardingApi, payrollApi, notificationsApi, policiesApi, reportsApi } from '../api/services.js';
+import { employeesApi, leavesApi, attendanceApi, managerApi, tasksApi, worklogsApi, shiftsApi, holidaysApi, officesApi, announcementsApi, helpdeskApi, recruitmentApi, payrollApi, notificationsApi, policiesApi } from '../api/services.js';
 import { errorText } from '../api/client.js';
 import { store, setData, setSelf, setLoading, getRole } from './store.js';
 import { TODAY } from '../data/constants.js';
@@ -14,14 +14,14 @@ const byId = list => { const m = new Map(); list.forEach(x => m.set(x.id, { ...(
 // 403 "not linked to an employee record" and similar: show nothing for that part instead of failing the whole page
 const soft = p => p.catch(err => { if (err.status === 403 || err.status === 404) return null; throw err; });
 
-/* ───────────── employees, history, exits, profile corrections, documents, salary revisions, audit ───────────── */
+/* ───────────── employees, history, exits, profile corrections, documents, salary revisions ───────────── */
 export async function loadCore() {
   const d = await employeesApi.sync();
   setSelf(d.self);
   const masters = d.masters || null;
   setData({
     emp: d.employees || [], history: d.history || [], exits: d.exits || [], corrReqs: d.corrReqs || [],
-    docs: d.docs || [], salRev: d.salRev || [], audit: d.audit || [], masters,
+    docs: d.docs || [], salRev: d.salRev || [], masters,
   });
 }
 
@@ -30,7 +30,7 @@ export const mapLeave = (l, fallbackName) => {
   const s = l.status;
   return {
     id: l.id, name: l.name || fallbackName, empId: l.employeeId, type: l.type, from: l.from, to: l.to, days: l.days, halfDay: !!l.halfDay,
-    reason: l.reason, srv: s, attachment: !!l.attachment, cancelReason: l.cancelReason || '',
+    reason: l.reason, srv: s, attachment: !!l.attachment, cancelReason: l.cancelReason || '', awaitingMe: !!l.awaitingMe,
     // the screens know Pending / Approved / Rejected / Cancelled; "Manager approved" is a pending request waiting for HR
     status: s === 'Manager approved' ? 'Pending' : s,
     mgrOk: s === 'Manager approved' || l.managerStatus === 'Approved' ? 'Manager' : undefined,
@@ -41,7 +41,7 @@ export async function loadLeaves() {
   const [mine, team, policy, dg] = await Promise.all([soft(leavesApi.mine()), lead() ? soft(managerApi.leaves()) : null, soft(leavesApi.policy()), soft(leavesApi.delegations())]);
   // the leave policy and approval delegations come from the server
   if (policy) setData({ leavePolicy: policy.items.map(p => ({ t: p.type, days: p.days, base: p.base, carry: p.carry, docAfter: p.docAfter })), leaveCarried: policy.carried || {} });
-  if (dg) setData({ delegations: dg.items.map(d => ({ id: d.id, from: d.from, fromId: d.fromId, to: d.to, toId: d.toId, start: d.start, end: d.end, note: d.note })) });
+  if (dg) setData({ delegations: dg.items.map(d => ({ id: d.id, from: d.from, fromId: d.fromId, to: d.to, toId: d.toId, start: d.start, end: d.end, note: d.note })), delegateTo: dg.approvers || [] });
   const rows = [...(team ? team.items.map(l => mapLeave(l)) : []), ...(mine ? mine.items.map(l => mapLeave(l, me())) : [])];
   setData({ leaves: byId(rows).sort((a, b) => b.from.localeCompare(a.from)), myBalance: mine ? mine.balance : null });
 }
@@ -64,29 +64,11 @@ export async function loadAttendance(month = store.db.attMonth) {
   const seen = new Set(), days = all.filter(a => { const k = a.name + a.date; if (seen.has(k)) return false; seen.add(k); return true; });
   setData({ attMonth: month, attDays: days, attLog: days.filter(a => a.in && a.out) });
 }
-export const mapCorr = (c, fallbackName) => ({ id: c.id, name: c.name || fallbackName, empId: c.employeeId, date: c.date, type: c.type, in: c.checkIn || '', out: c.checkOut || '', reason: c.reason, status: c.status, raisedBy: c.raisedBy, mgrComment: c.managerComment || '' });
+export const mapCorr = (c, fallbackName) => ({ id: c.id, name: c.name || fallbackName, empId: c.employeeId, date: c.date, type: c.type, in: c.checkIn || '', out: c.checkOut || '', reason: c.reason, status: c.status, raisedBy: c.raisedBy, mgrComment: c.managerComment || '', awaitingMe: !!c.awaitingMe });
 export async function loadCorrections() {
   const [mine, team] = await Promise.all([soft(attendanceApi.myCorrections()), lead() ? soft(managerApi.corrections()) : null]);
   const rows = [...(team ? team.items.map(c => mapCorr(c)) : []), ...(mine ? mine.items.map(c => mapCorr(c, me())) : [])];
   setData({ corrections: byId(rows).sort((a, b) => b.date.localeCompare(a.date)) });
-}
-
-/* ───────────── performance ───────────── */
-const mapGoal = (g, fallbackName) => ({ id: g.id, name: g.name || fallbackName, empId: g.employeeId, title: g.title, kpi: g.kpi || '', target: g.target || '', prog: g.progress || 0, due: g.due || '', weight: g.weight || 0, status: g.status });
-const mapReview = (r, fallbackName) => ({ id: r.id, name: r.name || fallbackName, empId: r.employeeId, cycle: r.cycle, status: r.status, selfR: r.selfRating || 0, selfT: r.selfText || '', mgrR: r.managerRating || 0, mgrT: r.managerText || '' });
-export async function loadPerformance() {
-  const [mine, goals, reviews, cycles, plans, devs] = await Promise.all([soft(performanceApi.mine()), lead() ? soft(managerApi.goals()) : null, lead() ? soft(managerApi.reviews()) : null,
-    soft(performanceApi.cycles()), soft(performanceApi.plans()), soft(performanceApi.development())]);
-  // the current review cycle, improvement plans and development actions come from the server
-  if (cycles && cycles.current) setData({ settings: { ...store.db.settings, cycle: cycles.current } });
-  setData({
-    pips: plans ? plans.items.map(p => ({ id: p.id, name: p.name, empId: p.employeeId, start: p.start, end: p.end, reason: p.reason, actions: p.actions, status: p.status, checkins: p.checkins, mine: p.mine })) : [],
-    devs: devs ? devs.items.map(d => ({ id: d.id, name: d.name, empId: d.employeeId, kind: d.kind, action: d.action, due: d.due, status: d.status })) : [],
-  });
-  setData({
-    goals: byId([...(goals ? goals.items.map(g => mapGoal(g)) : []), ...(mine ? mine.goals.map(g => mapGoal(g, me())) : [])]).filter(g => g.status !== 'Removed'),
-    reviews: byId([...(reviews ? reviews.items.map(r => mapReview(r)) : []), ...(mine ? mine.reviews.map(r => mapReview(r, me())) : [])]),
-  });
 }
 
 /* ───────────── tasks ───────────── */
@@ -103,27 +85,18 @@ export async function loadWorklogs(from = addDays(TODAY, -30), to = TODAY) {
   setData({ worklogs: mine ? mine.items.map(w => mapLog(w, me())) : [], teamLogs: team ? team.items.map(w => mapLog(w)) : [] });
 }
 
-/* ───────────── shifts, offices, holidays (this year and next, so January shows in December) ───────────── */
+/* ───────────── shift definitions (read-only, for attendance), offices, holidays (this year and next, so January shows in December) ───────────── */
 const mapHol = h => ({ id: h.id, name: h.name, date: h.date, type: h.type, state: h.state, dept: h.department, desc: h.description || '' });
 export async function loadSchedule() {
   const yr = +TODAY.slice(0, 4);
-  const [shifts, offices, h1, h2, reqs] = await Promise.all([
-    shiftsApi.list(), officesApi.list(), holidaysApi.list({ year: yr }), soft(holidaysApi.list({ year: yr + 1 })), soft(shiftsApi.requests()),
+  const [shifts, offices, h1, h2] = await Promise.all([
+    shiftsApi.list(), officesApi.list(), holidaysApi.list({ year: yr }), soft(holidaysApi.list({ year: yr + 1 })),
   ]);
   setData({
     shifts: shifts.items, defaultShift: shifts.defaultShiftId, offices: offices.items, states: offices.states,
     holidays: [...h1.items, ...(h2 ? h2.items : [])].map(mapHol), holStates: h1.states || [], myState: h1.myState || null,
-    holNotice: h1.notice || '', optHol: h1.optional, shiftReqs: reqs ? reqs.items : [],
+    holNotice: h1.notice || '', optHol: h1.optional,
   });
-}
-
-/* ───────────── reimbursements: my claims, claims waiting for me, and (HR, Admin) every claim ───────────── */
-const mapClaim = c => ({ id: c.id, name: c.name, empId: c.employeeId, cat: c.category, date: c.date, amt: c.amount, desc: c.description, bill: c.bill, status: c.status, hist: c.history.length ? c.history : ['—'], rejReason: c.rejectReason || undefined, payMonth: c.payrollMonth, canApprove: c.canApprove, canPay: c.canPay, canWithdraw: c.canWithdraw });
-export async function loadClaims() {
-  const hr = ['admin', 'hr'].includes(getRole());
-  const [policy, mine, appr, all] = await Promise.all([claimsApi.policy(), soft(claimsApi.list('mine')), lead() ? soft(claimsApi.list('approve')) : null, hr ? soft(claimsApi.list('all')) : null]);
-  const rows = [...(all ? all.items : []), ...(appr ? appr.items : []), ...(mine ? mine.items.map(c => ({ ...c, name: c.name || me() })) : [])].map(mapClaim);
-  setData({ claims: byId(rows), claimLimits: policy.limits, claimsLoaded: true });
 }
 
 /* ───────────── announcements (the server sends only those meant for this user; HR and Admin get read counts) ───────────── */
@@ -146,35 +119,17 @@ export async function loadTickets() {
   setData({ tickets: list.items.map(mapTicket), tkCats: cats.categories, tkSla: cats.slaDays, ticketsLoaded: true });
 }
 
-/* ───────────── assets: the inventory for Admin, who holds what for HR (exit clearance), and everyone's own ───────────── */
-const mapAsset = a => ({ tag: a.tag, type: a.type, model: a.model, serial: a.serial || '', cond: a.condition || '', status: a.status, holder: a.holder, holderId: a.holderId, since: a.since });
-export async function loadAssets() {
-  const role = getRole();
-  const [mine, inv] = await Promise.all([soft(assetsApi.mine()), role === 'admin' ? assetsApi.list() : role === 'hr' ? soft(assetsApi.assigned()) : null]);
-  setData({ myAssets: mine ? mine.items.map(mapAsset) : [], assets: inv ? inv.items.map(mapAsset) : [], assetCounts: inv && inv.counts ? inv.counts : null, assetsLoaded: true });
-}
-
 /* ───────────── recruitment (Admin, HR, managers: the server limits a manager to their openings and interviews) ───────────── */
 const mapJob = j => ({ id: j.id, title: j.title, dep: j.department, loc: j.location, open: j.openings, band: j.band, mgr: j.hiringManager, mgrId: j.hiringManagerId, status: j.status, posted: j.postedOn || (j.requisition ? String(j.requisition.raisedOn).slice(0, 10) : ''), inProcess: j.inProcess,
   ...(j.requisition ? { reqBy: j.requisition.raisedBy, kind: j.requisition.kind, just: j.requisition.justification, rejReason: j.requisition.rejectReason || undefined } : {}) });
 const mapCand = c => ({ id: c.id, job: c.jobId, name: c.name, phone: c.phone, email: c.email, src: c.source, stage: c.stage, exp: c.experience, ctc: c.expectedCtc, applied: c.appliedOn, resume: c.resume, rejReason: c.rejectReason, hiredOn: c.hiredOn,
   interviews: c.interviews.map(i => ({ id: i.id, round: i.round, date: i.date, time: i.time, by: i.interviewer, byId: i.interviewerId, mode: i.mode, fb: i.feedback, rating: i.rating, rec: i.recommendation, mine: i.mine })),
-  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status } : null, onboardingId: c.onboardingId || '' });
+  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status } : null });
 export async function loadRecruitment() {
   if (getRole() === 'employee') { setData({ jobs: [], cands: [], recStats: null, interviewers: [] }); return; }
   const hr = ['admin', 'hr'].includes(getRole());
   const [jobs, cands, stats, ivs] = await Promise.all([recruitmentApi.jobs(), recruitmentApi.candidates(), recruitmentApi.stats(), hr ? recruitmentApi.interviewers() : null]);
   setData({ jobs: jobs.items.map(mapJob), cands: cands.items.map(mapCand), recStats: stats, interviewers: ivs ? ivs.items : [], recLoaded: true });
-}
-
-/* ───────────── onboarding (Admin, HR: everyone; a manager: joiners who will report to them, without pay or contact details) ───────────── */
-const mapJoiner = o => ({ id: o.id, name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: o.reportsTo, mgrId: o.reportsToId, status: o.status, progress: o.progress,
-  ctc: o.ctc, phone: o.phone, workEmail: o.workEmail, fromRec: o.fromRecruitment, empId: o.employeeId || null, history: o.history || [],
-  tasks: o.tasks.map(t => ({ i: t.index, t: t.title, owner: t.owner, done: t.done, doneBy: t.doneBy, canTick: t.canTick })) });
-export async function loadOnboarding() {
-  if (getRole() === 'employee') { setData({ onboard: [] }); return; }
-  const d = await onboardingApi.list();
-  setData({ onboard: d.items.map(mapJoiner), onboardLoaded: true });
 }
 
 /* ───────────── payroll: the runs and their figures (HR, Admin; calculated by the server), loans, and everyone's own payslips ───────────── */
@@ -213,24 +168,17 @@ export async function loadPolicies() {
   });
 }
 
-/* ───────────── reports: schedules and the attendance trend (HR, Admin) ───────────── */
-export async function loadReports() {
-  if (!['admin', 'hr'].includes(getRole())) { setData({ schedules: [], attTrend: [] }); return; }
-  const [d, t] = await Promise.all([reportsApi.schedules(), reportsApi.attendanceTrend()]);
-  setData({ schedules: d.items, reportNames: d.reports, reportEmailOn: d.emailOn, attTrend: t.items });
-}
-
 /* ───────────── dashboard (team for a manager, company for HR and Admin) ───────────── */
 export async function loadDashboard() {
   const d = lead() ? await soft(managerApi.dashboard()) : null;
   setData({ dash: d });
 }
 
-const LOADERS = { core: loadCore, schedule: loadSchedule, claims: loadClaims, announcements: loadAnnouncements, tickets: loadTickets, assets: loadAssets, recruitment: loadRecruitment, onboarding: loadOnboarding, payroll: loadPayroll, notifications: loadNotifications, policies: loadPolicies, reports: loadReports, leaves: loadLeaves, attendance: () => loadAttendance(), corrections: loadCorrections, performance: loadPerformance, tasks: loadTasks, worklogs: () => loadWorklogs(), dashboard: loadDashboard };
+const LOADERS = { core: loadCore, schedule: loadSchedule, announcements: loadAnnouncements, tickets: loadTickets, recruitment: loadRecruitment, payroll: loadPayroll, notifications: loadNotifications, policies: loadPolicies, leaves: loadLeaves, attendance: () => loadAttendance(), corrections: loadCorrections, tasks: loadTasks, worklogs: () => loadWorklogs(), dashboard: loadDashboard };
 
 /** Reloads some parts after a change, e.g. reload('leaves', 'dashboard'). Failures are shown, never hidden. */
 export async function reload(...parts) {
-  const list = parts.length ? parts : Object.keys(LOADERS);
+  const list = parts.length ? parts.filter(p => LOADERS[p]) : Object.keys(LOADERS);
   const res = await Promise.allSettled(list.map(p => LOADERS[p]()));
   const failed = res.map((r, i) => [r, list[i]]).filter(([r]) => r.status === 'rejected');
   if (failed.length) {
@@ -246,7 +194,7 @@ export async function loadAll() {
   try {
     const ok = await reload('core');
     if (!ok && !store.db.emp.length) return false;
-    await reload('schedule', 'claims', 'announcements', 'tickets', 'assets', 'recruitment', 'onboarding', 'payroll', 'notifications', 'policies', 'reports', 'leaves', 'attendance', 'corrections', 'performance', 'tasks', 'worklogs', 'dashboard');
+    await reload('schedule', 'announcements', 'tickets', 'recruitment', 'payroll', 'notifications', 'policies', 'leaves', 'attendance', 'corrections', 'tasks', 'worklogs', 'dashboard');
     return true;
   } finally { setLoading(false); }
 }

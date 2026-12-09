@@ -19,8 +19,7 @@ export const exitWithdrawMine = id => act(() => exitsApi.withdrawMine(id), { rel
 
 // tick or reopen an exit checklist item: PATCH /api/exits/:id/checklist/:index (HR, Admin)
 export async function exitCheck(id, i, done) {
-  const r = await act(() => exitsApi.checklist(id, i, done), { reload: ['core'] });
-  if (r && i === 1 && done) { const x = getDB().exits.find(z => z.id === id); if (x && getDB().assets.some(a => a.holder === x.name && a.status === 'Assigned')) toast(`${x.name} still holds company assets. Record the return under Assets.`); }
+  await act(() => exitsApi.checklist(id, i, done), { reload: ['core'] });
 }
 
 export function exitLetter(id, kind) {

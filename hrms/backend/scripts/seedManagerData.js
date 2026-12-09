@@ -8,7 +8,7 @@
  *    and links it to his employee record. Vikram's team (Neha Gupta, Karthik S) is separate from Sanjay Rao's team,
  *    so you can prove one manager cannot reach the other's people.
  *  - Adds one demo employee, Ishaan Rao (BV-1090), reporting to Priya Sharma, so Sanjay Rao has an INDIRECT report.
- *  - Adds attendance (last 12 days), leave requests, attendance corrections, timesheet entries, tasks, goals and reviews.
+ *  - Adds attendance (last 12 days), leave requests, attendance corrections, timesheet entries and tasks.
  * Run `npm run seed:employees` and `npm run seed:users` first.
  */
 const path = require('path');
@@ -24,8 +24,6 @@ const AttendanceCorrection = require('../models/AttendanceCorrection');
 const LeaveRequest = require('../models/LeaveRequest');
 const WorkLog = require('../models/WorkLog');
 const Task = require('../models/Task');
-const Goal = require('../models/Goal');
-const PerformanceReview = require('../models/PerformanceReview');
 
 const iso = d => d.toISOString().slice(0, 10);
 const today = new Date(new Date().toLocaleDateString('en-CA') + 'T00:00:00Z');
@@ -35,7 +33,7 @@ const next = (name, floor = 100) => Counter.next(name, floor);
 async function run() {
   await connectDB();
   try {
-    await Promise.all([Attendance, AttendanceCorrection, LeaveRequest, WorkLog, Task, Goal, PerformanceReview].map(m => m.syncIndexes()));
+    await Promise.all([Attendance, AttendanceCorrection, LeaveRequest, WorkLog, Task].map(m => m.syncIndexes()));
     const emp = {};
     for (const e of await Employee.find({}, 'employeeId name _id reportingManager')) emp[e.employeeId] = e;
     for (const need of ['BV-1008', 'BV-1012', 'BV-1021', 'BV-1034', 'BV-1039', 'BV-1052', 'BV-1027', 'BV-1045']) {
@@ -119,18 +117,6 @@ async function run() {
       await mk('BV-1008', 'BV-1039', 'Send quotes to Kochi restaurants', 'Medium', day(3), 'Done', 100);
       await mk('BV-1012', 'BV-1027', 'Ship the attendance API', 'Urgent', day(4), 'In progress', 60);
       console.log('created  4 tasks');
-    }
-
-    if (!(await Goal.countDocuments())) {
-      const G = [['BV-1021', 'Close ₹12 L of new business this quarter', 'Won value', '₹12,00,000', 70, 40], ['BV-1034', 'Reply to every new lead within 15 minutes', 'First-response SLA', '90%', 80, 40], ['BV-1027', 'Ship the HRMS attendance module', 'Milestones', '4', 80, 60], ['BV-1045', 'Reduce billing app crashes', 'Crash-free sessions', '99.5%', 60, 100]];
-      for (const [k, title, kpi, target, progress, weight] of G) await Goal.create({ goalId: 'G' + (await next('goal')), employee: id(k), title, kpi, target, progress, weight, due: day(30), setBy: id(k === 'BV-1027' || k === 'BV-1045' ? 'BV-1012' : 'BV-1008'), history: [{ by: 'Seed', action: 'Goal created' }] });
-      console.log(`created  ${G.length} goals`);
-    }
-
-    if (!(await PerformanceReview.countDocuments())) {
-      await PerformanceReview.create({ reviewId: 'R' + (await next('review')), employee: id('BV-1021'), cycle: 'Q3 2026', status: 'Manager review', selfRating: 4, selfText: 'Beat the quarterly target by 8%.' });
-      await PerformanceReview.create({ reviewId: 'R' + (await next('review')), employee: id('BV-1039'), cycle: 'Q3 2026', status: 'Completed', selfRating: 4, selfText: 'Built the Kochi segment.', managerRating: 4, managerText: 'Great ownership of Kerala.', reviewedBy: id('BV-1008'), reviewedAt: new Date() });
-      console.log('created  2 reviews');
     }
     console.log('\nDone. Test accounts only: do not use this data in production.');
   } catch (err) {

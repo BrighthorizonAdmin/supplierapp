@@ -15,21 +15,9 @@ const writeLimiter = rateLimit({
 });
 const base = () => { const r = express.Router(); r.use(protect, sanitize, writeLimiter); return r; };
 
-/* /api/shifts – every signed-in role; what each sees and may change is checked in the controller */
+/* /api/shifts – read-only shift definitions (attendance checks late arrival against them). The Shifts module itself was removed. */
 const shifts = base();
-shifts.use(moduleGate('shifts', 'Shifts'));
 shifts.get('/', a(SH.list));
-shifts.post('/', HR, a(SH.create));
-shifts.get('/roster', a(SH.roster));
-shifts.post('/assign', HR, a(SH.assign));
-shifts.post('/assign-team', HR, a(SH.assignTeam));
-shifts.get('/history/:employeeId', a(SH.history));
-shifts.get('/change-requests', a(SH.listRequests));
-shifts.post('/change-requests', a(SH.requestChange));
-shifts.post('/change-requests/:requestId/approve', HR, a(SH.approveRequest));
-shifts.post('/change-requests/:requestId/reject', HR, a(SH.rejectRequest));
-shifts.post('/change-requests/:requestId/cancel', a(SH.cancelRequest));
-shifts.put('/:shiftId', HR, a(SH.update));
 
 /* /api/holidays */
 const holidays = base();

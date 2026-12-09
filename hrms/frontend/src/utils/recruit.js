@@ -18,7 +18,6 @@ export const recJobs = () => getDB().jobs.filter(j => !['Pending approval', 'Rej
 export const nextIv = c => c.interviews.find(i => !i.rating);
 export const lk = n => n >= 1e7 ? '₹' + (n / 1e7).toFixed(2) + ' Cr' : '₹' + (n / 1e5).toFixed(1) + ' L';
 export const ivIcon = m => m === 'Video' ? 'video' : m === 'Phone' ? 'phone' : 'users';
-export function obChecklist(done = 0) { return ['Offer letter signed', 'Identity and address documents collected', 'Bank, PAN and UAN details captured', 'Work email and HRMS login created', 'Laptop and ID card allocated', 'Shift and reporting manager assigned', 'Induction and policy walkthrough', 'Buddy assigned for the first week'].map((t, i) => ({ t, done: i < done })); }
 
 // candidate actions from the candidate popup: always through the server
 export function candMove(id, stage) {
@@ -26,7 +25,7 @@ export function candMove(id, stage) {
   act(() => recruitmentApi.moveStage(id, stage), { reload: ['recruitment'] });
 }
 export const candDecline = id => act(() => recruitmentApi.declineOffer(id), { reload: ['recruitment'] });
-export const candAccept = id => act(() => recruitmentApi.acceptOffer(id), { reload: ['recruitment', 'onboarding'] });
+export const candAccept = id => act(() => recruitmentApi.acceptOffer(id), { reload: ['recruitment'] });
 export const downloadResume = (id, name) => recruitmentApi.resume(id).then(r => saveResponse(r, name)).catch(err => toast(errorText(err)));
 export function offerLetter(id) {
   const c = getDB().cands.find(z => z.id === id), j = jobOf(c.job);

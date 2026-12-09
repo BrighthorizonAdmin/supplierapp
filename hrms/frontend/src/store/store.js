@@ -8,21 +8,20 @@ import { ROLE_AS, ROLE_FROM_SERVER, LEAVE_POLICY, TODAY } from '../data/constant
 
 const THEME_KEY = 'bv-theme';
 
-const quarterOf = iso => `Q${Math.floor((+iso.slice(5, 7) - 1) / 3) + 1} ${iso.slice(0, 4)}`;
 
 // The shape every screen expects. Everything starts empty and is filled by store/sync.js.
 export function emptyDB() {
   return {
     // loaded from the API
-    emp: [], history: [], exits: [], corrReqs: [], docs: [], salRev: [], audit: [],
-    leaves: [], attLog: [], attDays: [], corrections: [], goals: [], reviews: [], tasks: [], worklogs: [], teamLogs: [],
+    emp: [], history: [], exits: [], corrReqs: [], docs: [], salRev: [],
+    leaves: [], attLog: [], attDays: [], corrections: [], tasks: [], worklogs: [], teamLogs: [],
     myBalance: null, dash: null, masters: null, attMonth: TODAY.slice(0, 7),
     // company configuration that mirrors the backend (backend/config/leavePolicy.js) or that the backend does not store
     leavePolicy: LEAVE_POLICY.map(p => ({ ...p })),
-    shifts: [], defaultShift: null, offices: [], states: [], holStates: [], myState: null, holNotice: '', optHol: null, shiftReqs: [], claimLimits: {}, claimsLoaded: false, annUnread: 0, annLoaded: false, tkCats: [], tkSla: { High: 1, Medium: 3, Low: 5 }, ticketsLoaded: false, myAssets: [], assetCounts: null, assetsLoaded: false, recStats: null, interviewers: [], recLoaded: false, onboardLoaded: false, payEntries: {}, payHistory: [], payNextMonth: null, myLoans: [], myPayslips: [], payrollLoaded: false, modulesOff: [], notifUnread: 0, punchToday: null, policyDocs: [],
-    settings: { idle: 30, cycle: quarterOf(TODAY), attLock: '', mfa: false, retention: 7, otMin: 30 },
-    jobs: [], cands: [], onboard: [], claims: [], assets: [], payruns: [], sessions: [], users: [], loans: [], ot: [],
-    delegations: [], acks: {}, pips: [], devs: [], schedules: [], attTrend: [], reportNames: null, reportEmailOn: false, accessRev: {}, holidays: [], notifs: [], tickets: [], ann: [],
+    shifts: [], defaultShift: null, offices: [], states: [], holStates: [], myState: null, holNotice: '', optHol: null, annUnread: 0, annLoaded: false, tkCats: [], tkSla: { High: 1, Medium: 3, Low: 5 }, ticketsLoaded: false, recStats: null, interviewers: [], recLoaded: false, payEntries: {}, payHistory: [], payNextMonth: null, myLoans: [], myPayslips: [], payrollLoaded: false, modulesOff: [], notifUnread: 0, punchToday: null, policyDocs: [],
+    settings: { idle: 30, attLock: '', mfa: false, retention: 7, otMin: 30 },
+    jobs: [], cands: [], payruns: [], sessions: [], users: [], loans: [], ot: [],
+    delegations: [], delegateTo: [], acks: {}, accessRev: {}, holidays: [], notifs: [], tickets: [], ann: [],
     punch: {}, onsite: [],
   };
 }

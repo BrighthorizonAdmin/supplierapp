@@ -7,7 +7,7 @@ import { daysBetween, addDays, monthsBetween, fmtMY } from './format.js';
 const DB = () => getDB();
 export const isHR = () => getRole() === 'admin' || getRole() === 'hr';
 // screens of modules that Admin can switch off per role (Users & access); the server refuses those routes too
-const ROUTE_MODULE = { 'hr-shifts': 'shifts', 'hr-holidays': 'holidays', 'hr-claims': 'claims', 'hr-payroll': 'payroll', 'hr-recruit': 'recruitment', 'hr-onboard': 'onboarding', 'hr-announce': 'announcements', 'hr-helpdesk': 'helpdesk', 'hr-assets': 'assets', 'hr-data': 'data' };
+const ROUTE_MODULE = { 'hr-holidays': 'holidays', 'hr-payroll': 'payroll', 'hr-recruit': 'recruitment', 'hr-announce': 'announcements', 'hr-helpdesk': 'helpdesk', 'hr-data': 'data' };
 // Employees > Documents tab and its letter templates: Admin, HR and managers
 export const canUseTemplates = () => isHR() || getRole() === 'manager';
 export const canOpen = id => !REMOVED_SCREENS.includes(id) && (!HR_ACCESS[id] || HR_ACCESS[id].includes(getRole())) && !(DB().modulesOff || []).includes(ROUTE_MODULE[id]);

@@ -4,6 +4,7 @@
 const Notification = require('../models/Notification');
 const Employee = require('../models/Employee');
 const User = require('../models/User');
+const { approverOf } = require('./approver');
 
 async function toUsers(userIds, { icon = 'bell', text, link = '' }, { except } = {}) {
   try {
@@ -27,10 +28,15 @@ async function toRoles(roles, msg, opts) {
     return toUsers(users.map(u => u._id), msg, opts);
   } catch (e) { console.error('[inbox]', e.message); return 0; }
 }
-/** To an employee's reporting manager, or to HR when they have none. */
+/**
+ * To the person who decides this employee's requests: the nearest active manager up the reporting line whose login can
+ * approve (Manager, HR or Admin; see services/approver.js), or HR when nobody in the line can. A reporting manager whose
+ * login is an Employee is never asked to approve.
+ */
 async function toApprover(emp, msg, opts) {
-  if (emp && emp.reportingManager) return toEmployees([emp.reportingManager], msg, opts);
-  return toRoles(['HR'], msg, opts);
+  let user = null;
+  try { user = emp ? await approverOf(emp) : null; } catch (e) { console.error('[inbox]', e.message); }
+  return user ? toUsers([user], msg, opts) : toRoles(['HR'], msg, opts);
 }
 
 module.exports = { toUsers, toEmployees, toRoles, toApprover };

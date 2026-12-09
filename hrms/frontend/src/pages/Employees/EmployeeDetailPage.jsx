@@ -3,11 +3,15 @@ import Card from '../../components/common/Card.jsx';
 import Icon from '../../components/common/Icon.jsx';
 import { useEmployeeProfile } from '../../components/modals/EmployeeProfileModal.jsx';
 import { inScope } from '../../utils/hr.js';
+import { useStore } from '../../store/store.js';
 
 // Employees > an employee: the whole profile as a page instead of a popup (Admin, HR, managers for their team)
 export default function EmployeeDetailPage() {
   const { id } = useParams();
+  const { db, loading } = useStore();
   const p = useEmployeeProfile(id);
+  // after a page refresh the directory is still loading: wait for it instead of sending the user back to the list
+  if (!p && (loading || !db.emp.length)) return <div className="py-16 text-center text-[12.5px] text-muted" role="status">Loading…</div>;
   if (!p || !inScope(p.e.name)) return <Navigate to="/hr-employees" replace />;
   return (
     <>

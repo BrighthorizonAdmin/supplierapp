@@ -4,7 +4,7 @@ import { loadAttendance } from '../../store/sync.js';
 import { attendanceApi, managerApi } from '../../api/services.js';
 import { errorText } from '../../api/client.js';
 import { act, submit } from '../../utils/act.js';
-import { empByName, inScope, isHR, onLeave, canApproveFor } from '../../utils/hr.js';
+import { empByName, inScope, isHR, onLeave, approvedLeaveOn, canApproveFor } from '../../utils/hr.js';
 import { TODAY } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD, fmtDY, fmtHM, fmtMY, fmt12 } from '../../utils/format.js';
 import { openModal, toast, useUiKey } from '../../utils/ui.js';
@@ -30,7 +30,7 @@ const LABEL = { P: 'P', LT: 'P', HD: '½', L: 'L', A: 'A', H: 'H', W: 'W', O: ''
 // Team grid for the month from the attendance records the server returned (own record + reporting team, or everyone for HR)
 function gridRows(people, days, db) {
   return people.map(p => {
-    const cells = days.map(iso => { const r = db.attDays.find(a => a.name === p && a.date === iso); return r ? CODE[r.status] || 'P' : iso <= TODAY && dowOf(iso) === 'Sun' ? 'O' : ''; });
+    const cells = days.map(iso => { const r = db.attDays.find(a => a.name === p && a.date === iso); return r ? CODE[r.status] || 'P' : iso <= TODAY && dowOf(iso) === 'Sun' ? 'O' : approvedLeaveOn(p, iso) ? 'L' : ''; });
     return { p, cells, present: cells.filter(v => v === 'P' || v === 'LT' || v === 'W').length + cells.filter(v => v === 'HD').length / 2 };
   });
 }
@@ -72,10 +72,14 @@ export default function AttendancePage() {
   const { db, role, user } = useStore();
   const [f, setF] = useUiKey('att-f', 'All');
   const [q, setQ] = useState('');
+  const [depF, setDepF] = useState('');
+  const depOf = n => (empByName(n) || {}).dep;
+  const inDep = a => !depF || depOf(a.name) === depF;
   const ym = db.attMonth, monthLabel = fmtMY(ym + '-01');
   const DAYS = monthDays(ym);
-  const recs = db.attLog.filter(a => inScope(a.name)).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
-  const all = db.attDays.filter(a => inScope(a.name));
+  const recs = db.attLog.filter(a => inScope(a.name) && inDep(a)).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+  const all = db.attDays.filter(a => inScope(a.name) && inDep(a));
+  const depOptions = [...new Set(db.attDays.filter(a => inScope(a.name)).map(a => depOf(a.name)).filter(Boolean))].sort();
   const gridPeople = [...new Set([...all.map(a => a.name), ...(role === 'employee' ? [user.name] : [])])].sort();
   const grid = gridRows(gridPeople, DAYS, db);
   const list = recs.filter(a => { const x = attFlags(a); return f === 'All' || (f === 'Late' ? x.late : x.early); }).filter(a => matches(q, a.name, a.date, dowOf(a.date), fmtD(a.date), fmt12(a.in), fmt12(a.out)));
@@ -104,7 +108,7 @@ export default function AttendancePage() {
     <>
       <PageHead title={`Attendance · ${monthLabel}`} sub="Attendance records from the server, measured against each person’s shift">
         <div className="flex items-center gap-1"><button type="button" className="icon-btn" aria-label="Previous month" onClick={() => go(-1)}><Icon name="chevron-left" /></button><span className="px-2 text-[12.5px] font-semibold">{monthLabel}</span><button type="button" className="icon-btn" aria-label="Next month" onClick={() => go(1)}><Icon name="chevron-right" /></button></div>
-        <button type="button" className="h-7 px-2.5 rounded-[7px] text-[12px] font-medium inline-flex items-center gap-1 btn-s">All departments<Icon name="chevrons-up-down" className="w-3 h-3 opacity-70" /></button>
+        <select aria-label="Department" className="h-7 px-2.5 rounded-[7px] text-[12px] font-medium btn-s" value={depF} onChange={e => setDepF(e.target.value)}><option value="">All departments</option>{depOptions.map(d => <option key={d} value={d}>{d}</option>)}</select>
         <Button icon="pencil" onClick={() => openModal(<CorrectionModal />)}>Request correction</Button>
         <Button icon="download" onClick={exportIt}>Export</Button>
       </PageHead>

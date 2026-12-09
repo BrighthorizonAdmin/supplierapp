@@ -8,7 +8,6 @@ const WK = require('../controllers/managerWorkController');
 const SS = require('../controllers/selfServiceController');
 const AX = require('../controllers/attendanceExtraController');
 const LX = require('../controllers/leaveExtraController');
-const PX = require('../controllers/performanceExtraController');
 const { uploadDoc } = require('../services/fileStore');
 
 // Express 4 does not pass rejected promises to the error handler by itself
@@ -54,13 +53,6 @@ manager.get('/tasks/:taskId', a(WK.getTask));
 manager.patch('/tasks/:taskId', a(WK.updateTask));
 manager.post('/tasks/:taskId/cancel', a(WK.cancelTask));
 
-manager.get('/performance/goals', a(WK.listGoals));
-manager.post('/performance/goals', a(WK.createGoal));
-manager.patch('/performance/goals/:goalId', a(WK.updateGoal));
-manager.delete('/performance/goals/:goalId', a(WK.removeGoal));
-manager.get('/performance/reviews', a(WK.listReviews));
-manager.put('/performance/reviews', a(WK.saveReview));
-manager.get('/performance/history/:employeeId', a(WK.history));
 
 /* /api/leaves – employee self-service and the HR final approval */
 const leaves = base();
@@ -111,20 +103,4 @@ const tasks = base();
 tasks.get('/mine', a(SS.myTasks));
 tasks.patch('/:taskId/status', a(SS.updateMyTask));
 
-/* /api/performance – own goals and self-review */
-const performance = base();
-performance.get('/mine', a(SS.myPerformance));
-performance.put('/self-review', a(SS.saveSelfReview));
-performance.post('/goals', a(PX.addOwnGoal));
-performance.patch('/goals/:goalId', a(PX.ownProgress));
-performance.get('/cycles', a(PX.cycles));
-performance.post('/cycles', HR, a(PX.startCycle));
-performance.get('/plans', a(PX.listPlans));
-performance.post('/plans', a(PX.addPlan));
-performance.post('/plans/:pipId/checkins', a(PX.checkin));
-performance.post('/plans/:pipId/outcome', a(PX.outcome));
-performance.get('/development', a(PX.listDev));
-performance.post('/development', a(PX.addDev));
-performance.patch('/development/:devId', a(PX.devStatus));
-
-module.exports = { manager, leaves, attendance, worklogs, tasks, performance };
+module.exports = { manager, leaves, attendance, worklogs, tasks };
