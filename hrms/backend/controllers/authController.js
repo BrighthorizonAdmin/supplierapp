@@ -5,6 +5,7 @@ const Session = require('../models/Session');
 const OtpChallenge = require('../models/OtpChallenge');
 const { createChallenge, resendChallenge, verifyChallenge, describe, OtpError, sha256 } = require('../services/otp');
 const { canDeliver, DeliveryUnavailableError, DeliveryFailedError } = require('../services/notify');
+const { checkSignIn } = require('../services/loginRules');
 const { COOKIE_NAME, startSession, clearAuthCookie, sidFromToken, revokeSession, revokeAllForUser } = require('../services/session');
 const { isEmail, normalizeMobile, maskEmail, maskMobile, passwordProblem } = require('../utils/contact');
 const { mfaRequired } = require('../services/security');
@@ -49,6 +50,9 @@ async function login(req, res, next) {
     if (!user.isActive) return res.status(403).json({ success: false, message: 'Your account is deactivated. Contact your HR administrator.' });
 
     if (!user.hasValidRole()) return refuseNoRole(res, user);
+    // this person's login hours and trusted devices (Users & access); refusals are audit-logged
+    const rule = await checkSignIn(req, res, user);
+    if (rule) return res.status(403).json({ success: false, code: 'SIGNIN_RESTRICTED', message: rule });
 
     // Two-step verification: a 6-digit code to the account's email; no session until it is checked
     if (await mfaRequired()) {
@@ -71,6 +75,8 @@ async function verifyLogin(req, res, next) {
     if (!user) return res.status(401).json({ success: false, message: INVALID_CREDENTIALS });
     if (!user.isActive) return res.status(403).json({ success: false, message: 'Your account is deactivated. Contact your HR administrator.' });
     if (!user.hasValidRole()) return refuseNoRole(res, user);
+    const rule = await checkSignIn(req, res, user);
+    if (rule) return res.status(403).json({ success: false, code: 'SIGNIN_RESTRICTED', message: rule });
     const token = await startSession(req, res, user, { remember, method: 'password+email code' });
     return res.status(200).json({ success: true, message: 'Login successful', token, user: user.toSafeObject() });
   } catch (err) {
@@ -217,7 +223,7 @@ async function me(req, res, next) {
   try {
     const s = await SecuritySettings.findById('security', 'moduleOff sessionIdleMinutes').lean();
     const off = ((s && s.moduleOff) || []).filter(x => x.endsWith(':' + req.role)).map(x => x.split(':')[0]);
-    return res.status(200).json({ success: true, user: req.user.toSafeObject(req.role), modulesOff: req.role === 'ADMIN' ? [] : off, sessionIdleMinutes: (s && s.sessionIdleMinutes) || 30 });
+    return res.status(200).json({ success: true, user: req.user.toSafeObject(req.role), modulesOff: req.role === 'ADMIN' ? [] : off, screensOff: req.role === 'ADMIN' ? [] : ((req.user.restrictions && req.user.restrictions.screensOff) || []), sessionIdleMinutes: (s && s.sessionIdleMinutes) || 30 });
   } catch (err) { return next(err); }
 }
 

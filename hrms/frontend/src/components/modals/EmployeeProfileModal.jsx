@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { EmpChangeModal, ProbationModal, CorrectionRequestModal, MyDetailsModal } from './EmployeeChangeModals.jsx';
 import Modal from '../common/Modal.jsx';
 import Avatar from '../common/Avatar.jsx';
@@ -13,9 +13,26 @@ import { fmtDY, fmt12, inr } from '../../utils/format.js';
 import { closeModal, openModal, toast } from '../../utils/ui.js';
 import { act } from '../../utils/act.js';
 import { employeesApi } from '../../api/services.js';
+import { errorText } from '../../api/client.js';
 import { navigate } from '../../utils/nav.js';
 
 const Kv = ({ a, b }) => <div className="flex justify-between gap-4 py-2 text-[12.5px]"><span className="text-muted">{a}</span><span className="font-medium text-right">{b || '—'}</span></div>;
+
+// Bank and statutory identifiers. The directory sync sends them masked (••••1234) for everyone but their owner;
+// "Show" fetches the full record from GET /api/employees/:id, and the server logs that view.
+function RestrictedIds({ e }) {
+  const [full, setFull] = useState(null), [busy, setBusy] = useState(false);
+  const v = full || e, masked = !full && ['bank', 'pan', 'uan'].some(k => String(e[k] || '').includes('••••'));
+  const show = async () => {
+    setBusy(true);
+    try { const r = await employeesApi.get(e.id); setFull(r.employee || e); } catch (err) { toast(errorText(err)); }
+    finally { setBusy(false); }
+  };
+  return <>
+    <div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><Kv a="Bank account" b={v.bank} /><Kv a="IFSC" b={v.ifsc} /></div><div className="divide-y divide-line"><Kv a="PAN" b={v.pan} /><Kv a="UAN (PF)" b={v.uan} /></div></div>
+    {masked ? <button type="button" className="btn btn-g mt-1" disabled={busy} onClick={show}><Icon name="eye" />{busy ? 'Loading…' : 'Show full details (logged)'}</button> : null}
+  </>;
+}
 
 // Employee profile content and actions (emp-view in the original, all of its layers).
 // Shown as a full page at /hr-employees/:id (EmployeeDetailPage) and, for people who cannot open Employees, as a popup.
@@ -49,7 +66,7 @@ export function useEmployeeProfile(id) {
       </div>
       <div className="mt-5"><div className="text-[11px] font-semibold uppercase tracking-[.06em] text-muted mb-1">Work and emergency</div><div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><Kv a="Shift" b={`${sh.name} · ${fmt12(sh.start)} – ${fmt12(sh.end)}`} /></div><div className="divide-y divide-line"><Kv a="Emergency contact" b={e.ec} /><Kv a="Emergency phone" b={e.ecPhone} /></div></div></div>
       <div className="mt-5"><div className="text-[11px] font-semibold uppercase tracking-[.06em] text-muted mb-1">Bank and statutory · restricted</div>{priv
-        ? <div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><Kv a="Bank account" b={e.bank} /><Kv a="IFSC" b={e.ifsc} /></div><div className="divide-y divide-line"><Kv a="PAN" b={e.pan} /><Kv a="UAN (PF)" b={e.uan} /></div></div>
+        ? <RestrictedIds key={e.id} e={e} />
         : <div className="rounded-[10px] t-neu p-3 text-[12px] flex items-center gap-2"><Icon name="lock" className="w-4 h-4" />Visible to HR, Admin and {e.name.split(' ')[0]} only</div>}</div>
       <div className="mt-5"><SecLabel>Personal</SecLabel><div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><KvRow label="Personal email">{e.pemail}</KvRow></div><div className="divide-y divide-line"><KvRow label="Address">{e.addr}</KvRow></div></div></div>
       <div className="mt-5"><SecLabel>Employment</SecLabel><div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><KvRow label="Employment type">{e.type}</KvRow><KvRow label="Grade">{e.grade}</KvRow></div><div className="divide-y divide-line"><KvRow label="Monthly gross">{priv ? inr(salary(e.name).g) : <span className="text-muted">Restricted</span>}</KvRow><KvRow label="Probation">{e.st === 'Probation' ? 'Ends ' + probEnd(e) : 'Confirmed'}</KvRow></div></div></div>

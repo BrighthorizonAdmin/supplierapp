@@ -162,6 +162,8 @@ function OffersTab({ offers, ready }) {
             <Td><Pill tone={TONE[c.offer.status] || 'neu'}>{c.offer.status}</Pill></Td>
             <Td className="text-right whitespace-nowrap" onClick={ev => ev.stopPropagation()}><span className="inline-flex gap-1.5">
               <Button kind="s !h-7" icon="file-text" onClick={() => offerLetter(c.id)}>Letter</Button>
+              {c.offer.status === 'Sent' && c.stage === 'Offer' ? <Button kind="s !h-7" icon="link" onClick={() => act(() => recruitmentApi.offerLink(c.id)).then(r => { if (r && r.token) { const url = `${location.origin}${location.pathname}#/offer/${r.token}`; navigator.clipboard.writeText(url).then(() => toast(`Accept link copied. Valid until ${fmtD(r.expires)}; earlier links stop working.`)).catch(() => window.prompt('Copy the accept link', url)); } })}>Accept link</Button> : null}
+              {c.onboardingId ? <Button kind="s !h-7" icon="user-plus" onClick={() => navigate('/hr-onboard')}>{c.onboardingId}</Button> : null}
               {c.offer.status === 'Sent' && c.stage === 'Offer' ? <><Button kind="s !h-7" icon="x" onClick={() => candDecline(c.id)}>Declined</Button><Button kind="p !h-7" icon="check" onClick={() => candAccept(c.id)}>Accepted</Button></> : null}
             </span></Td>
           </tr>); })}</Table> : <EmptyRow>No offers made yet.</EmptyRow>}
@@ -178,17 +180,21 @@ function OffersTab({ offers, ready }) {
 }
 
 // Job posts: the text to share for each opening, and opening or closing the post
-const postText = j => [`We're hiring: ${j.title}`, `${j.dep} · ${j.loc}`, `${j.open} opening${j.open === 1 ? '' : 's'}${j.band ? ` · ${j.band}` : ''}`, '', 'Interested? Send your resume to our HR team with the role in the subject line.'].join('\n');
+const CHANNELS = ['Careers page', 'LinkedIn', 'Naukri', 'Indeed', 'Referral', 'Campus'];
+const postText = j => [`We're hiring: ${j.title}`, `${j.dep} · ${j.loc}`, `${j.open} opening${j.open === 1 ? '' : 's'}${j.band ? ` · ${j.band}` : ''}`, ...(j.desc ? ['', j.desc] : []), '', j.onCareers ? `Apply online: ${location.origin}${location.pathname}#/careers` : 'Interested? Send your resume to our HR team with the role in the subject line.'].join('\n');
 function JobPostsTab({ jobs }) {
   const copy = j => navigator.clipboard.writeText(postText(j)).then(() => toast('Job post copied')).catch(() => toast('Could not copy: select the text and copy it'));
   const setStatus = (j, status) => act(() => recruitmentApi.updateJob(j.id, { status }), { reload: ['recruitment'] });
+  const setPost = (j, body) => act(() => recruitmentApi.updatePost(j.id, body), { reload: ['recruitment'] });
+  const toggleChannel = (j, c) => { const ch = new Set(j.post.channels || []); ch.has(c) ? ch.delete(c) : ch.add(c); setPost(j, c === 'Careers page' ? { published: ch.has(c) } : { channels: CHANNELS.filter(x => ch.has(x)) }); };
   const careers = `${location.origin}${location.pathname}#/careers`;
   const head = <div className="flex flex-wrap items-center gap-2 mb-3 rounded-[10px] t-info p-3 text-[12.5px]"><Icon name="globe" className="w-4 h-4" /><span className="flex-1">Open roles show on the public careers page, where people can apply without signing in.</span>
     <Button kind="s !h-7" icon="copy" onClick={() => navigator.clipboard.writeText(careers).then(() => toast('Careers page link copied'))}>Copy link</Button><a className="btn btn-s !h-7" href="#/careers" target="_blank" rel="noopener"><Icon name="external-link" />Open careers page</a></div>;
   return jobs.length ? <>{head}<div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">{jobs.map(j => (
     <Card key={j.id} title={j.title} sub={`${j.dep} · ${j.loc}`} action={<Pill tone={j.status === 'Open' ? 'good' : j.status === 'On hold' ? 'warn' : 'neu'}>{j.status}</Pill>}>
       <pre className="whitespace-pre-wrap font-body text-[12.5px] rounded-[10px] bg-[rgb(var(--fill))] p-3" data-post={j.id}>{postText(j)}</pre>
-      <div className="text-[11.5px] text-muted mt-2">Posted {fmtD(j.posted)} · hiring manager {j.mgr}</div>
+      <div className="text-[11.5px] text-muted mt-2">Posted {fmtD(j.posted)} · hiring manager {j.mgr} · {j.onCareers ? <span className="x-good font-semibold">on the careers page</span> : 'not on the careers page'}</div>
+      <div className="flex flex-wrap gap-1.5 mt-2" aria-label="Channels">{CHANNELS.map(c => <label key={c} className="inline-flex items-center gap-1 text-[11.5px] rounded-[8px] bg-[rgb(var(--fill))] px-2 py-1"><input type="checkbox" checked={(j.post.channels || []).includes(c)} onChange={() => toggleChannel(j, c)} data-channel={c} />{c}</label>)}</div>
       <div className="flex flex-wrap gap-1.5 mt-3">
         <Button kind="s !h-7" icon="copy" onClick={() => copy(j)}>Copy post</Button>
         <Button kind="s !h-7" icon="pencil" onClick={() => openModal(<JobModal id={j.id} />)}>Edit</Button>

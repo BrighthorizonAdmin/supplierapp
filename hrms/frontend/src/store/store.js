@@ -18,9 +18,9 @@ export function emptyDB() {
     myBalance: null, dash: null, masters: null, attMonth: TODAY.slice(0, 7),
     // company configuration that mirrors the backend (backend/config/leavePolicy.js) or that the backend does not store
     leavePolicy: LEAVE_POLICY.map(p => ({ ...p })),
-    shifts: [], defaultShift: null, offices: [], states: [], holStates: [], myState: null, holNotice: '', optHol: null, annUnread: 0, annLoaded: false, tkCats: [], tkSla: { High: 1, Medium: 3, Low: 5 }, ticketsLoaded: false, recStats: null, interviewers: [], recLoaded: false, payEntries: {}, payHistory: [], payNextMonth: null, myLoans: [], myPayslips: [], payrollLoaded: false, modulesOff: [], notifUnread: 0, punchToday: null, policyDocs: [],
+    shifts: [], defaultShift: null, offices: [], states: [], holStates: [], myState: null, holNotice: '', optHol: null, shiftReqs: [], claimLimits: {}, claimsLoaded: false, onboardLoaded: false, myAssets: [], assetCounts: null, assetsLoaded: false, annUnread: 0, annLoaded: false, tkCats: [], tkSla: { High: 1, Medium: 3, Low: 5 }, ticketsLoaded: false, recStats: null, interviewers: [], recLoaded: false, payEntries: {}, payHistory: [], payNextMonth: null, myLoans: [], myPayslips: [], payrollLoaded: false, modulesOff: [], screensOff: [], notifUnread: 0, punchToday: null, policyDocs: [],
     settings: { idle: 30, attLock: '', mfa: false, retention: 7, otMin: 30 },
-    jobs: [], cands: [], payruns: [], sessions: [], users: [], loans: [], ot: [],
+    jobs: [], cands: [], claims: [], onboard: [], assets: [], schedules: [], attTrend: [], kpis: [], reportNames: null, reportEmailOn: false, payruns: [], sessions: [], users: [], loans: [], ot: [],
     delegations: [], delegateTo: [], acks: {}, accessRev: {}, holidays: [], notifs: [], tickets: [], ann: [],
     punch: {}, onsite: [],
   };

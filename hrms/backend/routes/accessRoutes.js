@@ -21,6 +21,10 @@ access.post('/users/:userId/deactivate', a(A.setActive(false)));
 access.post('/users/:userId/activate', a(A.setActive(true)));
 access.delete('/users/:userId', a(A.removeUser));
 access.get('/users/:userId/activity', a(A.activity));
+access.get('/users/:userId/restrictions', a(A.getRestrictions));      // screens off, login hours, devices for one person
+access.put('/users/:userId/restrictions', a(A.setRestrictions));
+access.post('/users/:userId/devices/:deviceId/allow', a(A.allowDevice));
+access.delete('/users/:userId/devices/:deviceId', a(A.removeDevice));
 access.get('/sessions', a(A.listSessions));
 access.post('/sessions/revoke-others', a(A.revokeOthers));
 access.post('/sessions/:sessionId/revoke', a(A.revoke));

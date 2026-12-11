@@ -76,6 +76,7 @@ exits.get('/:exitId', a(X.getOne));
 exits.post('/:exitId/withdraw-mine', a(X.withdrawMine));
 exits.get('/:exitId/fnf-estimate', HR, a(X.fnfEstimate));
 exits.put('/:exitId/fnf', HR, a(X.fnf));
+exits.put('/:exitId/lwd', HR, a(X.changeLwd));              // extend or shorten the notice
 exits.patch('/:exitId/checklist/:index', HR, a(X.checklist));
 exits.post('/:exitId/:action', HR, a(X.action));
 

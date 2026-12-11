@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Session = require('../models/Session');
 const { COOKIE_NAME } = require('../services/session');
 const SecuritySettings = require('../models/SecuritySettings');
+const { blockedScreen } = require('../config/screens');
 
 let idleCache = { at: 0, v: 30 };
 async function idleMinutes() {
@@ -56,6 +57,12 @@ async function protect(req, res, next) {
     req.session = session;
     // The role for this request: the session's chosen role if this user is allowed it in MongoDB, otherwise their main role
     req.role = session.activeRole && user.availableRoles().includes(session.activeRole) ? session.activeRole : user.role;
+    // screens switched off for this one person (Users & access): their APIs answer 403
+    const off = user.restrictions && user.restrictions.screensOff;
+    if (off && off.length && req.role !== 'ADMIN') {
+      const hit = blockedScreen(off, req.method, (req.originalUrl || '').split('?')[0]);
+      if (hit) return res.status(403).json({ success: false, code: 'SCREEN_OFF', message: `${hit.label} is switched off for you. Ask your Admin.` });
+    }
     return next();
   } catch (err) {
     return next(err);

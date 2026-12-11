@@ -39,7 +39,9 @@ export default function EmployeeFormPage() {
     const files = [...(f.elements.docs.files || [])];
     const name = d.name.trim();
     if (e && d.mgr !== '—' && (d.mgr === e.name || reportsUnder(e.name).includes(d.mgr))) { toast(`${d.mgr} reports to ${e.name}, so cannot be their manager`); return; }
-    const body = { name, des: d.des, dep: d.dep, mgr: d.mgr === '—' ? '' : d.mgr, loc: d.loc, doj: d.doj, email: d.email.trim(), phone: d.phone.trim(), shift: d.shift, ec: d.ec, ecPhone: d.ecPhone, type: d.etype, grade: d.grade, accHolder: d.accHolder.trim(), ifsc: d.ifsc, pan: d.pan, uan: d.uan };
+    const body = { name, des: d.des, dep: d.dep, mgr: d.mgr === '—' ? '' : d.mgr, loc: d.loc, doj: d.doj, email: d.email.trim(), phone: d.phone.trim(), shift: d.shift, ec: d.ec, ecPhone: d.ecPhone, type: d.etype, grade: d.grade, accHolder: d.accHolder.trim(), ifsc: d.ifsc };
+    // PAN and UAN arrive masked (••••1234); like the account number they are sent only when typed or changed
+    for (const k of ['pan', 'uan']) if (!e || d[k] !== (e[k] || '')) body[k] = d[k];
     if (d.ctc !== '') body.ctc = +d.ctc;
     if (!e || d.st !== e.st) body.st = d.st;
     // the account number is sent only when typed or changed, so a masked value is never written back

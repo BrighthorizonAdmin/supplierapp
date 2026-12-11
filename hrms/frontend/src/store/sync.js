@@ -1,6 +1,6 @@
 // Loads the signed-in user's data from the backend into the store, in the shapes the screens use.
 // What each role receives is decided by the server (scope = own / team / all); the page only shows it.
-import { employeesApi, leavesApi, attendanceApi, managerApi, tasksApi, worklogsApi, shiftsApi, holidaysApi, officesApi, announcementsApi, helpdeskApi, recruitmentApi, payrollApi, notificationsApi, policiesApi } from '../api/services.js';
+import { reportsApi, assetsApi, onboardingApi, claimsApi, employeesApi, leavesApi, attendanceApi, managerApi, tasksApi, worklogsApi, shiftsApi, holidaysApi, officesApi, announcementsApi, helpdeskApi, recruitmentApi, payrollApi, notificationsApi, policiesApi } from '../api/services.js';
 import { errorText } from '../api/client.js';
 import { store, setData, setSelf, setLoading, getRole } from './store.js';
 import { TODAY } from '../data/constants.js';
@@ -85,17 +85,17 @@ export async function loadWorklogs(from = addDays(TODAY, -30), to = TODAY) {
   setData({ worklogs: mine ? mine.items.map(w => mapLog(w, me())) : [], teamLogs: team ? team.items.map(w => mapLog(w)) : [] });
 }
 
-/* ───────────── shift definitions (read-only, for attendance), offices, holidays (this year and next, so January shows in December) ───────────── */
+/* ───────────── shifts and shift change requests, offices, holidays (this year and next, so January shows in December) ───────────── */
 const mapHol = h => ({ id: h.id, name: h.name, date: h.date, type: h.type, state: h.state, dept: h.department, desc: h.description || '' });
 export async function loadSchedule() {
   const yr = +TODAY.slice(0, 4);
-  const [shifts, offices, h1, h2] = await Promise.all([
-    shiftsApi.list(), officesApi.list(), holidaysApi.list({ year: yr }), soft(holidaysApi.list({ year: yr + 1 })),
+  const [shifts, offices, h1, h2, reqs] = await Promise.all([
+    shiftsApi.list(), officesApi.list(), holidaysApi.list({ year: yr }), soft(holidaysApi.list({ year: yr + 1 })), soft(shiftsApi.requests()),
   ]);
   setData({
     shifts: shifts.items, defaultShift: shifts.defaultShiftId, offices: offices.items, states: offices.states,
     holidays: [...h1.items, ...(h2 ? h2.items : [])].map(mapHol), holStates: h1.states || [], myState: h1.myState || null,
-    holNotice: h1.notice || '', optHol: h1.optional,
+    holNotice: h1.notice || '', optHol: h1.optional, shiftReqs: reqs ? reqs.items : [],
   });
 }
 
@@ -120,11 +120,11 @@ export async function loadTickets() {
 }
 
 /* ───────────── recruitment (Admin, HR, managers: the server limits a manager to their openings and interviews) ───────────── */
-const mapJob = j => ({ id: j.id, title: j.title, dep: j.department, loc: j.location, open: j.openings, band: j.band, mgr: j.hiringManager, mgrId: j.hiringManagerId, status: j.status, posted: j.postedOn || (j.requisition ? String(j.requisition.raisedOn).slice(0, 10) : ''), inProcess: j.inProcess,
+const mapJob = j => ({ id: j.id, title: j.title, dep: j.department, loc: j.location, open: j.openings, band: j.band, desc: j.description || '', post: j.post || { published: true, channels: ['Careers page'] }, onCareers: !!j.onCareersPage, mgr: j.hiringManager, mgrId: j.hiringManagerId, status: j.status, posted: j.postedOn || (j.requisition ? String(j.requisition.raisedOn).slice(0, 10) : ''), inProcess: j.inProcess,
   ...(j.requisition ? { reqBy: j.requisition.raisedBy, kind: j.requisition.kind, just: j.requisition.justification, rejReason: j.requisition.rejectReason || undefined } : {}) });
 const mapCand = c => ({ id: c.id, job: c.jobId, name: c.name, phone: c.phone, email: c.email, src: c.source, stage: c.stage, exp: c.experience, ctc: c.expectedCtc, applied: c.appliedOn, resume: c.resume, rejReason: c.rejectReason, hiredOn: c.hiredOn,
   interviews: c.interviews.map(i => ({ id: i.id, round: i.round, date: i.date, time: i.time, by: i.interviewer, byId: i.interviewerId, mode: i.mode, fb: i.feedback, rating: i.rating, rec: i.recommendation, mine: i.mine })),
-  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status } : null,
+  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status, via: c.offer.via, linkExpires: c.offer.linkExpires, linkOpened: c.offer.linkOpened } : null, onboardingId: c.onboardingId || '',
   history: (c.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })), notes: (c.notes || []).map(n => ({ id: n.id, at: n.at, by: n.by, text: n.text })) });
 export async function loadRecruitment() {
   if (getRole() === 'employee') { setData({ jobs: [], cands: [], recStats: null, interviewers: [] }); return; }
@@ -133,13 +133,47 @@ export async function loadRecruitment() {
   setData({ jobs: jobs.items.map(mapJob), cands: cands.items.map(mapCand), recStats: stats, interviewers: ivs ? ivs.items : [], recLoaded: true });
 }
 
+/* ───────────── reimbursements: my claims, claims waiting for me, and (HR, Admin) every claim ───────────── */
+const mapClaim = c => ({ id: c.id, name: c.name, empId: c.employeeId, cat: c.category, date: c.date, amt: c.amount, desc: c.description, bill: c.bill, status: c.status, hist: c.history.length ? c.history : ['—'], rejReason: c.rejectReason || undefined, payMonth: c.payrollMonth, canApprove: c.canApprove, canPay: c.canPay, canWithdraw: c.canWithdraw });
+export async function loadClaims() {
+  const hr = ['admin', 'hr'].includes(getRole());
+  const [policy, mine, appr, all] = await Promise.all([claimsApi.policy(), soft(claimsApi.list('mine')), lead() ? soft(claimsApi.list('approve')) : null, hr ? soft(claimsApi.list('all')) : null]);
+  const rows = [...(all ? all.items : []), ...(appr ? appr.items : []), ...(mine ? mine.items.map(c => ({ ...c, name: c.name || me() })) : [])].map(mapClaim);
+  setData({ claims: byId(rows), claimLimits: policy.limits, claimsLoaded: true });
+}
+
+/* ───────────── assets: the inventory for Admin, who holds what for HR (exit clearance), and everyone's own ───────────── */
+const mapAsset = a => ({ tag: a.tag, type: a.type, model: a.model, serial: a.serial || '', cond: a.condition || '', status: a.status, holder: a.holder, holderId: a.holderId, since: a.since, value: a.value || 0, warranty: a.warrantyUntil || '' });
+export async function loadAssets() {
+  const role = getRole();
+  const [mine, inv] = await Promise.all([soft(assetsApi.mine()), role === 'admin' ? assetsApi.list() : role === 'hr' ? soft(assetsApi.assigned()) : null]);
+  setData({ myAssets: mine ? mine.items.map(mapAsset) : [], assets: inv ? inv.items.map(mapAsset) : [], assetCounts: inv && inv.counts ? inv.counts : null, assetsLoaded: true });
+}
+
+/* ───────────── reports: schedules, attendance trend and KPI values (HR, Admin) ───────────── */
+export async function loadReports() {
+  if (!['admin', 'hr'].includes(getRole())) { setData({ schedules: [], attTrend: [], kpis: [] }); return; }
+  const [d, t, k] = await Promise.all([reportsApi.schedules(), reportsApi.attendanceTrend(), soft(reportsApi.kpis())]);
+  setData({ schedules: d.items, reportNames: d.reports, reportEmailOn: d.emailOn, attTrend: t.items, kpis: k ? k.items : [] });
+}
+
+/* ───────────── onboarding (Admin, HR: everyone; a manager: joiners who will report to them, without pay or contact details) ───────────── */
+const mapJoiner = o => ({ id: o.id, name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: o.reportsTo, mgrId: o.reportsToId, status: o.status, progress: o.progress,
+  ctc: o.ctc, phone: o.phone, workEmail: o.workEmail, fromRec: o.fromRecruitment, empId: o.employeeId || null, history: o.history || [],
+  tasks: o.tasks.map(t => ({ i: t.index, t: t.title, owner: t.owner, done: t.done, doneBy: t.doneBy, canTick: t.canTick })) });
+export async function loadOnboarding() {
+  if (getRole() === 'employee') { setData({ onboard: [] }); return; }
+  const d = await onboardingApi.list();
+  setData({ onboard: d.items.map(mapJoiner), onboardLoaded: true });
+}
+
 /* ───────────── payroll: the runs and their figures (HR, Admin; calculated by the server), loans, and everyone's own payslips ───────────── */
 // a payslip in the shape the screens use: earnings and deductions as [label, amount]
 export const mapSlip = e => ({ empId: e.employeeId, name: e.name, des: e.designation, dep: e.department, loc: e.office, days: e.paidDays, dim: e.daysInMonth, lopDays: e.lopDays, mg: e.monthlyGross,
-  earn: e.earnings.map(x => [x.label, x.amount, x.kind]), ded: e.deductions.map(x => [x.label, x.amount, x.kind]), g: e.gross + (e.reimbursements || 0), gross: e.gross, reimb: e.reimbursements || 0, net: e.net, notes: e.notes || [] });
-const mapRun = r => ({ ym: r.month, step: r.step, status: r.status, paidOn: r.paidOn, frozen: r.frozen, canAdjust: r.canAdjust, next: r.next, steps: r.steps, excluded: r.excluded, notes: r.statutoryNotes, journal: r.journal, verified: r.settingsVerified,
+  onHold: !!e.onHold, earn: e.earnings.map(x => [x.label, x.amount, x.kind]), ded: e.deductions.map(x => [x.label, x.amount, x.kind]), g: e.gross + (e.reimbursements || 0), gross: e.gross, reimb: e.reimbursements || 0, net: e.net, notes: e.notes || [] });
+const mapRun = r => ({ ym: r.month, step: r.step, holds: r.holds || [], status: r.status, paidOn: r.paidOn, frozen: r.frozen, canAdjust: r.canAdjust, next: r.next, steps: r.steps, excluded: r.excluded, notes: r.statutoryNotes, journal: r.journal, verified: r.settingsVerified,
   adds: r.adjustments.map(a => ({ id: a.id, name: a.name, empId: a.employeeId, type: a.type, amt: a.amount, note: a.note })),
-  tot: r.totals ? { n: r.totals.employees, g: r.totals.gross, reimb: r.totals.reimbursements, pf: r.totals.pf, pt: r.totals.pt, tds: r.totals.tds, other: r.totals.lop + r.totals.loans, lop: r.totals.lop, loans: r.totals.loans, net: r.totals.net } : null });
+  tot: r.totals ? { n: r.totals.employees, g: r.totals.gross, reimb: r.totals.reimbursements, pf: r.totals.pf, esi: r.totals.esi || 0, pt: r.totals.pt, tds: r.totals.tds, other: r.totals.lop + r.totals.loans, lop: r.totals.lop, loans: r.totals.loans, net: r.totals.net } : null });
 const mapLoan = l => ({ id: l.id, name: l.name, empId: l.employeeId, type: l.type, amt: l.amount, emi: l.emi, start: l.startMonth, note: l.purpose, status: l.status, balance: l.balance });
 export async function loadPayroll() {
   const hr = ['admin', 'hr'].includes(getRole());
@@ -175,7 +209,7 @@ export async function loadDashboard() {
   setData({ dash: d });
 }
 
-const LOADERS = { core: loadCore, schedule: loadSchedule, announcements: loadAnnouncements, tickets: loadTickets, recruitment: loadRecruitment, payroll: loadPayroll, notifications: loadNotifications, policies: loadPolicies, leaves: loadLeaves, attendance: () => loadAttendance(), corrections: loadCorrections, tasks: loadTasks, worklogs: () => loadWorklogs(), dashboard: loadDashboard };
+const LOADERS = { core: loadCore, schedule: loadSchedule, claims: loadClaims, onboarding: loadOnboarding, assets: loadAssets, reports: loadReports, announcements: loadAnnouncements, tickets: loadTickets, recruitment: loadRecruitment, payroll: loadPayroll, notifications: loadNotifications, policies: loadPolicies, leaves: loadLeaves, attendance: () => loadAttendance(), corrections: loadCorrections, tasks: loadTasks, worklogs: () => loadWorklogs(), dashboard: loadDashboard };
 
 /** Reloads some parts after a change, e.g. reload('leaves', 'dashboard'). Failures are shown, never hidden. */
 export async function reload(...parts) {
@@ -195,7 +229,7 @@ export async function loadAll() {
   try {
     const ok = await reload('core');
     if (!ok && !store.db.emp.length) return false;
-    await reload('schedule', 'announcements', 'tickets', 'recruitment', 'payroll', 'notifications', 'policies', 'leaves', 'attendance', 'corrections', 'tasks', 'worklogs', 'dashboard');
+    await reload('schedule', 'claims', 'announcements', 'tickets', 'assets', 'recruitment', 'onboarding', 'reports', 'payroll', 'notifications', 'policies', 'leaves', 'attendance', 'corrections', 'tasks', 'worklogs', 'dashboard');
     return true;
   } finally { setLoading(false); }
 }

@@ -17,6 +17,7 @@ const sessionSchema = new mongoose.Schema(
     activeRole: { type: String, enum: [...ROLES, null], default: null },
     ip: String,
     userAgent: String,
+    deviceId: String, // services/loginRules.js device id (cookie or X-Device-Id)
     expiresAt: { type: Date, required: true },
     lastSeenAt: { type: Date, default: null }, // last request (updated at most once a minute); used for the inactivity sign-out
     revokedAt: { type: Date, default: null },

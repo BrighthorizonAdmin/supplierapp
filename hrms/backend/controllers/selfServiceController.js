@@ -47,7 +47,8 @@ exports.applyLeave = async (req, res) => {
     const h = st && await Holiday.findOne({ active: true, type: 'Optional', state: st, date: from, department: { $in: ['All departments', m.department] } }).lean();
     if (!h) return T.bad(res, [['from', `${from} is not an optional holiday for your office${st ? ' (' + st + ' list)' : ''}`]]);
   }
-  const days = half ? 0.5 : T.daysBetween(from, to) + 1;
+  const days = await SC.leaveDays(m, type, from, to, half);
+  if (!days) return T.bad(res, [['from', 'Those dates are all weekly offs or holidays, so no leave is needed']]);
   if (await LeaveRequest.exists({ employee: m._id, status: { $in: ['Pending', 'Manager approved', 'Approved'] }, from: { $lte: to }, to: { $gte: from } })) return T.fail(res, 409, 'You already have a leave request on those dates.');
   if (!UNLIMITED.includes(type)) {
     const bal = (await balanceFor(await Employee.findById(m._id).select('leaveOverrides'), +from.slice(0, 4))).find(x => x.type === type);

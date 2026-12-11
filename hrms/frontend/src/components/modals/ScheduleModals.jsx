@@ -1,8 +1,15 @@
+import { useEffect, useState } from 'react';
 import Modal, { FieldGrid } from '../common/Modal.jsx';
 import Field from '../common/Field.jsx';
-import { getDB } from '../../store/store.js';
-import { DEPTS, TODAY } from '../../data/constants.js';
-import { holidaysApi, officesApi } from '../../api/services.js';
+import Pill from '../common/Pill.jsx';
+import Icon from '../common/Icon.jsx';
+import { SecLabel } from '../common/misc.jsx';
+import { getDB, getRole, getUser } from '../../store/store.js';
+import { DEPTS, TODAY, ST_TONE } from '../../data/constants.js';
+import { addDays, fmtD } from '../../utils/format.js';
+import { reportsUnder, empByName, stateOfEmp } from '../../utils/hr.js';
+import { shiftsApi, holidaysApi, officesApi } from '../../api/services.js';
+import { errorText } from '../../api/client.js';
 import { submit } from '../../utils/act.js';
 
 const YES_NO = [['yes', 'Yes'], ['no', 'No']];
@@ -44,6 +51,75 @@ export function OfficeModal() {
         <Field name="name" label="Office (city)" req span ph="e.g. Vijayawada" />
         <Field name="state" label="State" type="select" span options={db.states} value="Telangana" />
       </FieldGrid>
+    </Modal>
+  );
+}
+
+export function ShiftModal({ id }) {
+  const s = getDB().shifts.find(x => x.id === id) || {};
+  const onSubmit = d => {
+    const body = { name: d.name, start: d.start, end: d.end, days: d.days, grace: +d.grace || 0, color: d.color };
+    return submit(() => (id ? shiftsApi.update(id, body) : shiftsApi.create(body)), { reload: ['schedule'] });
+  };
+  return (
+    <Modal title={id ? 'Edit shift' : 'New shift'} submit={id ? 'Save shift' : 'Create shift'} onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="name" label="Shift name" req span value={s.name} ph="e.g. Support night" />
+        <Field name="start" label="Starts" type="time" req value={s.start || '09:30'} />
+        <Field name="end" label="Ends" type="time" req value={s.end || '18:30'} />
+        <Field name="days" label="Working days" type="select" options={['Mon–Sat', 'Mon–Fri', 'Rotational']} value={s.days || 'Mon–Sat'} />
+        <Field name="grace" label="Grace period (minutes)" type="number" min={0} max={120} step={5} value={s.grace ?? 10} hint="Check-ins after this count as late" />
+        <Field name="color" label="Colour" type="select" options={[['blue', 'Blue'], ['teal', 'Teal'], ['indigo', 'Indigo'], ['orange', 'Orange'], ['green', 'Green'], ['pink', 'Pink']]} value={s.color || 'blue'} />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
+export function ShiftTeamModal() {
+  const db = getDB();
+  const onSubmit = d => submit(() => shiftsApi.assignTeam({ department: d.dep, shiftId: d.shift, from: d.from }), { reload: ['schedule', 'core'] });
+  return (
+    <Modal title="Assign a shift to a team" sub="Everyone active in the department moves to this shift from the date you pick." submit="Assign" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="dep" label="Department" type="select" options={depts().filter(d => db.emp.some(e => e.dep === d && e.st !== 'Exited'))} />
+        <Field name="shift" label="Shift" type="select" options={db.shifts.map(s => [s.id, `${s.name} · ${s.start}–${s.end}`])} />
+        <Field name="from" label="From" type="date" req value={TODAY} />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
+// Ask HR to move yourself (or, as a manager, someone in your team) to another shift
+export function ShiftRequestModal({ onDone }) {
+  const db = getDB(), me = getUser().name;
+  const people = getRole() === 'manager' ? [me, ...reportsUnder(me)] : [me];
+  const opts = people.map(n => empByName(n)).filter(Boolean).map(e => [e.id, e.name === me ? `${e.name} (me)` : e.name]);
+  const onSubmit = d => submit(() => shiftsApi.requestChange({ employeeId: d.emp, shiftId: d.shift, from: d.from, reason: d.reason }), { reload: ['schedule'] }).then(r => { if (onDone) onDone(); return r; });
+  return (
+    <Modal title="Request a shift change" sub="HR reviews the request. You can follow it under Shift change requests." submit="Send request" onSubmit={onSubmit}>
+      <FieldGrid>
+        {opts.length > 1 ? <Field name="emp" label="For" type="select" span options={opts} /> : <input type="hidden" name="emp" value={opts.length ? opts[0][0] : ''} />}
+        <Field name="shift" label="New shift" type="select" options={db.shifts.map(s => [s.id, `${s.name} · ${s.start}–${s.end}`])} />
+        <Field name="from" label="From" type="date" req value={addDays(TODAY, 1)} />
+        <Field name="reason" label="Reason" type="textarea" req span ph="e.g. College classes in the morning until March" />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
+// One person's shift history: every assignment and change request
+export function ShiftHistoryModal({ id, name }) {
+  const [d, setD] = useState({ loading: true });
+  useEffect(() => { shiftsApi.history(id).then(x => setD(x)).catch(err => setD({ error: errorText(err) })); }, [id]);
+  return (
+    <Modal title={`${name} · shift history`}>
+      {d.loading ? <p className="text-[12.5px] text-muted">Loading…</p> : d.error ? <p className="text-[12.5px] x-bad">{d.error}</p> : <>
+        <p className="text-[12.5px] mb-3">Current shift: <b className="font-semibold">{d.currentShift || '—'}</b>{stateOfEmp(empByName(name)) ? <span className="text-muted"> · holidays from the {stateOfEmp(empByName(name))} list</span> : null}</p>
+        <SecLabel>Assignments</SecLabel>
+        {d.assignments.length ? <ul className="flex flex-col gap-1.5 text-[12.5px] mb-4">{d.assignments.map((a, i) => <li key={i} className="flex gap-2"><Icon name="dot" className="w-4 h-4 text-muted shrink-0" /><span><b className="font-semibold">{a.shift}</b> from {fmtD(a.from)} {a.from.slice(0, 4)} · {a.source}{a.reason ? ` · ${a.reason}` : ''}{a.by ? <span className="text-muted"> · {a.by}</span> : null}</span></li>)}</ul> : <p className="text-[12.5px] text-muted mb-4">No changes recorded. The shift has been the same since joining.</p>}
+        <SecLabel>Change requests</SecLabel>
+        {d.requests.length ? <ul className="flex flex-col gap-1.5 text-[12.5px]">{d.requests.map(r => <li key={r.id} className="flex items-center gap-2 flex-wrap"><span className="font-mono font-semibold">{r.id}</span><span>{r.fromShift || '—'} → {r.toShift} from {fmtD(r.from)}</span><Pill tone={ST_TONE[r.status] || 'neu'}>{r.status}</Pill></li>)}</ul> : <p className="text-[12.5px] text-muted">None.</p>}
+      </>}
     </Modal>
   );
 }

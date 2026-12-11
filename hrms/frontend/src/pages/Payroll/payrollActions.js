@@ -15,7 +15,7 @@ export const payDel = (ym, id) => act(() => payrollApi.removeAdjustment(ym, id),
 
 // files streamed by the server after its checks (bank file: Admin, after Finance approval)
 const file = call => call().then(res => saveResponse(res)).then(name => toast(`${name} downloaded`)).catch(err => toast(errorText(err)));
-export const payBank = ym => file(() => payrollApi.bankFile(ym));
+export const payBank = (ym, released) => file(() => payrollApi.bankFile(ym, released));
 export const payRegister = ym => file(() => payrollApi.register(ym));
 
 export const journalRows = ym => (getDB().payruns.find(r => r.ym === ym) || {}).journal || [];

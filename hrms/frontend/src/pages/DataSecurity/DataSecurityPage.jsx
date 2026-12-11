@@ -19,6 +19,29 @@ import { KvRow } from '../../components/common/misc.jsx';
 import Modal, { FieldGrid } from '../../components/common/Modal.jsx';
 import Field from '../../components/common/Field.jsx';
 
+// Scheduled jobs (Admin): run time, on/off, escalation days, last runs, run now
+function JobsCard() {
+  const [jobs, setJobs] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(() => securityApi.jobs().then(r => setJobs(r.items)).catch(e => setErr(errorText(e))), []);
+  useEffect(() => { load(); }, [load]);
+  const save = (name, body) => act(() => securityApi.saveJob(name, body)).then(load);
+  const run = name => act(() => securityApi.runJob(name)).then(load);
+  return (
+    <Card title="Scheduled jobs" sub="Run automatically every day at the time shown (server time). Every run is logged.">
+      {err ? <p className="text-[12.5px] x-bad">{err}</p> : !jobs ? <p className="text-[12.5px] text-muted">Loading…</p> : <ul className="divide-y divide-line -my-1">{jobs.map(j => (
+        <li key={j.name} className="py-2.5 text-[12.5px]">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-2 font-semibold flex-1 min-w-[180px]"><input type="checkbox" checked={j.enabled} onChange={ev => save(j.name, { enabled: ev.target.checked })} />{j.label}</label>
+            <input type="time" className="field !h-8 !w-[110px]" defaultValue={j.time} aria-label={`${j.label} time`} onBlur={ev => ev.target.value && ev.target.value !== j.time && save(j.name, { time: ev.target.value })} />
+            {j.name === 'approval-escalation' ? <label className="inline-flex items-center gap-1.5 text-[12px]">after<input type="number" min={1} max={30} className="field !h-8 !w-[64px]" defaultValue={j.params.afterDays} onBlur={ev => +ev.target.value !== j.params.afterDays && save(j.name, { params: { afterDays: +ev.target.value } })} />days</label> : null}
+            <Button kind="s !h-8" icon="play" onClick={() => run(j.name)}>Run now</Button>
+          </div>
+          <div className="text-[11.5px] text-muted mt-1">{`Next: ${j.nextRunAt ? new Date(j.nextRunAt).toLocaleString() : '—'} · Last: ${j.lastRunAt ? `${new Date(j.lastRunAt).toLocaleString()} · ${j.lastStatus}${j.lastStatus === 'Failed' ? ' · ' + j.lastError : j.lastResult ? ' · ' + j.lastResult : ''}` : 'never'}`}</div>
+        </li>))}</ul>}
+    </Card>
+  );
+}
+
 // Restore: the server has checked the file; nothing changes until RESTORE is typed. It backs up the current data first.
 function RestoreConfirmModal({ p, onDone }) {
   const onSubmit = d => submit(() => securityApi.restoreCommit(p.restoreId, String(d.confirm || '').trim())).then(async m => { await reload(); onDone(); return m; });
@@ -129,6 +152,7 @@ export default function DataSecurityPage() {
           <Card title="Record retention" sub={`Personal details of people who left are anonymised after ${s.retentionYears} years`}>
             {d.ret.items.length ? <ul className="divide-y divide-line -my-1">{d.ret.items.map(r => <li key={r.employeeId} className="flex items-center gap-3 py-2"><PersonCell name={r.name} /><span className="flex-1 text-[11.5px] text-muted">{r.anonymised ? 'Anonymised' : r.lastWorkingDay ? `Left ${fmtDY(r.lastWorkingDay)} · keep until ${fmtDY(r.keepUntil)}` : 'Exit date not recorded'}</span>{r.eligible ? <Button kind="s !h-7" icon="eraser" onClick={() => openModal(<AnonymiseModal r={r} onDone={load} />)}>Anonymise</Button> : null}</li>)}</ul> : <div className="text-[12.5px] text-muted">Nobody has left yet.</div>}
           </Card>
+          <JobsCard />
           <Card title="Recent exports" sub="Every backup, bank file, register and restore is logged">
             {d.exports.length ? <ul className="flex flex-col gap-1.5 text-[12px]">{d.exports.slice(0, 10).map((a, i) => <li key={i} className="flex justify-between gap-3"><span>{`${a.who} · ${a.action}`}</span><span className="text-muted whitespace-nowrap">{fmtDY(String(a.when).slice(0, 10))}</span></li>)}</ul> : <div className="text-[12.5px] text-muted">No exports yet.</div>}
           </Card>

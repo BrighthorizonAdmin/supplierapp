@@ -20,6 +20,12 @@ const schema = new mongoose.Schema(
     totals: { employees: Number, gross: Number, reimbursements: Number, pf: Number, pt: Number, tds: Number, lop: Number, loans: Number, net: Number },
     excluded: [{ _id: false, employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, name: String, employeeId: String, reason: String }],
     paidOn: String,
+    // salaries held back: left out of the bank file until released; a release after payment goes into a separate bank file
+    holds: [{
+      _id: false, employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true },
+      reason: { type: String, maxlength: 300 }, by: String, at: Date,
+      releasedAt: Date, releasedBy: String, releaseReason: { type: String, maxlength: 300 }, releasedAfterPayment: Boolean,
+    }],
     startedBy: String,
   },
   { timestamps: true, collection: 'payroll_runs' }

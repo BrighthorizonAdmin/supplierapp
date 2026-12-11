@@ -12,6 +12,9 @@ const schema = new mongoose.Schema(
     earnings: [line], deductions: [line],
     gross: Number, reimbursements: Number, totalDeductions: Number, net: Number,
     notes: [String],
+    employer: { esi: { type: Number, default: 0 } }, // employer contributions (not on the payslip; in the journal)
+    absenceDates: [String], // dates counted as unauthorised absence (loss of pay)
+    overtimeHours: { type: Number, default: 0 },
   },
   { timestamps: true, collection: 'payroll_entries' }
 );

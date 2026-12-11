@@ -33,5 +33,9 @@ security.post('/users/:userId/activate', ADMIN, a(X.setActive(true)));
 security.get('/retention', ADMIN, a(X.retention));
 security.post('/anonymise/:employeeId', ADMIN, a(X.anonymise));
 security.get('/exports', ADMIN, a(X.exports));
+const JC = require('../controllers/jobsController');
+security.get('/jobs', ADMIN, a(JC.list));                    // scheduled jobs and their recent runs
+security.put('/jobs/:name', ADMIN, a(JC.update));
+security.post('/jobs/:name/run', ADMIN, a(JC.runNow));
 
 module.exports = { security };

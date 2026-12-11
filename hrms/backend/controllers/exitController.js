@@ -11,6 +11,10 @@ const { exitRow } = require('./employeeController');
 const TYPES = ['Resignation', 'Termination', 'Retirement', 'End of contract', 'Absconding'];
 const CHECKLIST = ['Handover and knowledge transfer', 'Company assets returned', 'Reimbursements and advances cleared', 'Email, HRMS and CRM access revoked', 'Exit interview', 'Full and final settlement'];
 const ACTIVE = ['Pending approval', 'Serving notice'];
+// items that may stay open (an absconding employee, for one, never sits an exit interview)
+const OPTIONAL = ['Exit interview'];
+/** Required checklist items still open, leaving out the ones named in `skip`. */
+const openItems = (x, skip = []) => (x.checklist || []).filter(c => !c.done && !OPTIONAL.includes(c.t) && !skip.some(r => r.test(c.t))).map(c => c.t);
 const stamp = () => { const d = new Date(); return `${d.getDate()} ${F.MON[d.getMonth()]}`; };
 
 /**
@@ -89,6 +93,10 @@ exports.checklist = async (req, res) => {
   const i = Number(req.params.index);
   if (!Number.isInteger(i) || i < 0 || i >= x.checklist.length) return res.status(404).json({ success: false, message: 'Checklist item not found' });
   if (typeof (req.body || {}).done !== 'boolean') return S.sendErrors(res, [['done', 'done must be true or false']]);
+  if (req.body.done === true && /assets returned/i.test(x.checklist[i].t)) {
+    const held = await require('../models/Asset').find({ holder: emp._id, status: 'Assigned' }, 'tag model').lean();
+    if (held.length) return res.status(409).json({ success: false, message: `${emp.name} still holds ${held.map(a => `${a.tag} (${a.model})`).join(', ')}. Record the return in Assets first.`, assets: held.map(a => a.tag) });
+  }
   x.checklist[i].done = req.body.done;
   x.markModified('checklist');
   x.hist.push(`${stamp()} · ${req.body.done ? 'Done' : 'Reopened'}: ${x.checklist[i].t}`);
@@ -109,6 +117,9 @@ exports.action = async (req, res) => {
   else if (act === 'withdraw') { x.status = 'Withdrawn'; x.hist.push(`${stamp()} · Withdrawn by ${by}`); }
   else {
     if (req.role === 'HR' && emp.user && (await User.exists({ _id: emp.user, role: 'ADMIN' }))) return res.status(403).json({ success: false, message: 'Only an Admin can complete the exit of an administrator.' });
+    if (x.status !== 'Serving notice') return res.status(409).json({ success: false, message: 'Approve the exit before completing it.' });
+    const open = openItems(x);
+    if (open.length) return res.status(409).json({ success: false, message: `Close the checklist first. Still open: ${open.join(', ')}.`, open });
     await finish(req, x, emp);
     x.hist.push(`${stamp()} · Exit completed by ${by}${x.loginDisabled ? '; login disabled' : ''}`);
     await S.addHistory(req, emp, 'Exit', `Exit completed. Last working day ${x.lastWorkingDay}.`, S.localToday());
@@ -116,6 +127,38 @@ exports.action = async (req, res) => {
   await x.save();
   await S.audit(req, 'Exit', `${emp.name}: ${x.status.toLowerCase()}`, x.exitId);
   return res.json({ success: true, message: `${emp.name}: ${x.status.toLowerCase()}`, exit: exitRow(x, emp) });
+};
+
+/**
+ * PUT /api/exits/:exitId/lwd { lwd, reason } (HR, Admin) – change the last working day of an open exit (extension or earlier
+ * release). If the scheduler already disabled the login and the new day is today or later, the login is switched back on.
+ */
+exports.changeLwd = async (req, res) => {
+  const { x, emp } = await loadExit(req, res); if (!x) return;
+  const self = await selfEmployee(req);
+  if (self && self._id.equals(emp._id)) return res.status(403).json({ success: false, message: 'Someone else in HR has to change your own last working day.' });
+  if (req.role === 'HR' && emp.user && (await User.exists({ _id: emp.user, role: 'ADMIN' }))) return res.status(403).json({ success: false, message: 'Only an Admin can change the exit of an administrator.' });
+  if (!ACTIVE.includes(x.status)) return res.status(409).json({ success: false, message: `This exit is already ${x.status.toLowerCase()}` });
+  const b = req.body || {}, lwd = String(b.lwd || ''), reason = F.clean(b.reason, 300), errors = [];
+  if (!F.validDate(lwd)) errors.push(['lwd', 'Last working day must be a date']);
+  else if (lwd < x.resignationDate) errors.push(['lwd', 'Last working day must be on or after the resignation date']);
+  else if (lwd === x.lastWorkingDay) errors.push(['lwd', 'That is already the last working day']);
+  if (reason.length < 3) errors.push(['reason', 'Give the reason for the change']);
+  if (errors.length) return S.sendErrors(res, errors);
+  const by = await S.actorName(req), was = x.lastWorkingDay;
+  x.lastWorkingDay = lwd;
+  let restored = false;
+  if (x.loginDisabled && lwd >= S.localToday() && emp.status !== 'Exited') {
+    // the new day has not ended yet: the scheduler checks this exit again after it
+    if (emp.user) { await User.updateOne({ _id: emp.user }, { $set: { isActive: true } }); restored = true; }
+    x.loginDisabled = false;
+  }
+  x.hist.push(`${stamp()} · Last working day changed ${was} → ${lwd} by ${by}: ${reason}${restored ? '; login enabled again' : ''}`);
+  await x.save();
+  await S.addHistory(req, emp, 'Exit', `Last working day changed from ${was} to ${lwd}. ${reason}`, S.localToday());
+  await S.audit(req, 'Exit', `${emp.name}: last working day ${was} → ${lwd}${restored ? ' (login enabled again)' : ''}`, x.exitId);
+  await inbox.toEmployees([emp._id], { icon: 'door-open', text: `Your last working day is now ${lwd}`, link: 'hr-exit' });
+  return res.json({ success: true, message: `Last working day is now ${lwd}${restored ? '. Login enabled again.' : ''}`, exit: exitRow(x, emp) });
 };
 
 /* ───────────── self-service resignation and full & final ───────────── */
@@ -169,7 +212,13 @@ exports.fnfEstimate = async (req, res) => {
   if (el) lines.push([`Earned leave encashment (${el} days, basic ÷ 26)`, Math.round(g.amount * s.structure.basicPct / 100 / 26 * el)]);
   const loans = await Loan.find({ employee: emp._id, status: 'Active' }).lean(), bal = await P.loanBalances(loans);
   for (const l of loans) if (bal.get(String(l._id))) lines.push([`${l.type} balance (${l.loanId})`, -bal.get(String(l._id))]);
-  res.json({ success: true, estimate: { lines, total: lines.reduce((a, [, v]) => a + v, 0), note: 'Before statutory deductions (PF, PT, TDS), gratuity and notice-period recovery, which HR checks separately.' } });
+  // unreturned company assets (Assets register): their replacement value is recovered
+  const held = await require('../models/Asset').find({ holder: emp._id, status: 'Assigned' }, 'tag model value').lean();
+  for (const a of held) lines.push([`Unreturned asset ${a.tag} (${a.model})${a.value ? '' : ': value not set in Assets'}`, -(a.value || 0)]);
+  const gr = P.gratuityFor(s, emp, x.lastWorkingDay, g.amount);
+  if (gr.eligible) lines.push([`Gratuity (${gr.note.replace(/\.$/, '')})`, gr.amount]);
+  res.json({ success: true, estimate: { lines, total: lines.reduce((a, [, v]) => a + v, 0), gratuity: gr,
+    note: `Before statutory deductions (PF, PT, TDS) and notice-period recovery, which HR checks separately. ${gr.eligible ? '' : 'Gratuity: ' + gr.note + ' '}${held.length ? `${held.length} unreturned asset(s) deducted at their replacement value.` : 'No company assets outstanding.'}` } });
 };
 
 /** PUT /api/exits/:exitId/fnf (HR, Admin) { amount, status } – "Paid" only by Admin; it ticks the checklist */
@@ -183,6 +232,10 @@ exports.fnf = async (req, res) => {
   if (status === 'Paid' && req.role !== 'ADMIN') return res.status(403).json({ success: false, message: 'Only Admin marks a settlement as paid.' });
   if (['Rejected', 'Withdrawn'].includes(x.status)) return res.status(409).json({ success: false, message: `This exit is ${x.status.toLowerCase()}.` });
   if (x.fnf && x.fnf.status === 'Paid') return res.status(409).json({ success: false, message: 'The settlement is already paid.' });
+  if (status === 'Paid') {
+    const open = openItems(x, [/Full and final/]);
+    if (open.length) return res.status(409).json({ success: false, message: `Close the other checklist items before paying the settlement. Still open: ${open.join(', ')}.`, open });
+  }
   const by = await S.actorName(req);
   x.fnf = { status, amt: amount };
   if (status === 'Paid') { const i = x.checklist.findIndex(c => /Full and final/.test(c.t)); if (i >= 0) x.checklist[i].done = true; }

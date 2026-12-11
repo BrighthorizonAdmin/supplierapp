@@ -143,7 +143,11 @@ function PayrollTab({ admin }) {
     ev.preventDefault();
     const f = ev.currentTarget.elements, n = k => Number(f[k].value);
     const slabs = Object.fromEntries(Object.entries(s.pt.slabs || {}).map(([st, rows]) => [st, rows.map((r, i) => ({ upTo: i === rows.length - 1 ? null : n(`pt|${st}|${i}|upTo`), amount: n(`pt|${st}|${i}|amount`) }))]));
-    const body = { structure: { basicPct: n('basicPct'), hraPct: n('hraPct'), conveyance: n('conveyance') }, pf: { enabled: f.pfOn.checked, ratePct: n('pfRate'), wageCeiling: n('pfCeil'), verified: f.pfVer.checked }, pt: { slabs, verified: f.ptVer.checked } };
+    const body = { structure: { basicPct: n('basicPct'), hraPct: n('hraPct'), conveyance: n('conveyance') }, pf: { enabled: f.pfOn.checked, ratePct: n('pfRate'), wageCeiling: n('pfCeil'), verified: f.pfVer.checked }, pt: { slabs, verified: f.ptVer.checked },
+      overtime: { enabled: f.otOn.checked, multiplier: n('otMult'), base: f.otBase.value, daysDivisor: n('otDays'), hoursPerDay: n('otHours'), excludeGrades: f.otExcl.value.split(',').map(x => x.trim()).filter(Boolean), verified: f.otVer.checked },
+      esi: { enabled: f.esiOn.checked, employeeRatePct: n('esiEe'), employerRatePct: n('esiEr'), wageCeiling: n('esiCeil'), lowWagePerDay: n('esiLow'), verified: f.esiVer.checked },
+      gratuity: { enabled: f.grOn.checked, minYears: n('grMin'), daysPerYear: n('grDays'), divisor: n('grDiv'), cap: n('grCap'), verified: f.grVer.checked },
+      absenceLop: f.absLop.checked };
     act(() => payrollApi.saveSettings(body), { reload: ['payroll'] }).then(r => { if (r && r.item) setS(r.item); });
   };
   const num = (name, label, v, props) => <label className="block"><span className="block text-[12px] font-medium mb-1">{label}</span><input type="number" name={name} defaultValue={v} disabled={!admin} className="field !h-9" {...props} /></label>;
@@ -159,6 +163,24 @@ function PayrollTab({ admin }) {
           <div className="flex flex-wrap gap-4 mt-3 text-[12.5px]"><label className="inline-flex items-center gap-2"><input type="checkbox" name="pfOn" defaultChecked={s.pf.enabled} disabled={!admin} />Deduct PF</label><label className="inline-flex items-center gap-2"><input type="checkbox" name="pfVer" defaultChecked={s.pf.verified} disabled={!admin} />Checked against the current rules</label></div>
         </Card>
       </div>
+      <div className="grid lg:grid-cols-2 gap-3 items-start mt-3">
+        <Card title="Overtime pay" sub="Approved overtime hours × hourly rate × multiplier">
+          <div className="grid grid-cols-2 gap-3">{num('otMult', 'Multiplier (× hourly rate)', s.overtime.multiplier, { min: 1, max: 4, step: 0.25 })}
+            <label className="block"><span className="block text-[12px] font-medium mb-1">Hourly rate from</span><select name="otBase" defaultValue={s.overtime.base} disabled={!admin} className="field !h-9"><option value="Gross">Monthly gross</option><option value="Basic">Basic</option></select></label>
+            {num('otDays', 'Days divisor', s.overtime.daysDivisor, { min: 20, max: 31 })}{num('otHours', 'Hours a day', s.overtime.hoursPerDay, { min: 4, max: 12, step: 0.5 })}</div>
+          <label className="block mt-3"><span className="block text-[12px] font-medium mb-1">Grades not paid overtime (comma separated)</span><input name="otExcl" defaultValue={(s.overtime.excludeGrades || []).join(', ')} disabled={!admin} className="field !h-9" /></label>
+          <div className="flex flex-wrap gap-4 mt-3 text-[12.5px]"><label className="inline-flex items-center gap-2"><input type="checkbox" name="otOn" defaultChecked={s.overtime.enabled} disabled={!admin} />Pay overtime</label><label className="inline-flex items-center gap-2"><input type="checkbox" name="otVer" defaultChecked={s.overtime.verified} disabled={!admin} />Confirmed as company policy</label></div>
+        </Card>
+        <Card title="ESI" sub="Covered when the monthly gross at the start of the contribution period (Apr–Sep, Oct–Mar) is within the ceiling">
+          <div className="grid grid-cols-2 gap-3">{num('esiEe', 'Employee share (%)', s.esi.employeeRatePct, { min: 0, max: 10, step: 0.01 })}{num('esiEr', 'Employer share (%)', s.esi.employerRatePct, { min: 0, max: 10, step: 0.01 })}{num('esiCeil', 'Wage ceiling (₹ a month)', s.esi.wageCeiling, { min: 0 })}{num('esiLow', 'No employee share at or below (₹ a day)', s.esi.lowWagePerDay, { min: 0 })}</div>
+          <div className="flex flex-wrap gap-4 mt-3 text-[12.5px]"><label className="inline-flex items-center gap-2"><input type="checkbox" name="esiOn" defaultChecked={s.esi.enabled} disabled={!admin} />Deduct ESI</label><label className="inline-flex items-center gap-2"><input type="checkbox" name="esiVer" defaultChecked={s.esi.verified} disabled={!admin} />Checked against the current rules</label></div>
+          <label className="inline-flex items-center gap-2 mt-4 text-[12.5px]"><input type="checkbox" name="absLop" defaultChecked={s.absenceLop} disabled={!admin} />Unauthorised absences become loss of pay once attendance is locked</label>
+        </Card>
+      </div>
+      {s.gratuity ? <div className="mt-3"><Card title="Gratuity (full and final settlement)" sub="Last basic × days a year ÷ divisor × years of service; a part-year over six months counts as a year">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">{num('grMin', 'Minimum service (years)', s.gratuity.minYears, { min: 0, max: 10 })}{num('grDays', 'Days a year', s.gratuity.daysPerYear, { min: 0, max: 31 })}{num('grDiv', 'Divisor', s.gratuity.divisor, { min: 20, max: 31 })}{num('grCap', 'Cap (₹)', s.gratuity.cap, { min: 0 })}</div>
+        <div className="flex flex-wrap gap-4 mt-3 text-[12.5px]"><label className="inline-flex items-center gap-2"><input type="checkbox" name="grOn" defaultChecked={s.gratuity.enabled} disabled={!admin} />Include gratuity in settlements</label><label className="inline-flex items-center gap-2"><input type="checkbox" name="grVer" defaultChecked={s.gratuity.verified} disabled={!admin} />Checked against the current rules</label></div>
+      </Card></div> : null}
       <div className="mt-3"><Card title="Professional tax" sub="Monthly slabs by the office's state. The last slab has no upper limit.">
         <div className="grid md:grid-cols-2 gap-4">{Object.entries(s.pt.slabs || {}).map(([st, rows]) => (
           <div key={st}><SecLabel>{st}</SecLabel><table className="w-full text-[12.5px]"><thead><tr><th className="text-left font-medium text-muted py-1">Monthly gross up to (₹)</th><th className="text-left font-medium text-muted py-1">Tax (₹)</th></tr></thead><tbody>{rows.map((r, i) => (

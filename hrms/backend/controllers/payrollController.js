@@ -38,6 +38,7 @@ const entryOut = e => ({
   daysInMonth: e.daysInMonth, paidDays: e.paidDays, lopDays: e.lopDays, monthlyGross: e.monthlyGross,
   earnings: e.earnings.map(x => ({ label: x.label, amount: x.amount, kind: x.kind })), deductions: e.deductions.map(x => ({ label: x.label, amount: x.amount, kind: x.kind })),
   gross: e.gross, reimbursements: e.reimbursements, totalDeductions: e.totalDeductions, net: e.net, notes: e.notes || [],
+  employerEsi: e.employer ? e.employer.esi || 0 : 0, absenceDates: e.absenceDates || [], overtimeHours: e.overtimeHours || 0,
 });
 
 async function loadRun(req, res) {
@@ -55,15 +56,16 @@ async function runDetail(r, req) {
     entries = await PayrollEntry.find({ run: r._id }).sort({ name: 1 }).lean();
     excluded = r.excluded || []; totals = r.totals; notes = P.statutoryNotes(settings);
   } else ({ entries, excluded, totals, notes } = await P.computeRun(r));
-  const dir = await T.directory(r.adjustments.map(a => a.employee));
+  const dir = await T.directory(r.adjustments.map(a => a.employee)), holdDir = await T.directory((r.holds || []).map(h => h.employee));
   const admin = req.role === 'ADMIN';
   const next = r.step < 5 ? { step: r.step, label: STEPS[r.step][0], allowed: r.step < 3 || admin, waitingFor: r.step >= 3 && !admin ? 'Admin (Finance)' : '' } : null;
   return {
     month: r.month, step: r.step, status: r.step >= 5 ? 'Paid' : r.step >= 3 ? 'Frozen' : 'Open', frozen: r.step >= 3, canAdjust: r.step <= 2, paidOn: r.paidOn || '',
     steps: STEPS.map(([todo, done], i) => ({ step: i, todo, done, completed: i < r.step, ...(r.steps.find(x => x.step === i) ? { by: r.steps.find(x => x.step === i).by, at: r.steps.find(x => x.step === i).at } : {}) })),
     next, adjustments: r.adjustments.map(a => ({ id: String(a._id), ...T.person(dir.get(String(a.employee))), type: a.type, amount: a.amount, note: a.note || '', by: a.by })),
-    entries: entries.map(entryOut), excluded: (excluded || []).map(x => ({ name: x.name, employeeId: x.employeeId, reason: x.reason })), totals, journal: P.journal(entries), statutoryNotes: notes,
-    settingsVerified: { pf: settings.pf.verified, pt: settings.pt.verified },
+    holds: (r.holds || []).map(h => ({ ...T.person(holdDir.get(String(h.employee))), reason: h.reason || '', by: h.by || '', at: h.at, released: !!h.releasedAt, releasedAt: h.releasedAt || null, releasedBy: h.releasedBy || '', releaseReason: h.releaseReason || '', afterPayment: !!h.releasedAfterPayment })),
+    entries: entries.map(e => ({ ...entryOut(e), onHold: heldNow(r).has(String(e.employee)) })), excluded: (excluded || []).map(x => ({ name: x.name, employeeId: x.employeeId, reason: x.reason })), totals, journal: P.journal(entries), statutoryNotes: notes,
+    settingsVerified: { pf: settings.pf.verified, pt: settings.pt.verified, overtime: !!(settings.overtime && settings.overtime.verified), esi: !!(settings.esi && settings.esi.verified) },
   };
 }
 
@@ -173,16 +175,62 @@ exports.advance = async (req, res) => {
   ok(res, { message: `${r.month}: ${STEPS[r.step][1].toLowerCase()}${r.step === 4 ? '. Payslips are released to employees.' : ''}` });
 };
 
-/** GET /api/payroll/runs/:month/bank-file (Admin, after Finance approval) – CSV with full account numbers */
+/* ───────────── salary hold ───────────── */
+
+const heldNow = r => new Set((r.holds || []).filter(h => !h.releasedAt).map(h => String(h.employee)));
+
+/** POST /api/payroll/runs/:month/holds (HR, Admin) { employeeId, reason } – until salaries are marked paid */
+exports.hold = async (req, res) => {
+  const r = await loadRun(req, res); if (!r) return;
+  if (r.step >= 5) return T.fail(res, 409, `${r.month} salaries are already paid. A salary can be held only before payment.`);
+  const b = req.body || {}, reason = T.clean(b.reason, 300);
+  if (reason.length < 3) return T.bad(res, [['reason', 'Give the reason for holding the salary']]);
+  const emp = await S.findEmployee(req, res, b.employeeId); if (!emp) return;
+  const me = await selfEmployee(req);
+  if (me && me._id.equals(emp._id)) return T.fail(res, 403, 'Someone else has to hold your own salary.');
+  if (!(await P.monthlyGross(emp, r.month))) return T.fail(res, 409, `${emp.name} is not in the ${r.month} payroll.`);
+  if (heldNow(r).has(String(emp._id))) return T.fail(res, 409, `${emp.name}'s salary is already on hold.`);
+  const by = await S.actorName(req);
+  const done = await PayrollRun.findOneAndUpdate({ _id: r._id, step: { $lt: 5 }, holds: { $not: { $elemMatch: { employee: emp._id, releasedAt: null } } } }, { $push: { holds: { employee: emp._id, reason, by, at: new Date() } } }, { new: true });
+  if (!done) return T.fail(res, 409, 'The payroll moved on or the salary was held just now. Refresh.');
+  await S.audit(req, 'Payroll', `${r.month}: held the salary of ${emp.name}: ${reason}`, 'PAY-' + r.month);
+  await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your ${r.month} salary is on hold. HR will contact you.`, link: 'hr-me' });
+  ok(res, { message: `${emp.name}'s salary is on hold${r.step >= 4 ? '. If the bank file was already downloaded, download it again.' : ''}` }, 201);
+};
+
+/** POST /api/payroll/runs/:month/holds/:employeeId/release (HR, Admin) { reason } */
+exports.release = async (req, res) => {
+  const r = await loadRun(req, res); if (!r) return;
+  const emp = await S.findEmployee(req, res, req.params.employeeId); if (!emp) return;
+  const reason = T.clean((req.body || {}).reason, 300);
+  if (reason.length < 3) return T.bad(res, [['reason', 'Give the reason for releasing the salary']]);
+  const me = await selfEmployee(req);
+  if (me && me._id.equals(emp._id)) return T.fail(res, 403, 'Someone else has to release your own salary.');
+  const by = await S.actorName(req), after = r.step >= 5;
+  const done = await PayrollRun.findOneAndUpdate({ _id: r._id, holds: { $elemMatch: { employee: emp._id, releasedAt: null } } },
+    { $set: { 'holds.$.releasedAt': new Date(), 'holds.$.releasedBy': by, 'holds.$.releaseReason': reason, 'holds.$.releasedAfterPayment': after } }, { new: true });
+  if (!done) return T.fail(res, 409, `${emp.name}'s salary is not on hold.`);
+  await S.audit(req, 'Payroll', `${r.month}: released the held salary of ${emp.name}${after ? ' (after payment: separate bank file)' : ''}: ${reason}`, 'PAY-' + r.month);
+  await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your ${r.month} salary has been released`, link: 'hr-me' });
+  ok(res, { message: `${emp.name}'s salary released${after ? '. It is in the "released salaries" bank file for this month.' : ' and will be paid with this month.'}` });
+};
+
+/**
+ * GET /api/payroll/runs/:month/bank-file (Admin, after Finance approval) – CSV with full account numbers.
+ * Held salaries are left out. ?released=1: the salaries released after this month was paid (to pay separately).
+ */
 exports.bankFile = async (req, res) => {
   const r = await loadRun(req, res); if (!r) return;
   if (r.step < 4) return T.fail(res, 409, 'The bank file is available after Finance approval.');
-  const entries = await PayrollEntry.find({ run: r._id }).sort({ name: 1 }).lean();
+  const released = req.query.released === '1', held = heldNow(r);
+  const lateIds = new Set((r.holds || []).filter(h => h.releasedAfterPayment).map(h => String(h.employee)));
+  if (released && !lateIds.size) return T.fail(res, 404, 'No held salary of this month has been released after payment.');
+  const entries = (await PayrollEntry.find({ run: r._id }).sort({ name: 1 }).lean()).filter(e => released ? lateIds.has(String(e.employee)) : !held.has(String(e.employee)) && !lateIds.has(String(e.employee)));
   const emps = new Map((await Employee.find({ _id: { $in: entries.map(e => e.employee) } }, 'bank').lean()).map(e => [String(e._id), e.bank || {}]));
   const rows = entries.map(e => { const b = emps.get(String(e.employee)) || {}; const acc = b.accountNumber ? decrypt(b.accountNumber) : ''; return [e.employeeId, e.name, b.accountHolder || e.name, acc || 'MISSING', b.ifsc || 'MISSING', b.bankName || '', e.net]; });
   const missing = rows.filter(x => x[3] === 'MISSING' || x[4] === 'MISSING').length;
-  await S.audit(req, 'Payroll', `${r.month}: downloaded the bank file (${rows.length} rows${missing ? `, ${missing} without bank details` : ''})`, 'PAY-' + r.month);
-  sendCsv(res, `bank-transfer-${r.month}.csv`, [['Employee ID', 'Name', 'Account holder', 'Account number', 'IFSC', 'Bank', 'Net pay (INR)'], ...rows]);
+  await S.audit(req, 'Payroll', `${r.month}: downloaded the ${released ? 'released salaries ' : ''}bank file (${rows.length} rows${missing ? `, ${missing} without bank details` : ''}${!released && held.size ? `, ${held.size} on hold left out` : ''})`, 'PAY-' + r.month);
+  sendCsv(res, `bank-transfer-${r.month}${released ? '-released' : ''}.csv`, [['Employee ID', 'Name', 'Account holder', 'Account number', 'IFSC', 'Bank', 'Net pay (INR)'], ...rows]);
 };
 
 /** GET /api/payroll/runs/:month/register (HR, Admin) – CSV of every employee's figures */
@@ -190,8 +238,8 @@ exports.register = async (req, res) => {
   const r = await loadRun(req, res); if (!r) return;
   const d = await runDetail(r, req), k = (e, kind) => e.deductions.filter(x => x.kind === kind).reduce((a, x) => a + x.amount, 0);
   await S.audit(req, 'Payroll', `${r.month}: downloaded the payroll register`, 'PAY-' + r.month);
-  sendCsv(res, `payroll-register-${r.month}${d.frozen ? '' : '-draft'}.csv`, [['Employee ID', 'Name', 'Department', 'Paid days', 'LOP days', 'Gross', 'Reimbursements', 'PF', 'PT', 'TDS', 'LOP', 'Loan EMI', 'Net'],
-    ...d.entries.map(e => [e.employeeId, e.name, e.department, e.paidDays, e.lopDays, e.gross, e.reimbursements, k(e, 'pf'), k(e, 'pt'), k(e, 'tds'), k(e, 'lop'), k(e, 'loan'), e.net])]);
+  sendCsv(res, `payroll-register-${r.month}${d.frozen ? '' : '-draft'}.csv`, [['Employee ID', 'Name', 'Department', 'On hold', 'Paid days', 'LOP days', 'Absence dates', 'Overtime', 'Gross', 'Reimbursements', 'PF', 'ESI', 'PT', 'TDS', 'LOP', 'Loan EMI', 'Net', 'Employer ESI'],
+    ...d.entries.map(e => [e.employeeId, e.name, e.department, e.onHold ? 'Yes' : '', e.paidDays, e.lopDays, (e.absenceDates || []).join(' '), e.earnings.filter(x => x.kind === 'overtime').reduce((a, x) => a + x.amount, 0), e.gross, e.reimbursements, k(e, 'pf'), k(e, 'esi'), k(e, 'pt'), k(e, 'tds'), k(e, 'lop'), k(e, 'loan'), e.net, e.employer ? e.employer.esi : 0])]);
 };
 
 /* ───────────── payslips ───────────── */
@@ -219,7 +267,7 @@ exports.payslip = async (req, res) => {
   if (!e) return T.fail(res, 404, `${emp.name} is not in the ${month} payroll.`);
   if (hr && !own) await S.audit(req, 'Payroll', `Opened the ${month} payslip of ${emp.name}`, emp.employeeId);
   ok(res, {
-    item: { ...entryOut(e), month, paidOn: r.paidOn || '', status: r.step >= 5 ? 'Paid' : draft ? 'Draft' : 'Not yet released',
+    item: { ...entryOut(e), month, paidOn: r.paidOn || '', status: heldNow(r).has(String(emp._id)) ? 'On hold' : r.step >= 5 ? 'Paid' : draft ? 'Draft' : 'Not yet released',
       bank: emp.bank ? { bankName: emp.bank.bankName || '', account: mask(emp.bank.accountNumber), uan: mask(emp.bank.uan) } : null, pan: mask(emp.personal && emp.personal.pan) },
   });
 };
@@ -266,7 +314,7 @@ exports.createLoan = async (req, res) => {
 /* ───────────── settings ───────────── */
 
 function settingsOut(s) {
-  return { structure: s.structure, pf: s.pf, pt: { slabs: Object.fromEntries(s.pt.slabs || []), verified: s.pt.verified }, lopBasis: s.lopBasis, updatedBy: s.updatedByName || '', updatedAt: s.updatedAt, statutoryNotes: P.statutoryNotes(s) };
+  return { structure: s.structure, pf: s.pf, pt: { slabs: Object.fromEntries(s.pt.slabs || []), verified: s.pt.verified }, overtime: s.overtime, esi: s.esi, gratuity: s.gratuity, absenceLop: s.absenceLop !== false, lopBasis: s.lopBasis, updatedBy: s.updatedByName || '', updatedAt: s.updatedAt, statutoryNotes: P.statutoryNotes(s) };
 }
 
 /** GET /api/payroll/settings (HR, Admin) */
@@ -304,6 +352,38 @@ exports.updateSettings = async (req, res) => {
     if (b.pt.verified !== undefined) { if (typeof b.pt.verified !== 'boolean') errs.push(['pt.verified', 'true or false']); else s.pt.verified = b.pt.verified; }
     changed.push('professional tax');
   }
+  const bool = (v, key, set) => { if (v === undefined) return; if (typeof v !== 'boolean') errs.push([key, 'true or false']); else set(v); };
+  if (b.overtime) {
+    const o = b.overtime;
+    bool(o.enabled, 'overtime.enabled', v => { s.overtime.enabled = v; });
+    if (o.multiplier !== undefined) { if (!num(o.multiplier, 1, 4)) errs.push(['overtime.multiplier', 'Overtime rate: 1 to 4 times the hourly rate']); else s.overtime.multiplier = o.multiplier; }
+    if (o.base !== undefined) { if (!['Gross', 'Basic'].includes(o.base)) errs.push(['overtime.base', 'Base: Gross or Basic']); else s.overtime.base = o.base; }
+    if (o.daysDivisor !== undefined) { if (!(Number.isInteger(o.daysDivisor) && o.daysDivisor >= 20 && o.daysDivisor <= 31)) errs.push(['overtime.daysDivisor', 'Days divisor: 20 to 31']); else s.overtime.daysDivisor = o.daysDivisor; }
+    if (o.hoursPerDay !== undefined) { if (!num(o.hoursPerDay, 4, 12)) errs.push(['overtime.hoursPerDay', 'Hours a day: 4 to 12']); else s.overtime.hoursPerDay = o.hoursPerDay; }
+    if (o.excludeGrades !== undefined) { if (!(Array.isArray(o.excludeGrades) && o.excludeGrades.length <= 20 && o.excludeGrades.every(g => typeof g === 'string' && g.length <= 20))) errs.push(['overtime.excludeGrades', 'A list of grades']); else s.overtime.excludeGrades = o.excludeGrades.map(g => g.trim()).filter(Boolean); }
+    bool(o.verified, 'overtime.verified', v => { s.overtime.verified = v; });
+    changed.push('overtime');
+  }
+  if (b.esi) {
+    const e = b.esi;
+    bool(e.enabled, 'esi.enabled', v => { s.esi.enabled = v; });
+    if (e.employeeRatePct !== undefined) { if (!num(e.employeeRatePct, 0, 10)) errs.push(['esi.employeeRatePct', 'Employee rate: 0 to 10%']); else s.esi.employeeRatePct = e.employeeRatePct; }
+    if (e.employerRatePct !== undefined) { if (!num(e.employerRatePct, 0, 10)) errs.push(['esi.employerRatePct', 'Employer rate: 0 to 10%']); else s.esi.employerRatePct = e.employerRatePct; }
+    if (e.wageCeiling !== undefined) { if (!num(e.wageCeiling, 0, 1000000)) errs.push(['esi.wageCeiling', 'Wage ceiling in rupees']); else s.esi.wageCeiling = e.wageCeiling; }
+    if (e.lowWagePerDay !== undefined) { if (!num(e.lowWagePerDay, 0, 10000)) errs.push(['esi.lowWagePerDay', 'Daily wage in rupees']); else s.esi.lowWagePerDay = e.lowWagePerDay; }
+    bool(e.verified, 'esi.verified', v => { s.esi.verified = v; });
+    changed.push('ESI');
+  }
+  if (b.gratuity) {
+    const g = b.gratuity;
+    bool(g.enabled, 'gratuity.enabled', v => { s.gratuity.enabled = v; });
+    for (const [k, lo, hi, msg] of [['minYears', 0, 10, 'Minimum service: 0 to 10 years'], ['daysPerYear', 0, 31, 'Days a year: 0 to 31'], ['divisor', 20, 31, 'Divisor: 20 to 31'], ['cap', 0, 100000000, 'Cap in rupees']]) {
+      if (g[k] !== undefined) { if (!num(g[k], lo, hi)) errs.push([`gratuity.${k}`, msg]); else s.gratuity[k] = g[k]; }
+    }
+    bool(g.verified, 'gratuity.verified', v => { s.gratuity.verified = v; });
+    changed.push('gratuity');
+  }
+  if (b.absenceLop !== undefined) { bool(b.absenceLop, 'absenceLop', v => { s.absenceLop = v; }); changed.push('absence loss of pay'); }
   if (errs.length) return T.bad(res, errs);
   if (!changed.length) return ok(res, { message: 'Nothing changed', item: settingsOut(s) });
   s.updatedBy = req.user._id; s.updatedByName = await S.actorName(req);

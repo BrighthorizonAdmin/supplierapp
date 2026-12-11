@@ -48,6 +48,20 @@ export function ExitNewModal({ empId }) {
   );
 }
 
+// extend (or shorten) the notice: the scheduler disables the login only after this day has ended
+export function LwdModal({ id }) {
+  const x = getDB().exits.find(z => z.id === id);
+  const onSubmit = d => submit(() => exitsApi.changeLwd(id, d.lwd, d.reason), { reload: ['core'] });
+  return (
+    <Modal title="Change last working day" sub={`${x.name} · now ${fmtD(x.lwd)}. The login is disabled automatically after the last working day ends.`} submit="Save" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="lwd" label="New last working day" type="date" req value={x.lwd} />
+        <Field name="reason" label="Reason" req span />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
 // full and final settlement: an estimate from payroll data, then HR enters the amount; only Admin marks it paid
 export function FnfModal({ id }) {
   const x = getDB().exits.find(z => z.id === id);

@@ -99,6 +99,29 @@ function appliesTo(h, emp, state) {
   return h.active && h.state === state && (!h.department || h.department === 'All departments' || h.department === emp.department);
 }
 
+/** Leave types counted in calendar days (statutory maternity leave runs on calendar days). */
+const CALENDAR_DAY_LEAVE = ['Maternity leave'];
+
+/**
+ * Days a leave request takes: every date from..to except the person's weekly offs (per their shift on that date)
+ * and the non-optional holidays of their office's state and department. A half day is 0.5 when it is a working day.
+ */
+async function leaveDays(emp, type, from, to, half) {
+  if (CALENDAR_DAY_LEAVE.includes(type) || type === 'Optional holiday') return half ? 0.5 : dates(from, to).length;
+  const working = (await workingDates(emp, from, to)).length;
+  return half ? (working ? 0.5 : 0) : working;
+}
+
+/** The dates from..to that are working days for this employee (not a weekly off of their shift, not a non-optional holiday). */
+async function workingDates(emp, from, to) {
+  const [byDay, shifts, states] = await Promise.all([shiftsOn([emp], from, to), shiftMap(), officeStates()]);
+  const state = stateOf(states, emp.office);
+  const hols = state ? await Holiday.find({ active: true, state, type: { $ne: 'Optional' }, date: { $gte: from, $lte: to } }).lean() : [];
+  const off = new Set(hols.filter(h => appliesTo(h, emp, state)).map(h => h.date));
+  const days = byDay.get(String(emp._id));
+  return dates(from, to).filter(d => !off.has(d) && !weeklyOff(shifts.get(days[d]), d));
+}
+
 /** Late if the check-in is after the shift start plus its grace period. */
 function lateFor(shift, checkIn) {
   if (!shift || !checkIn) return false;
@@ -116,4 +139,4 @@ async function noteShiftChange(req, emp, oldShift, byName) {
   await ShiftAssignment.updateOne({ employee: emp._id, from: today }, { $set: { shiftId: emp.shift, source: 'Individual', reason: 'Changed on the employee record', by: req.user._id, byName } }, { upsert: true });
 }
 
-module.exports = { noteShiftChange, dow, addDays, dates, mins, ensureShifts, ensureOffices, syncMasters, shiftMap, defaultShiftId, officeStates, stateOf, shiftsOn, shiftFor, weeklyOff, appliesTo, lateFor, Holiday, Employee };
+module.exports = { noteShiftChange, dow, addDays, dates, mins, ensureShifts, ensureOffices, syncMasters, shiftMap, defaultShiftId, officeStates, stateOf, shiftsOn, shiftFor, weeklyOff, appliesTo, leaveDays, workingDates, lateFor, Holiday, Employee };

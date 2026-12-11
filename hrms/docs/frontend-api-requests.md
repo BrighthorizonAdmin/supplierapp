@@ -6,6 +6,8 @@ The answer format follows the rest of the API: `{ success, message, ... }`, with
 
 ## 1. Screen access, devices and login hours for one person (HR-125)
 
+> **Built 11 Dec 2026** (HR-122/HR-123). Also added: `item.devices.known` (devices used to sign in, with `allowed`), `item.screens` (screens the role can open), `POST /api/access/users/:userId/devices/:deviceId/allow` and `DELETE /api/access/users/:userId/devices/:deviceId` (Admin; removing signs that device out). Devices are identified by the `hrms_device` cookie or an `X-Device-Id` header. Allowing a device is Admin-only for now (this spec says HR: pending business decision).
+
 The screen is **Users & access → Access for one person** (`hrms/frontend/src/pages/Access/AccessPage.jsx`, `PersonAccess`).
 
 ### `GET /api/access/users/:userId/restrictions` (Admin)
@@ -40,6 +42,12 @@ Enforcement:
 Storage: the `User` model needs a new field, `restrictions: { screensOff: [String], loginHours: { days, from, to }, devices: { trustedOnly } }`.
 
 ## 2. Public careers page (HR-098)
+
+> **Built 11 Dec 2026** (HR-096/HR-097), with Google reCAPTCHA v2:
+> - `GET /api/public/jobs` also returns `captcha: { provider: "recaptcha-v2", siteKey }` and `applicationsOpen` (false until both keys are set). Lists only `Open` openings whose post is published.
+> - `POST /api/public/jobs/:jobId/apply` needs a `captcha` field (the widget's token; `g-recaptcha-response` is also accepted). The server verifies it with Google before anything else: missing → 400 `missing-input-response`, invalid/forged → 400 `invalid-input-response`, expired or reused → 400 `timeout-or-duplicate`, token from another site (when `RECAPTCHA_HOSTNAMES` is set) → 400 `hostname-mismatch`, keys not set or Google unreachable → 503. Resume is required; email is required. Same person twice for one opening → 409. Rate limit per IP: `RATE_LIMIT_PUBLIC_APPLY` (default 5 an hour) and `RATE_LIMIT_PUBLIC_READS` (120 per 15 min).
+> - Server settings (`backend/.env`, never committed): `RECAPTCHA_SITE_KEY`, `RECAPTCHA_SECRET_KEY`, optional `RECAPTCHA_HOSTNAMES`, `COMPANY_NAME`.
+> - Job post (HR, Admin): `PUT /api/recruitment/jobs/:jobId/post { description?, channels?, published? }`; channels: Careers page, LinkedIn, Naukri, Indeed, Referral, Campus. Openings now carry `description`, `post` and `onCareersPage`; `description` can also be sent with `POST/PUT /api/recruitment/jobs`.
 
 The screen is at `#/careers` and needs no sign-in (`frontend/src/pages/Careers/CareersPage.jsx`). HR finds the link under **Recruitment → Job posts**.
 

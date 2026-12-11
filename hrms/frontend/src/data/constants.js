@@ -45,11 +45,11 @@ export const AVC = ['blue', 'indigo', 'orange', 'pink', 'green', 'teal', 'purple
 
 // HRMS sidebar (final version of MODS.hr.nav in the original)
 export const HR_NAV = [
-  { s: 'Overview', i: [['hr-dashboard', 'Dashboard', 'layout-dashboard'], ['hr-me', 'My workspace', 'circle-user']] },
-  { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-docs', 'Documents', 'folder-lock']] },
-  { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane'], ['hr-timesheets', 'Timesheets', 'timer'], ['hr-holidays', 'Holidays', 'calendar-days']] },
-  { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet']] },
-  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-exit', 'Resignation', 'door-open']] },
+  { s: 'Overview', i: [['hr-dashboard', 'Dashboard', 'layout-dashboard'], ['hr-me', 'My workspace', 'circle-user'], ['hr-reports', 'Reports', 'chart-column']] },
+  { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-docs', 'Documents', 'folder-lock'], ['hr-assets', 'Assets', 'laptop']] },
+  { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane'], ['hr-timesheets', 'Timesheets', 'timer'], ['hr-shifts', 'Shifts', 'calendar-clock'], ['hr-holidays', 'Holidays', 'calendar-days']] },
+  { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet'], ['hr-claims', 'Reimbursements', 'receipt']] },
+  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'user-plus'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-exit', 'Resignation', 'door-open']] },
   { s: 'Engage', i: [['hr-announce', 'Announcements', 'megaphone'], ['hr-helpdesk', 'Helpdesk', 'life-buoy']] },
   { s: 'Control', i: [['hr-settings', 'Settings', 'settings'], ['hr-data', 'Data & security', 'database']] }
 ];
@@ -69,12 +69,12 @@ export const HR_ACCESS = {
   // Resignations: Admin, HR and managers use the Resigned tab in Employees; employees keep their own Resignation page
   'hr-exit': ['employee'],
   'hr-dashboard': ['admin', 'hr', 'manager'], 'hr-employees': ['admin', 'hr', 'manager'], 'hr-attendance': ['admin', 'hr', 'manager'],
-  'hr-payroll': ['admin', 'hr'], 'admin-access': ['admin'], 'hr-recruit': ['admin', 'hr', 'manager'],
+  'hr-payroll': ['admin', 'hr'], 'admin-access': ['admin'], 'hr-recruit': ['admin', 'hr', 'manager'], 'hr-onboard': ['admin', 'hr', 'manager'], 'hr-assets': ['admin', 'hr'], 'hr-reports': ['admin', 'hr'],
   'hr-data': ['admin', 'hr'], 'hr-settings': ['admin', 'hr']
 };
 export const TITLES = {
   'hr-dashboard': 'Dashboard', 'hr-employees': 'Employees', 'hr-org': 'Org chart', 'hr-attendance': 'Attendance', 'hr-leave': 'Leave',
-  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-docs': 'Documents',
+  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-claims': 'Reimbursements', 'hr-onboard': 'Onboarding', 'hr-assets': 'Assets', 'hr-reports': 'Reports', 'hr-docs': 'Documents',
   'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'admin-access': 'Users & access',
   'hr-recruit': 'Recruitment',
   'hr-exit': 'Resignation', 'hr-data': 'Data & security', 'hr-settings': 'Settings', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets'
@@ -83,6 +83,10 @@ export const TITLES = {
 export const LV_ST = { Pending: 'warn', 'Manager approved': 'info', Approved: 'good', Rejected: 'bad', Cancelled: 'neu' };
 export const ST_TONE = { Pending: 'warn', Approved: 'good', Rejected: 'bad', Removed: 'neu', 'To do': 'warn', Cancelled: 'neu', Submitted: 'warn', 'Manager review': 'info', 'Self-assessment': 'warn', 'Pending approval': 'warn', Open: 'good', Active: 'warn', Completed: 'good', 'Not met': 'bad', Extended: 'info', Planned: 'neu', 'In progress': 'info', Done: 'good' };
 export const PAY_STEPS = [['Lock attendance', 'Attendance locked'], ['Confirm incentives and bonuses', 'Incentives and bonuses added'], ['Complete HR review', 'HR review done'], ['Approve as Finance', 'Finance approved'], ['Mark salaries paid', 'Salaries paid']];
+// Assets (HR-113)
+export const COND_TONE = { Good: 'good', Fair: 'neu', 'Needs repair': 'warn', Damaged: 'bad' };
+export const assetIcon = t => ({ Laptop: 'laptop', 'Mobile phone': 'smartphone', 'POS demo unit': 'credit-card', 'Printer demo unit': 'printer', Monitor: 'monitor', 'ID card': 'badge' })[t] || 'package';
+export const AS_TONE = { Assigned: 'info', 'In stock': 'good', 'Under repair': 'warn', Retired: 'neu' };
 export const ANN_CATS = { Policy: 'info', Holiday: 'vio', Event: 'good', Payroll: 'warn', General: 'neu' };
 // Helpdesk categories, their queues and service levels come from the server (GET /api/helpdesk/categories)
 export const TK_ST = { Open: 'warn', 'In progress': 'info', Resolved: 'good', Closed: 'neu' };

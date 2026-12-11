@@ -22,7 +22,9 @@ const inbox = require('../services/inbox');
 const { isHR, selfEmployee } = require('../services/employeeAccess');
 const { saveUpload, sendStored, detectType } = require('../services/fileStore');
 const { withTransaction } = require('../services/txn');
-const { STAGES, SOURCES, MODES } = require('../config/recruitment');
+const { STAGES, SOURCES, MODES, CHANNELS, CHECKLIST } = require('../config/recruitment');
+const Onboarding = require('../models/Onboarding');
+const crypto = require('crypto');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
 const IN_PROCESS = ['Applied', 'Screening', 'Interview', 'Offer'];
@@ -48,6 +50,8 @@ async function jobsOut(jobs) {
     return {
       id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, band: j.band || '', status: j.status, postedOn: j.postedOn || '',
       hiringManager: m.name || '', hiringManagerId: m.employeeId || '', inProcess: n.get(String(j._id)) || 0,
+      description: j.description || '', post: { published: !(j.post && j.post.published === false), channels: (j.post && j.post.channels) || ['Careers page'], publishedAt: j.post && j.post.publishedAt || null, unpublishedAt: j.post && j.post.unpublishedAt || null, by: j.post && j.post.updatedByName || '' },
+      onCareersPage: j.status === 'Open' && !(j.post && j.post.published === false),
       requisition: r.raisedByName ? { raisedBy: r.raisedByName, kind: r.kind, justification: r.justification || '', decidedBy: r.decision && r.decision.byName || '', rejectReason: r.decision && r.decision.outcome === 'Rejected' ? r.decision.reason : '', raisedOn: j.createdAt } : null,
     };
   });
@@ -57,6 +61,7 @@ async function candsOut(cands, x) {
   const jobs = new Map((await RecruitmentJob.find({ _id: { $in: cands.map(c => c.job) } }).lean()).map(j => [String(j._id), j]));
   const ivs = await Interview.find({ candidate: { $in: cands.map(c => c._id) } }).sort({ round: 1 }).lean();
   const offers = x.hr ? await Offer.find({ candidate: { $in: cands.map(c => c._id) } }).sort({ createdAt: -1 }).lean() : [];
+  const obs = x.hr ? new Map((await Onboarding.find({ candidate: { $in: cands.map(c => c._id) } }, 'obId candidate').lean()).map(o => [String(o.candidate), o.obId])) : new Map();
   const ivDir = await T.directory(ivs.map(i => i.interviewer));
   return cands.map(c => {
     const j = jobs.get(String(c.job)) || {}, o = offers.find(f => f.candidate.equals(c._id));
@@ -65,7 +70,7 @@ async function candsOut(cands, x) {
       stage: c.stage, appliedOn: c.appliedOn, resume: c.resume && c.resume.originalName || '', hiredOn: c.hiredOn || '', rejectReason: c.rejectReason || '',
       interviews: ivs.filter(i => i.candidate.equals(c._id)).map(i => ({ id: String(i._id), round: i.round, date: i.date, time: i.time, interviewer: (ivDir.get(String(i.interviewer)) || {}).name || i.interviewerName, interviewerId: (ivDir.get(String(i.interviewer)) || {}).employeeId || '', mode: i.mode, rating: i.rating || 0, recommendation: i.recommendation || '', feedback: i.feedback || '', mine: isMine(x, i.interviewer) })),
       // the offer (CTC) only for HR and Admin
-      ...(x.hr ? { offer: o ? { ctc: o.ctc, joiningDate: o.joiningDate, status: o.status } : null } : {}),
+      ...(x.hr ? { offer: o ? { ctc: o.ctc, joiningDate: o.joiningDate, status: o.status, via: o.decidedVia || '', linkExpires: o.link && o.link.expiresAt || null, linkOpened: !!(o.link && o.link.openedAt) } : null, onboardingId: obs.get(String(c._id)) || '' } : {}),
       history: (c.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })),
     };
   });
@@ -93,6 +98,7 @@ async function readJob(req, b, partial, { requisition = false } = {}) {
   if (!partial || b.location !== undefined) { v.location = T.clean(b.location, 80); if (!masters.offices.includes(v.location)) errs.push(['location', 'Choose an office']); }
   if (!partial || b.openings !== undefined) { v.openings = Number(b.openings); if (!Number.isInteger(v.openings) || v.openings < (requisition ? 1 : 0) || v.openings > 500) errs.push(['openings', 'Openings must be a whole number from 1']); }
   if (!partial || b.band !== undefined) v.band = T.clean(b.band, 40);
+  if (b.description !== undefined) v.description = T.clean(b.description, 4000, true);
   if (!partial || b.hiringManager !== undefined) {
     const id = String(b.hiringManager || '').toUpperCase();
     const m = T.EMP_ID_RX.test(id) ? await Employee.findOne({ employeeId: id, isActive: true, status: { $ne: 'Exited' } }, '_id') : null;
@@ -123,6 +129,34 @@ async function loadJob(req, res) {
 
 /** GET /api/recruitment/jobs/:jobId */
 exports.getJob = async (req, res) => { const { j } = await loadJob(req, res); if (!j) return; ok(res, { item: (await jobsOut([j]))[0] }); };
+
+/**
+ * PUT /api/recruitment/jobs/:jobId/post (HR, Admin) { description?, channels?, published? } – the job post: its text, where it
+ * is shared, and whether it is listed on the public careers page (only while the opening is Open).
+ */
+exports.updatePost = async (req, res) => {
+  const { j } = await loadJob(req, res); if (!j) return;
+  if (['Pending approval', 'Rejected'].includes(j.status)) return T.fail(res, 409, 'A requisition has no job post until it is approved.');
+  const b = req.body || {}, errs = [], changed = [];
+  if (b.description !== undefined) { const d = T.clean(b.description, 4000, true); if (d !== (j.description || '')) { j.description = d; changed.push('description'); } }
+  if (b.channels !== undefined) {
+    if (!Array.isArray(b.channels) || !b.channels.every(c => CHANNELS.includes(c))) errs.push(['channels', `Channels: ${CHANNELS.join(', ')}`]);
+    else { const ch = CHANNELS.filter(c => b.channels.includes(c)); if (JSON.stringify(ch) !== JSON.stringify((j.post && j.post.channels) || [])) { j.set('post.channels', ch); changed.push('channels'); } }
+  }
+  if (b.published !== undefined) {
+    if (typeof b.published !== 'boolean') errs.push(['published', 'true or false']);
+    else if (b.published !== !(j.post && j.post.published === false)) {
+      j.set('post.published', b.published); j.set(b.published ? 'post.publishedAt' : 'post.unpublishedAt', new Date()); changed.push(b.published ? 'published' : 'unpublished');
+      // the careers page lists published posts; keep the channel list in step
+      const ch = new Set((j.post && j.post.channels) || []); if (b.published) ch.add('Careers page'); else ch.delete('Careers page'); j.set('post.channels', CHANNELS.filter(c => ch.has(c)));
+    }
+  }
+  if (errs.length) return T.bad(res, errs);
+  if (!changed.length) return ok(res, { message: 'Nothing changed' });
+  j.set('post.updatedByName', await S.actorName(req)); j.updatedBy = req.user._id; await j.save();
+  await S.audit(req, 'Recruitment', `Job post ${j.title}: ${changed.join(', ')}`, j.jobId);
+  ok(res, { message: `${j.title}: ${changed.join(', ')}`, item: (await jobsOut([j]))[0] });
+};
 
 /** PUT /api/recruitment/jobs/:jobId (HR, Admin) – details and status (Open, On hold, Filled, Closed) of a live opening */
 exports.updateJob = async (req, res) => {
@@ -350,7 +384,8 @@ exports.makeOffer = async (req, res) => {
   catch (e) { if (e.code === 11000) return T.fail(res, 409, 'An offer is already out.'); throw e; }
   await Candidate.updateOne({ _id: c._id }, { $set: { stage: 'Offer' }, $push: { history: { by, action: `Offer sent, joining ${b.joiningDate}` } } });
   await S.audit(req, 'Recruitment', `Offer sent to ${c.name}: ${inr(ctc)}, joining ${b.joiningDate}`, c.candId);
-  ok(res, { message: `Offer sent to ${c.name}` }, 201);
+  const l = await newOfferLink(await Offer.findOne({ candidate: c._id, status: 'Sent' }));
+  ok(res, { message: `Offer sent to ${c.name}. Share the accept link with them (valid until ${l.expires}).`, token: l.token, expires: l.expires }, 201);
 };
 
 /** POST /api/recruitment/candidates/:candId/offer/decline (HR, Admin) */
@@ -369,32 +404,116 @@ exports.declineOffer = async (req, res) => {
  * All of it in one transaction when MongoDB supports it; otherwise each step is safe to repeat (a retry finishes the job
  * without a second opening counted). HR then adds the person under Employees.
  */
-exports.acceptOffer = async (req, res) => {
-  const c = await loadCand(req, res); if (!c) return;
-  let o = await Offer.findOne({ candidate: c._id, status: { $in: ['Sent', 'Accepted'] } });
-  if (!o) return T.fail(res, 409, 'There is no open offer.');
+/**
+ * Accepting an offer (HR on the candidate's word, or the candidate through the accept link): the offer is Accepted, the
+ * candidate Hired, one opening fewer, and the joiner's onboarding record is created (once per candidate). Safe to repeat:
+ * a retry finishes the job without a second onboarding record or a second opening counted.
+ * Returns { ok, status, message, obId }.
+ */
+async function acceptCore(c, o, by, via) {
   const resume = o.status === 'Accepted';
-  if (resume && c.stage === 'Hired') return T.fail(res, 409, `${c.name} is already hired.`);
-  const by = await S.actorName(req), today = T.today();
-  const j = await RecruitmentJob.findById(c.job);
+  if (resume && c.stage === 'Hired' && await Onboarding.exists({ candidate: c._id })) return { ok: false, status: 409, message: `${c.name} is already hired.` };
+  const today = T.today(), j = await RecruitmentJob.findById(c.job);
+  let obId = null;
   const done = await withTransaction(async session => {
     const opt = session ? { session } : {};
     if (!resume) {
-      o = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent' }, { $set: { status: 'Accepted', decidedAt: new Date() } }, { new: true, ...opt });
-      if (!o) { const e = new Error('Someone else decided this offer just now.'); e.status = 409; throw e; }
+      o = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent' }, { $set: { status: 'Accepted', decidedAt: new Date(), decidedVia: via } }, { new: true, ...opt });
+      if (!o) { const e = new Error('This offer was decided just now.'); e.status = 409; throw e; }
     }
-    const hired = await Candidate.findOneAndUpdate({ _id: c._id, stage: 'Offer' }, { $set: { stage: 'Hired', hiredOn: today }, $push: { history: { by, action: 'Offer accepted; hired' } } }, { new: true, ...opt });
-    // one opening fewer, counted only by the step that moved the candidate to Hired
+    const hired = await Candidate.findOneAndUpdate({ _id: c._id, stage: 'Offer' }, { $set: { stage: 'Hired', hiredOn: today }, $push: { history: { by, action: `Offer accepted${via === 'Candidate link' ? ' through the offer link' : ''}; hired` } } }, { new: true, ...opt });
     if (hired && j) {
       const upd = await RecruitmentJob.findOneAndUpdate({ _id: j._id, openings: { $gt: 0 } }, { $inc: { openings: -1 } }, { new: true, ...opt });
       if (upd && upd.openings === 0) await RecruitmentJob.updateOne({ _id: j._id }, { $set: { status: 'Filled' } }, opt);
     }
+    // the joiner's onboarding (HR-035): one per candidate
+    const existing = await Onboarding.findOne({ candidate: c._id }, 'obId', opt);
+    obId = existing ? existing.obId : 'OB' + (await Counter.next('onboarding', 100));
+    if (!existing) {
+      await Onboarding.updateOne({ candidate: c._id }, { $setOnInsert: {
+        obId, candidate: c._id, name: c.name, designation: j ? j.title.slice(0, 80) : 'New joiner', department: j ? j.department : '', reportsTo: j ? j.hiringManager : undefined,
+        location: j ? j.location : '', joiningDate: o.joiningDate, ctc: o.ctc, phone: c.phone, email: '',
+        tasks: CHECKLIST.map(([title, owner]) => ({ title, owner, done: false })), history: [{ by, action: `Started from the accepted offer (${c.candId})` }],
+      } }, { upsert: true, ...opt });
+    }
     return true;
-  }).catch(e => { if (e.status === 409) { T.fail(res, 409, e.message); return null; } throw e; });
-  if (!done) return;
-  await S.audit(req, 'Recruitment', `${c.name} accepted the offer; hired`, c.candId);
-  ok(res, { message: `${c.name} hired. Add them under Employees to create their employee record.` });
+  }).catch(e => { if (e.status === 409) return { conflict: e.message }; throw e; });
+  if (done && done.conflict) return { ok: false, status: 409, message: done.conflict };
+  return { ok: true, obId, message: `${c.name} hired. Onboarding has started (${obId}).` };
+}
+
+exports.acceptOffer = async (req, res) => {
+  const c = await loadCand(req, res); if (!c) return;
+  const o = await Offer.findOne({ candidate: c._id, status: { $in: ['Sent', 'Accepted'] } });
+  if (!o) return T.fail(res, 409, 'There is no open offer.');
+  const r = await acceptCore(c, o, await S.actorName(req), 'HR');
+  if (!r.ok) return T.fail(res, r.status, r.message);
+  await S.audit(req, 'Recruitment', `${c.name} accepted the offer; onboarding ${r.obId} started`, c.candId);
+  await inbox.toRoles(['HR'], { icon: 'user-plus', text: `${c.name} joins on ${o.joiningDate}: onboarding ${r.obId} started`, link: 'hr-onboard' }, { except: req.user._id });
+  ok(res, { message: r.message, onboardingId: r.obId });
 };
+
+/** A fresh accept link for an open offer (the old one stops working). Valid until the joining date, at most 30 days. */
+async function newOfferLink(o) {
+  const token = crypto.randomBytes(24).toString('base64url'), today = T.today();
+  const until = T.addDays(today, 30) < o.joiningDate ? T.addDays(today, 30) : o.joiningDate;
+  await Offer.updateOne({ _id: o._id }, { $set: { link: { hash: crypto.createHash('sha256').update(token).digest('hex'), expiresAt: new Date(until + 'T23:59:59'), createdAt: new Date() } } });
+  return { token, expires: until };
+}
+
+/** POST /api/recruitment/candidates/:candId/offer/link (HR, Admin) – a new accept link for the open offer */
+exports.offerLink = async (req, res) => {
+  const c = await loadCand(req, res); if (!c) return;
+  const o = await Offer.findOne({ candidate: c._id, status: 'Sent' });
+  if (!o) return T.fail(res, 409, 'There is no open offer to send a link for.');
+  const l = await newOfferLink(o);
+  await S.audit(req, 'Recruitment', `Created an offer accept link for ${c.name} (valid until ${l.expires})`, c.candId);
+  ok(res, { message: `Accept link for ${c.name}, valid until ${l.expires}. Earlier links stop working.`, token: l.token, expires: l.expires });
+};
+
+/* ── public offer page (token from the link; no sign-in) ── */
+async function byToken(token) {
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(String(token || ''))) return {};
+  const o = await Offer.findOne({ 'link.hash': crypto.createHash('sha256').update(String(token)).digest('hex') });
+  if (!o) return {};
+  const c = await Candidate.findById(o.candidate), j = c && await RecruitmentJob.findById(c.job, 'title department location').lean();
+  return { o, c, j };
+}
+const offerPublic = (o, c, j) => ({ name: c.name, role: j ? j.title : '', department: j ? j.department : '', location: j ? j.location : '', ctc: o.ctc, joiningDate: o.joiningDate, status: o.status, expires: o.link && o.link.expiresAt, company: process.env.COMPANY_NAME || 'Bhave Technologies', offeredOn: o.createdAt });
+
+/** GET /api/public/offers/:token */
+exports.publicOffer = async (req, res) => {
+  const { o, c, j } = await byToken(req.params.token);
+  if (!o || !c) return T.fail(res, 404, 'This offer link is not valid. Ask HR for a new one.');
+  if (o.status === 'Sent' && o.link.expiresAt < new Date()) return T.fail(res, 410, 'This offer link has expired. Ask HR for a new one.');
+  if (!o.link.openedAt) await Offer.updateOne({ _id: o._id }, { $set: { 'link.openedAt': new Date() } });
+  ok(res, { item: offerPublic(o, c, j) });
+};
+
+/** POST /api/public/offers/:token/accept | /decline { reason? } – the candidate decides */
+exports.publicDecide = accept => async (req, res) => {
+  const { o, c, j } = await byToken(req.params.token);
+  if (!o || !c) return T.fail(res, 404, 'This offer link is not valid. Ask HR for a new one.');
+  if (o.status !== 'Sent') return T.fail(res, 409, `This offer is already ${o.status.toLowerCase()}.`);
+  if (o.link.expiresAt < new Date()) return T.fail(res, 410, 'This offer link has expired. Ask HR for a new one.');
+  const who = `${c.name} (offer link)`;
+  const AuditLog = require('../models/AuditLog');
+  if (accept) {
+    const r = await acceptCore(c, o, who, 'Candidate link');
+    if (!r.ok) return T.fail(res, r.status, r.message);
+    await AuditLog.create({ actorName: who, actorRole: 'PUBLIC', area: 'Recruitment', action: `${c.name} accepted the offer through the link; onboarding ${r.obId} started`, target: c.candId, ip: req.ip }).catch(() => {});
+    await inbox.toRoles(['HR'], { icon: 'user-plus', text: `${c.name} accepted the offer (${j ? j.title : ''}), joining ${o.joiningDate}. Onboarding ${r.obId} started.`, link: 'hr-onboard' });
+    return ok(res, { message: `Thank you, ${c.name.split(' ')[0]}. Your acceptance is recorded. HR will contact you before ${o.joiningDate}.`, item: offerPublic({ ...o.toObject(), status: 'Accepted' }, c, j) });
+  }
+  const reason = T.clean((req.body || {}).reason, 300);
+  const done = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent' }, { $set: { status: 'Declined', decidedAt: new Date(), decidedVia: 'Candidate link' } }, { new: true });
+  if (!done) return T.fail(res, 409, 'This offer was decided just now.');
+  await Candidate.updateOne({ _id: c._id, stage: 'Offer' }, { $set: { stage: 'Rejected', rejectReason: 'Declined the offer' + (reason ? ': ' + reason : '') }, $push: { history: { by: who, action: 'Declined the offer through the link' + (reason ? ': ' + reason : '') } } });
+  await AuditLog.create({ actorName: who, actorRole: 'PUBLIC', area: 'Recruitment', action: `${c.name} declined the offer through the link`, target: c.candId, ip: req.ip }).catch(() => {});
+  await inbox.toRoles(['HR'], { icon: 'user-x', text: `${c.name} declined the offer (${j ? j.title : ''})${reason ? ': ' + reason : ''}`, link: 'hr-recruit' });
+  ok(res, { message: 'Thank you for letting us know. Your answer is recorded.', item: offerPublic(done, c, j) });
+};
+
 
 /* ───────────── statistics ───────────── */
 
@@ -417,3 +536,6 @@ exports.stats = async (req, res) => {
     ...(x.hr ? { offersOut: offers } : {}), hiredThisMonth: hired, ...(x.admin ? { requisitionsToApprove: pendingReqs } : {}),
   });
 };
+
+exports.readCand = readCand;
+exports.IN_PROCESS = IN_PROCESS;

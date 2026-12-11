@@ -11,6 +11,12 @@ import LeavePage from './pages/Leave/LeavePage.jsx';
 import DocumentsPage from './pages/Documents/DocumentsPage.jsx';
 import AnnouncementsPage from './pages/Announcements/AnnouncementsPage.jsx';
 import HolidaysPage from './pages/Holidays/HolidaysPage.jsx';
+import ShiftsPage from './pages/Shifts/ShiftsPage.jsx';
+import ClaimsPage from './pages/Claims/ClaimsPage.jsx';
+import OnboardingPage from './pages/Onboarding/OnboardingPage.jsx';
+import AssetsPage from './pages/Assets/AssetsPage.jsx';
+import ReportsPage from './pages/Reports/ReportsPage.jsx';
+import OfferPage from './pages/Careers/OfferPage.jsx';
 import DashboardPage from './pages/Dashboard/DashboardPage.jsx';
 import AttendancePage from './pages/Attendance/AttendancePage.jsx';
 import MyWorkspacePage from './pages/MyWorkspace/MyWorkspacePage.jsx';
@@ -65,6 +71,8 @@ export const router = createHashRouter([
   { path: 'select', element: <RequireAuth><SelectPage /></RequireAuth> },
   // public: open roles and applications, no sign-in
   { path: 'careers', element: <CareersPage /> },
+  // public: a candidate's offer, opened from the accept link HR shares
+  { path: 'offer/:token', element: <OfferPage /> },
   {
     element: <RequireAuth><MainLayout /></RequireAuth>,
     children: [
@@ -80,6 +88,11 @@ export const router = createHashRouter([
       { path: 'hr-attendance', handle: { nav: 'hr-attendance' }, element: <Guard id="hr-attendance"><AttendancePage /></Guard> },
       { path: 'hr-helpdesk', handle: { nav: 'hr-helpdesk' }, element: <Guard id="hr-helpdesk"><HelpdeskPage /></Guard> },
       { path: 'hr-holidays', handle: { nav: 'hr-holidays' }, element: <Guard id="hr-holidays"><HolidaysPage /></Guard> },
+      { path: 'hr-shifts', handle: { nav: 'hr-shifts' }, element: <Guard id="hr-shifts"><ShiftsPage /></Guard> },
+      { path: 'hr-claims', handle: { nav: 'hr-claims' }, element: <Guard id="hr-claims"><ClaimsPage /></Guard> },
+      { path: 'hr-onboard', handle: { nav: 'hr-onboard' }, element: <Guard id="hr-onboard"><OnboardingPage /></Guard> },
+      { path: 'hr-assets', handle: { nav: 'hr-assets' }, element: <Guard id="hr-assets"><AssetsPage /></Guard> },
+      { path: 'hr-reports', handle: { nav: 'hr-reports' }, element: <Guard id="hr-reports"><ReportsPage /></Guard> },
       { path: 'hr-docs', handle: { nav: 'hr-docs' }, element: <Docs /> },
       { path: 'hr-announce', handle: { nav: 'hr-announce' }, element: <Guard id="hr-announce"><AnnouncementsPage /></Guard> },
       { path: 'hr-leave', handle: { nav: 'hr-leave' }, element: <LeavePage /> },

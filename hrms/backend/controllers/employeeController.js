@@ -50,7 +50,7 @@ exports.list = async (req, res) => {
   const items = await Employee.find(filter).sort(sort).skip((page - 1) * limit).limit(limit);
   const names = await S.managerNames(items.map(e => e.reportingManager).filter(Boolean));
   const me = await selfEmployee(req);
-  const employees = items.map(e => F.toClient(e, isHR(req) ? 'hr' : me && me._id.equals(e._id) ? 'self' : 'team', { managerName: names.get(String(e.reportingManager)) }));
+  const employees = items.map(e => { const own = me && me._id.equals(e._id); return F.toClient(e, isHR(req) ? 'hr' : own ? 'self' : 'team', { managerName: names.get(String(e.reportingManager)), maskIds: !own }); });
   return ok(res, { total, page, limit, pages, employees });
 };
 
@@ -60,7 +60,13 @@ exports.getOne = async (req, res) => {
   if (!emp) return;
   const level = await accessLevel(req, emp);
   if (level === 'public') return forbid(res, req.role === 'EMPLOYEE' ? 'You can only view your own profile.' : 'This employee is not in your team.');
-  return ok(res, { access: level, employee: await S.serialize(req, emp, level) });
+  const employee = await S.serialize(req, emp, level);
+  // HR or Admin opening someone else's full record sees their bank and statutory identifiers: that view is logged
+  const me = level === 'hr' && await selfEmployee(req);
+  if (level === 'hr' && !(me && me._id.equals(emp._id)) && Object.keys(F.ENC).some(k => employee[k])) {
+    await S.audit(req, 'People', `Viewed the bank and statutory details of ${emp.name}`, emp.employeeId, Object.keys(F.ENC).filter(k => employee[k]).map(k => F.LABEL[k]));
+  }
+  return ok(res, { access: level, employee });
 };
 
 /** GET /api/employees/me */
@@ -72,7 +78,7 @@ exports.me = async (req, res) => {
 };
 
 const historyRow = (h, empId, redact) => ({ id: String(h._id), emp: empId, date: h.effectiveDate, type: h.type, detail: redact ? S.redactPay(h.detail) : h.detail, by: h.byName || '', at: h.createdAt });
-const exitRow = (x, e) => ({ id: x.exitId, name: e.name, des: e.designation, dep: e.department, type: x.type, applied: x.resignationDate, lwd: x.lastWorkingDay, reason: x.reason, rehire: x.rehire, status: x.status, checklist: x.checklist, fnf: x.fnf, hist: x.hist });
+const exitRow = (x, e) => ({ id: x.exitId, name: e.name, des: e.designation, dep: e.department, type: x.type, applied: x.resignationDate, lwd: x.lastWorkingDay, reason: x.reason, rehire: x.rehire, status: x.status, checklist: x.checklist, fnf: x.fnf, hist: x.hist, loginDisabled: !!x.loginDisabled });
 const corrRow = (r, e) => ({ id: r.requestId, name: e.name, field: r.field, label: r.label, old: decrypt(r.oldValue), val: decrypt(r.newValue), reason: r.reason, file: r.proof && r.proof.originalName ? r.proof.originalName : '', status: r.status, date: F.isoDate(r.createdAt), rejReason: r.rejectReason || undefined, by: r.decidedByName || undefined });
 const docRow = (d, e) => ({
   id: d.docId, emp: e.name, empId: e.employeeId, cat: d.category, title: d.title, date: F.isoDate(d.current.uploadedAt), by: d.current.uploadedByName || '', size: fmtSize(d.current.size || 0),
@@ -92,7 +98,8 @@ exports.sync = async (req, res) => {
   const byId = new Map(all.map(e => [String(e._id), e]));
   const name = id => (byId.get(String(id)) || {}).name || '—';
   const level = e => (hr ? 'hr' : me && me._id.equals(e._id) ? 'self' : inScope(e._id) ? 'team' : 'public');
-  const employees = all.map(e => F.toClient(e, level(e), { managerName: e.reportingManager ? name(e.reportingManager) : '—' }));
+  // identifiers are masked for everyone except their owner; the full value comes from GET /api/employees/:id (logged)
+  const employees = all.map(e => F.toClient(e, level(e), { managerName: e.reportingManager ? name(e.reportingManager) : '—', maskIds: !(me && me._id.equals(e._id)) }));
 
   const scopeFilter = hr ? {} : { employee: { $in: scope || [] } };
   const [hist, exits, corr, docs, revs] = await Promise.all([
@@ -164,7 +171,7 @@ exports.create = async (req, res) => {
 exports.update = async (req, res) => {
   const emp = await S.findEmployee(req, res, req.params.id);
   if (!emp) return;
-  const body = req.body || {};
+  const body = F.stripMasked(req.body || {});
   const before = F.toClient(emp, 'hr', { managerName: (await S.managerNames([emp.reportingManager])).get(String(emp.reportingManager)) || '—' });
   const { errors, dupErrors, set, values, mgr } = await checkAll(req, body, { current: emp });
   if (errors.length) return S.sendErrors(res, [...errors, ...dupErrors]);

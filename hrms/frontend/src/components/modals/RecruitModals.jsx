@@ -27,7 +27,7 @@ const idOf = name => (getDB().emp.find(e => e.name === name) || {}).id;
 export function JobModal({ id }) {
   const j = getDB().jobs.find(x => x.id === id) || {};
   const onSubmit = d => {
-    const body = { title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, band: d.band, hiringManager: d.mgr, status: d.status };
+    const body = { title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, band: d.band, hiringManager: d.mgr, status: d.status, description: d.desc || '' };
     return submit(() => (id ? recruitmentApi.updateJob(id, body) : recruitmentApi.createJob(body)), { reload: ['recruitment'] });
   };
   return (
@@ -40,6 +40,7 @@ export function JobModal({ id }) {
         <Field name="band" label="Salary band" value={j.band} ph="e.g. ₹3–6 L" />
         <Field name="mgr" label="Hiring manager" type="select" options={people()} value={j.mgrId || idOf(getUser().name)} />
         <Field name="status" label="Status" type="select" options={id ? ['Open', 'On hold', 'Filled', 'Closed'] : ['Open', 'On hold']} value={j.status || 'Open'} />
+        <Field name="desc" label="Job description (shown on the job post and careers page)" type="textarea" span value={j.desc || ''} ph="What the role does, who we are looking for, and how to apply" />
       </FieldGrid>
     </Modal>
   );

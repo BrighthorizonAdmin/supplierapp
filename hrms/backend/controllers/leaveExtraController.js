@@ -21,6 +21,7 @@ const { isHR, selfEmployee, reportsUnder } = require('../services/employeeAccess
 const { getPolicy, baseFor, clearPolicyCache } = require('../services/leavePolicy');
 const { saveUpload, sendStored, detectType } = require('../services/fileStore');
 const { balanceFor } = require('./managerTimeController');
+const SC = require('../services/schedule');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
 const OPEN = ['Pending', 'Manager approved'];
@@ -78,7 +79,8 @@ exports.edit = async (req, res) => {
   if (!errs.length && half && from !== to) errs.push(['halfDay', 'A half day must be a single date']);
   if (reason.length < 3) errs.push(['reason', 'Give a reason']);
   if (errs.length) return T.bad(res, errs);
-  const days = half ? 0.5 : T.daysBetween(from, to) + 1, rule = (await getPolicy()).find(p => p.type === l.type);
+  const days = await SC.leaveDays(me, l.type, from, to, half), rule = (await getPolicy()).find(p => p.type === l.type);
+  if (!days) return T.bad(res, [['from', 'Those dates are all weekly offs or holidays, so no leave is needed']]);
   if (rule && rule.docAfter && days > rule.docAfter && !(l.attachment && l.attachment.storageName)) return T.bad(res, [['file', `${l.type} over ${rule.docAfter} days needs a document. Attach it first.`]]);
   if (await LeaveRequest.exists({ _id: { $ne: l._id }, employee: me._id, status: { $in: [...OPEN, 'Approved'] }, from: { $lte: to }, to: { $gte: from } })) return T.fail(res, 409, 'You already have a leave request on those dates.');
   if (!['Loss of pay', 'Maternity leave', 'Paternity leave'].includes(l.type)) {
