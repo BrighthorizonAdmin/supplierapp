@@ -98,7 +98,6 @@ export function LeavePolicyEditModal() {
 }
 
 export function DelegateModal() {
-  const me = getUser().name;
   const onSubmit = d => {
     if (d.end < d.start) { toast('“To” must be on or after “From”'); return false; }
     return submit(() => leavesApi.delegate({ to: d.to, start: d.start, end: d.end, note: d.note }), { reload: ['leaves', 'core'] });
@@ -106,7 +105,7 @@ export function DelegateModal() {
   return (
     <Modal title="Delegate my approvals" sub="While you are away, this person approves leave, overtime and claims for your team." submit="Save" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="to" label="Delegate to" type="select" span options={getDB().emp.filter(e => e.name !== me && e.st !== 'Exited').map(e => [e.id, `${e.name} · ${e.des}`])} hint="A manager, HR or Admin; the server checks" />
+        <Field name="to" label="Delegate to" type="select" span options={(getDB().delegateTo || []).map(e => [e.employeeId, `${e.name} · ${e.designation}`])} hint="Managers, HR and Admin outside your own team (from the server)" />
         <Field name="start" label="From" type="date" req value={TODAY} />
         <Field name="end" label="To" type="date" req value={addDays(TODAY, 3)} />
         <Field name="note" label="Reason" span ph="e.g. Sales offsite" />

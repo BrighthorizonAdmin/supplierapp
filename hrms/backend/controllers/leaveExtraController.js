@@ -148,7 +148,16 @@ exports.listDelegations = async (req, res) => {
   const f = isHR(req) ? { active: true } : { active: true, $or: [{ from: me ? me._id : null }, { to: me ? me._id : null }] };
   const rows = await LeaveDelegation.find(f).sort({ start: -1 }).lean();
   const dir = await T.directory(rows.flatMap(d => [d.from, d.to]));
-  ok(res, { items: rows.map(d => dgOut(d, dir)) });
+  // who this person may delegate to: the same rules addDelegation checks (an approver login, active, not themselves,
+  // not someone in their own reporting tree), so the form offers only choices the server accepts
+  let approvers = [];
+  if (me && req.role !== 'EMPLOYEE') {
+    const logins = await User.find({ isActive: true, role: { $in: ['MANAGER', 'HR', 'ADMIN'] } }, '_id').lean();
+    const below = new Set((await reportsUnder(me._id)).map(String));
+    const emps = await Employee.find({ user: { $in: logins.map(u => u._id) }, isActive: true, status: { $ne: 'Exited' }, _id: { $ne: me._id } }, 'employeeId name designation').sort({ name: 1 }).lean();
+    approvers = emps.filter(e => !below.has(String(e._id))).map(e => ({ employeeId: e.employeeId, name: e.name, designation: e.designation }));
+  }
+  ok(res, { items: rows.map(d => dgOut(d, dir)), approvers });
 };
 
 /** POST /api/leaves/delegations { to (employee ID), start, end, note } – a manager (or HR/Admin) for their own approvals */

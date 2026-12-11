@@ -1,5 +1,5 @@
 /**
- * Employee self-service for the records managers act on (leave, attendance corrections, timesheet, tasks, performance),
+ * Employee self-service for the records managers act on (leave, attendance corrections, timesheet, tasks),
  * plus the HR/Admin final steps (final leave approval, applying an approved attendance correction).
  * Every route works on the signed-in user's own record; an employee ID in the body or URL is never trusted for "mine" routes.
  */
@@ -8,8 +8,6 @@ const AttendanceCorrection = require('../models/AttendanceCorrection');
 const LeaveRequest = require('../models/LeaveRequest');
 const WorkLog = require('../models/WorkLog');
 const Task = require('../models/Task');
-const Goal = require('../models/Goal');
-const PerformanceReview = require('../models/PerformanceReview');
 const Employee = require('../models/Employee');
 const Counter = require('../models/Counter');
 const T = require('../services/teamScope');
@@ -81,7 +79,7 @@ exports.cancelLeave = async (req, res) => {
   const l = await LeaveRequest.findOne({ requestId: String(req.params.requestId || '').toUpperCase() });
   if (!l) return T.fail(res, 404, 'Leave request not found');
   if (!l.employee.equals(m._id)) return T.fail(res, 403, 'You can only cancel your own leave.');
-  if (!['Pending', 'Manager approved'].includes(l.status)) return T.fail(res, 409, `A ${l.status.toLowerCase()} request cannot be cancelled here. Ask HR.`);
+  if (!['Pending', 'Manager approved'].includes(l.status)) return T.fail(res, 409, `${/^[aeiou]/i.test(l.status) ? 'An' : 'A'} ${l.status.toLowerCase()} request cannot be cancelled here. Ask HR.`);
   l.status = 'Cancelled'; l.history.push({ by: await S.actorName(req), action: 'Cancelled by employee' });
   await l.save();
   await S.audit(req, 'Leave', `Cancelled ${l.type}, ${l.from} to ${l.to}`, l.requestId);
@@ -279,33 +277,4 @@ exports.updateMyTask = async (req, res) => {
   await t.save();
   await S.audit(req, 'Tasks', `Set task "${t.title}" to ${status}`, t.taskId);
   ok(res, { message: 'Task updated.', status: t.status, progress: t.progress });
-};
-
-/* ───────────── Performance (own) ───────────── */
-
-/** GET /api/performance/mine */
-exports.myPerformance = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const [goals, reviews] = await Promise.all([Goal.find({ employee: m._id, status: { $ne: 'Removed' } }).sort({ createdAt: 1 }).lean(), PerformanceReview.find({ employee: m._id }).sort({ cycle: -1 }).lean()]);
-  ok(res, {
-    goals: goals.map(g => ({ id: g.goalId, title: g.title, kpi: g.kpi, target: g.target, weight: g.weight, progress: g.progress, due: g.due, status: g.status })),
-    reviews: reviews.map(r => ({ id: r.reviewId, cycle: r.cycle, status: r.status, selfRating: r.selfRating, selfText: r.selfText, managerRating: r.managerRating, managerText: r.managerText })),
-  });
-};
-
-/** PUT /api/performance/self-review { cycle, rating, text } */
-exports.saveSelfReview = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const cycle = T.clean(req.body.cycle, 20), rating = Number(req.body.rating), text = T.clean(req.body.text, 3000), errs = [];
-  if (!/^(Q[1-4] \d{4}|H[12] \d{4}|\d{4})$/.test(cycle)) errs.push(['cycle', 'Cycle must look like Q3 2026']);
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) errs.push(['rating', 'Rating must be a whole number from 1 to 5']);
-  if (text.length < 3) errs.push(['text', 'Write your self-assessment']);
-  if (errs.length) return T.bad(res, errs);
-  let r = await PerformanceReview.findOne({ employee: m._id, cycle });
-  if (r && r.status !== 'Self-assessment') return T.fail(res, 409, 'Your self-assessment for this cycle is already submitted.');
-  if (!r) r = new PerformanceReview({ reviewId: 'R' + (await Counter.next('review', 100)), employee: m._id, cycle });
-  Object.assign(r, { selfRating: rating, selfText: text, status: 'Manager review' });
-  await r.save();
-  await S.audit(req, 'Performance', `Submitted a self-assessment for ${cycle}`, r.reviewId);
-  ok(res, { message: 'Submitted to your manager.' });
 };

@@ -16,7 +16,8 @@ const clearCache = () => { cache = { at: 0, off: [] }; };
 
 const moduleGate = (key, label, { except = [] } = {}) => async (req, res, next) => {
   try {
-    if (!req.role || req.role === 'ADMIN' || except.some(p => req.path.startsWith(p))) return next();
+    if (!req.role) return res.status(403).json({ success: false, message: 'You do not have permission to access this resource.' });
+    if (req.role === 'ADMIN' || except.some(p => req.path.startsWith(p))) return next();
     if ((await offList()).includes(`${key}:${req.role}`)) return res.status(403).json({ success: false, message: `${label} is switched off for your role. Ask your Admin.` });
     return next();
   } catch (e) { return next(e); }

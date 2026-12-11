@@ -79,10 +79,6 @@ exits.put('/:exitId/fnf', HR, a(X.fnf));
 exits.patch('/:exitId/checklist/:index', HR, a(X.checklist));
 exits.post('/:exitId/:action', HR, a(X.action));
 
-/* /api/audit-logs */
-const auditLogs = express.Router();
-auditLogs.get('/', protect, authorize('ADMIN'), sanitize, a(E.auditLogs));
-
 /* /api/policies – company policy documents */
 const policies = express.Router();
 policies.use(protect, sanitize, writeLimiter);
@@ -94,4 +90,4 @@ policies.post('/:policyId/acknowledge', a(P.acknowledge));
 policies.post('/:policyId/remind', HR, a(P.remind));
 policies.delete('/:policyId', HR, a(P.remove));
 
-module.exports = { employees, documents, corrections, exits, auditLogs, policies };
+module.exports = { employees, documents, corrections, exits, policies };

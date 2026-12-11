@@ -50,6 +50,8 @@ async function protect(req, res, next) {
     const user = await User.findById(payload.sub);
     if (!user) return res.status(401).json({ success: false, message: 'User no longer exists.' });
     if (!user.isActive) return res.status(403).json({ success: false, message: 'Your account is deactivated.' });
+    // never continue without a role: checks further on would not know what this account may do
+    if (!user.hasValidRole()) return res.status(403).json({ success: false, code: 'INVALID_ROLE', message: 'Your account has no valid role. Contact your HR administrator.' });
     req.user = user;
     req.session = session;
     // The role for this request: the session's chosen role if this user is allowed it in MongoDB, otherwise their main role

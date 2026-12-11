@@ -17,6 +17,27 @@ const T = require('../services/teamScope');
 const S = require('../services/employeeService');
 const inbox = require('../services/inbox');
 const { selfEmployee } = require('../services/employeeAccess');
+const { approverOf } = require('../services/approver');
+
+/**
+ * For each request, whether the signed-in user is the one who decides it now (the same rule the reminders use):
+ * a Pending request waits for the nearest approver up the reporting line (HR when nobody in the line can approve);
+ * a Manager-approved one waits for HR / Admin. Nobody decides their own.
+ */
+async function awaitingFlags(req, me, items) {
+  const hr = ['HR', 'ADMIN'].includes(req.role), cache = new Map(), uid = String(req.user._id);
+  const emps = new Map((await Employee.find({ _id: { $in: items.filter(x => x.status === 'Pending').map(x => x.employee) } }, 'reportingManager').lean()).map(e => [String(e._id), e]));
+  const out = [];
+  for (const x of items) {
+    let flag = false;
+    if (!me._id.equals(x.employee)) {
+      if (x.status === 'Manager approved') flag = hr;
+      else if (x.status === 'Pending') { const e = emps.get(String(x.employee)); const ap = e ? await approverOf(e, { cache }) : null; flag = ap ? String(ap) === uid : hr; }
+    }
+    out.push(flag);
+  }
+  return out;
+}
 const { getPolicy, baseFor, carryInto } = require('../services/leavePolicy');
 
 const ok = (res, data = {}) => res.json({ success: true, ...data });
@@ -104,8 +125,8 @@ exports.corrections = async (req, res) => {
   const pg = T.page(req.query), f = { employee: { $in: ids } };
   if (req.query.status) f.status = T.clean(req.query.status, 20);
   const [total, items, pending] = await Promise.all([AttendanceCorrection.countDocuments(f), AttendanceCorrection.find(f).sort({ createdAt: -1 }).skip(pg.skip).limit(pg.limit).lean(), AttendanceCorrection.countDocuments({ employee: { $in: ids }, status: 'Pending' })]);
-  const dir = await T.directory(items.map(i => i.employee));
-  ok(res, { pending, items: items.map(c => corrRow(c, dir)), pagination: T.pageMeta(pg, total) });
+  const dir = await T.directory(items.map(i => i.employee)), flags = await awaitingFlags(req, m, items);
+  ok(res, { pending, items: items.map((c, i) => ({ ...corrRow(c, dir), awaitingMe: flags[i] })), pagination: T.pageMeta(pg, total) });
 };
 
 async function decideCorrection(req, res, approve) {
@@ -175,7 +196,8 @@ exports.leaves = async (req, res) => {
     LeaveRequest.aggregate([{ $match: { employee: { $in: ids } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
   ]);
   const dir = await T.directory(items.map(i => i.employee));
-  ok(res, { counts: Object.fromEntries(counts.map(c => [c._id, c.n])), items: items.map(l => leaveRow(l, dir)), pagination: T.pageMeta(pg, total) });
+  const flags = await awaitingFlags(req, m, items);
+  ok(res, { counts: Object.fromEntries(counts.map(c => [c._id, c.n])), items: items.map((l, i) => ({ ...leaveRow(l, dir), awaitingMe: flags[i] })), pagination: T.pageMeta(pg, total) });
 };
 
 /** GET /api/manager/leaves/on-leave?date= – team members on leave that day */

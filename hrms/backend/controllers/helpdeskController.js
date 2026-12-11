@@ -1,7 +1,7 @@
 /**
  * Helpdesk tickets with role-based queues.
  *
- *   Queues: HR (HR assistance, attendance, leave, payroll, workplace concern) and ADMIN (IT support, asset request).
+ *   Queues: HR (HR assistance, attendance, leave, payroll, workplace concern) and ADMIN (IT support).
  *   ADMIN      manages every ticket
  *   HR         manages the HR queue
  *   Assignee   (an HR or Admin user) works on the tickets assigned to them

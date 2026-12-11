@@ -7,13 +7,12 @@
  *              candidates they interview; raise requisitions; give feedback on their own interviews. Never offer CTC.
  *   EMPLOYEE   no access (blocked in the routes)
  *
- * Hiring (offer accepted) creates the onboarding record in the same step, once per candidate.
+ * Hiring (offer accepted) marks the candidate Hired and fills one opening; HR then adds the person under Employees.
  */
 const RecruitmentJob = require('../models/RecruitmentJob');
 const Candidate = require('../models/Candidate');
 const Interview = require('../models/Interview');
 const Offer = require('../models/Offer');
-const Onboarding = require('../models/Onboarding');
 const Employee = require('../models/Employee');
 const User = require('../models/User');
 const Counter = require('../models/Counter');
@@ -23,7 +22,7 @@ const inbox = require('../services/inbox');
 const { isHR, selfEmployee } = require('../services/employeeAccess');
 const { saveUpload, sendStored, detectType } = require('../services/fileStore');
 const { withTransaction } = require('../services/txn');
-const { STAGES, SOURCES, MODES, CHECKLIST } = require('../config/recruitment');
+const { STAGES, SOURCES, MODES } = require('../config/recruitment');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
 const IN_PROCESS = ['Applied', 'Screening', 'Interview', 'Offer'];
@@ -59,7 +58,6 @@ async function candsOut(cands, x) {
   const ivs = await Interview.find({ candidate: { $in: cands.map(c => c._id) } }).sort({ round: 1 }).lean();
   const offers = x.hr ? await Offer.find({ candidate: { $in: cands.map(c => c._id) } }).sort({ createdAt: -1 }).lean() : [];
   const ivDir = await T.directory(ivs.map(i => i.interviewer));
-  const obs = new Map((await Onboarding.find({ candidate: { $in: cands.map(c => c._id) } }, 'obId candidate').lean()).map(o => [String(o.candidate), o.obId]));
   return cands.map(c => {
     const j = jobs.get(String(c.job)) || {}, o = offers.find(f => f.candidate.equals(c._id));
     return {
@@ -67,7 +65,7 @@ async function candsOut(cands, x) {
       stage: c.stage, appliedOn: c.appliedOn, resume: c.resume && c.resume.originalName || '', hiredOn: c.hiredOn || '', rejectReason: c.rejectReason || '',
       interviews: ivs.filter(i => i.candidate.equals(c._id)).map(i => ({ id: String(i._id), round: i.round, date: i.date, time: i.time, interviewer: (ivDir.get(String(i.interviewer)) || {}).name || i.interviewerName, interviewerId: (ivDir.get(String(i.interviewer)) || {}).employeeId || '', mode: i.mode, rating: i.rating || 0, recommendation: i.recommendation || '', feedback: i.feedback || '', mine: isMine(x, i.interviewer) })),
       // the offer (CTC) only for HR and Admin
-      ...(x.hr ? { offer: o ? { ctc: o.ctc, joiningDate: o.joiningDate, status: o.status } : null, onboardingId: obs.get(String(c._id)) || '' } : {}),
+      ...(x.hr ? { offer: o ? { ctc: o.ctc, joiningDate: o.joiningDate, status: o.status } : null } : {}),
       history: (c.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })),
     };
   });
@@ -367,19 +365,19 @@ exports.declineOffer = async (req, res) => {
 };
 
 /**
- * POST /api/recruitment/candidates/:candId/offer/accept (HR, Admin) – the candidate is hired: one opening is filled and
- * onboarding starts. All of it in one transaction when MongoDB supports it; otherwise each step is safe to repeat
- * (a retry finishes the job without a second onboarding record or a second opening counted).
+ * POST /api/recruitment/candidates/:candId/offer/accept (HR, Admin) – the candidate is hired and one opening is filled.
+ * All of it in one transaction when MongoDB supports it; otherwise each step is safe to repeat (a retry finishes the job
+ * without a second opening counted). HR then adds the person under Employees.
  */
 exports.acceptOffer = async (req, res) => {
   const c = await loadCand(req, res); if (!c) return;
   let o = await Offer.findOne({ candidate: c._id, status: { $in: ['Sent', 'Accepted'] } });
   if (!o) return T.fail(res, 409, 'There is no open offer.');
   const resume = o.status === 'Accepted';
-  if (resume && c.stage === 'Hired' && await Onboarding.exists({ candidate: c._id })) return T.fail(res, 409, `${c.name} is already hired.`);
+  if (resume && c.stage === 'Hired') return T.fail(res, 409, `${c.name} is already hired.`);
   const by = await S.actorName(req), today = T.today();
   const j = await RecruitmentJob.findById(c.job);
-  const obId = await withTransaction(async session => {
+  const done = await withTransaction(async session => {
     const opt = session ? { session } : {};
     if (!resume) {
       o = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent' }, { $set: { status: 'Accepted', decidedAt: new Date() } }, { new: true, ...opt });
@@ -391,22 +389,11 @@ exports.acceptOffer = async (req, res) => {
       const upd = await RecruitmentJob.findOneAndUpdate({ _id: j._id, openings: { $gt: 0 } }, { $inc: { openings: -1 } }, { new: true, ...opt });
       if (upd && upd.openings === 0) await RecruitmentJob.updateOne({ _id: j._id }, { $set: { status: 'Filled' } }, opt);
     }
-    const existing = await Onboarding.findOne({ candidate: c._id }, 'obId', opt);
-    if (existing) return existing.obId;
-    const id = 'OB' + (await Counter.next('onboarding', 100));
-    await Onboarding.updateOne({ candidate: c._id }, {
-      $setOnInsert: {
-        obId: id, candidate: c._id, name: c.name, designation: j ? j.title.split(' ·')[0].trim() : 'New joiner', department: j ? j.department : '', reportsTo: j ? j.hiringManager : undefined,
-        location: j ? j.location : '', joiningDate: o.joiningDate, ctc: o.ctc, phone: c.phone, email: c.email || '',
-        tasks: CHECKLIST.map(([title, owner], i) => ({ title, owner, done: i === 0, doneBy: i === 0 ? by : undefined, doneAt: i === 0 ? new Date() : undefined })),
-        history: [{ by, action: `Started from recruitment (${c.candId})` }], createdBy: req.user._id,
-      },
-    }, { upsert: true, ...opt });
-    return id;
+    return true;
   }).catch(e => { if (e.status === 409) { T.fail(res, 409, e.message); return null; } throw e; });
-  if (!obId) return;
-  await S.audit(req, 'Recruitment', `${c.name} accepted the offer; onboarding ${obId} started`, c.candId);
-  ok(res, { message: `${c.name} hired. Onboarding has started (${obId}).`, onboardingId: obId });
+  if (!done) return;
+  await S.audit(req, 'Recruitment', `${c.name} accepted the offer; hired`, c.candId);
+  ok(res, { message: `${c.name} hired. Add them under Employees to create their employee record.` });
 };
 
 /* ───────────── statistics ───────────── */

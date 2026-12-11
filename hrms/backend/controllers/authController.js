@@ -11,6 +11,12 @@ const { mfaRequired } = require('../services/security');
 const SecuritySettings = require('../models/SecuritySettings');
 
 const INVALID_CREDENTIALS = 'Invalid email or password';
+const NO_ROLE = 'Your account has no valid role, so it cannot be used. Contact your HR administrator.';
+/** 403 for an account whose stored role cannot be read; the server log says how to repair it. */
+function refuseNoRole(res, user) {
+  console.error(`Sign-in refused for user ${user._id}: the role stored in MongoDB is not valid. Check with: npm run migrate:roles`);
+  return res.status(403).json({ success: false, code: 'INVALID_ROLE', message: NO_ROLE });
+}
 const RESET_TOKEN_TTL = 10 * 60 * 1000;
 
 // Compared against when the email does not exist, so a wrong email takes as long as a wrong
@@ -42,6 +48,8 @@ async function login(req, res, next) {
     // Checked only after the password, so it reveals nothing to someone who doesn't know it
     if (!user.isActive) return res.status(403).json({ success: false, message: 'Your account is deactivated. Contact your HR administrator.' });
 
+    if (!user.hasValidRole()) return refuseNoRole(res, user);
+
     // Two-step verification: a 6-digit code to the account's email; no session until it is checked
     if (await mfaRequired()) {
       const ch = await createChallenge({ purpose: 'login', user, channel: 'email', to: user.email, destination: maskEmail(user.email), ip: req.ip });
@@ -62,6 +70,7 @@ async function verifyLogin(req, res, next) {
     const user = await User.findById(ch.user);
     if (!user) return res.status(401).json({ success: false, message: INVALID_CREDENTIALS });
     if (!user.isActive) return res.status(403).json({ success: false, message: 'Your account is deactivated. Contact your HR administrator.' });
+    if (!user.hasValidRole()) return refuseNoRole(res, user);
     const token = await startSession(req, res, user, { remember, method: 'password+email code' });
     return res.status(200).json({ success: true, message: 'Login successful', token, user: user.toSafeObject() });
   } catch (err) {

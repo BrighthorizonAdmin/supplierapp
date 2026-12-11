@@ -83,7 +83,7 @@ export default function DashboardPage() {
         </div>
       </div>
       <div className="mt-3">
-        <Card title="Reminders" sub="Built from approvals, probation, onboarding, exits, reviews, payroll and dates. “Send reminder” notifies the people who have to act, in the app.">
+        <Card title="Reminders" sub="Built from approvals, probation, exits, payroll and dates. “Send reminder” notifies the people who have to act, in the app.">
           {R.length ? <ul className="divide-y divide-line -my-1">{R.map((r, i) => { const [ic, c, t, sub, href] = r; return <li key={i} className="flex flex-wrap items-center gap-3 py-2"><Tile icon={ic} color={c} size="w-8 h-8" iconClass="w-4 h-4" /><div className="flex-1 min-w-[200px]"><div className="text-[12.5px] font-semibold">{t}</div><div className="text-[11.5px] text-muted">{sub}</div></div><MoreLink to={href}>Open</MoreLink>{r[5] ? <Button kind="s !h-7" icon="bell-ring" onClick={() => remind(r)}>Send reminder</Button> : null}</li>; })}</ul> : <div className="text-[12.5px] text-muted">Nothing needs a reminder today.</div>}
         </Card>
       </div>

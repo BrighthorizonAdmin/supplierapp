@@ -4,7 +4,6 @@ const EmployeeExit = require('../models/EmployeeExit');
 const CorrectionRequest = require('../models/CorrectionRequest');
 const EmployeeDocument = require('../models/EmployeeDocument');
 const SalaryRevision = require('../models/SalaryRevision');
-const AuditLog = require('../models/AuditLog');
 const HrMaster = require('../models/HrMaster');
 const Counter = require('../models/Counter');
 const User = require('../models/User');
@@ -80,7 +79,6 @@ const docRow = (d, e) => ({
   restricted: d.restricted, expiry: d.expiryDate || undefined, lastNote: d.current.note || undefined, fileName: d.current.originalName,
   vers: d.versions.map(v => ({ v: v.version, date: F.isoDate(v.uploadedAt), by: v.uploadedByName || '', size: fmtSize(v.size || 0), name: v.originalName, note: v.note || '' })), server: true,
 });
-const fmtWhen = d => { const x = new Date(d); return `${x.getDate()} ${F.MON[x.getMonth()]}, ${((x.getHours() + 11) % 12) + 1}:${String(x.getMinutes()).padStart(2, '0')} ${x.getHours() >= 12 ? 'PM' : 'AM'}`; };
 exports.historyRow = historyRow; exports.exitRow = exitRow; exports.corrRow = corrRow; exports.docRow = docRow;
 
 /**
@@ -97,13 +95,12 @@ exports.sync = async (req, res) => {
   const employees = all.map(e => F.toClient(e, level(e), { managerName: e.reportingManager ? name(e.reportingManager) : '—' }));
 
   const scopeFilter = hr ? {} : { employee: { $in: scope || [] } };
-  const [hist, exits, corr, docs, revs, audit] = await Promise.all([
+  const [hist, exits, corr, docs, revs] = await Promise.all([
     EmploymentHistory.find(scopeFilter).sort({ effectiveDate: -1, createdAt: -1 }).lean(),
     EmployeeExit.find(scopeFilter).lean(),
     CorrectionRequest.find(hr ? {} : { employee: me ? me._id : null }).sort({ createdAt: -1 }).lean(),
     EmployeeDocument.find({ ...scopeFilter, isDeleted: false }).sort({ updatedAt: -1 }).lean(),
     SalaryRevision.find(hr ? {} : { employee: me ? me._id : null }).lean(),
-    req.role === 'ADMIN' ? AuditLog.find({}).sort({ createdAt: -1 }).limit(300).lean() : [],
   ]);
   const emp = id => byId.get(String(id));
   return ok(res, {
@@ -115,7 +112,6 @@ exports.sync = async (req, res) => {
     corrReqs: corr.filter(r => emp(r.employee)).map(r => corrRow(r, emp(r.employee))),
     docs: docs.filter(d => emp(d.employee) && (hr || (me && me._id.equals(d.employee)) || !d.restricted)).map(d => docRow(d, emp(d.employee))),
     salRev: revs.filter(r => emp(r.employee)).map(r => ({ id: r.revisionId, emp: emp(r.employee).name, from: r.effectiveMonth, gross: r.monthlyGross, note: r.note || '' })),
-    audit: audit.map(a => ({ when: fmtWhen(a.createdAt), who: a.actorName, area: a.area, act: a.action, rec: a.target || '', srv: true })),
     masters: await S.getMasters(),
   });
 };
@@ -481,7 +477,7 @@ exports.bulkUpdate = async (req, res) => {
   return ok(res, { message: `${L[b.field]} updated for ${n} of ${results.length} ${results.length === 1 ? 'person' : 'people'}`, updated: n, failed: results.length - n, results });
 };
 
-/* ───────────── lists (departments, designations, offices, shifts) and audit log ───────────── */
+/* ───────────── lists (departments, designations, offices, shifts) ───────────── */
 
 exports.meta = async (req, res) => ok(res, { masters: await S.getMasters() });
 
@@ -499,18 +495,14 @@ exports.updateMeta = async (req, res) => {
     set.shifts = b.shifts.map(s => ({ id: F.clean(s && s.id, 10), name: F.clean(s && s.name, 60) })).filter(s => /^S\d{1,4}$/.test(s.id) && s.name);
   }
   if (!Object.keys(set).length) return S.sendErrors(res, [['', 'Nothing to update']]);
-  await S.getMasters();
+  const current = await S.getMasters();
+  if (set.departments) {
+    // a department that people still belong to cannot be removed or renamed
+    const removed = current.departments.filter(d => !set.departments.includes(d));
+    const used = removed.length ? await Employee.distinct('department', { department: { $in: removed }, isActive: true, status: { $ne: 'Exited' } }) : [];
+    if (used.length) return res.status(409).json({ success: false, message: `People still belong to ${used.join(', ')}. Move them first.` });
+  }
   await HrMaster.updateOne({ _id: 'employees' }, { $set: set });
   await S.audit(req, 'People', `Updated employee lists: ${Object.keys(set).join(', ')}`);
   return ok(res, { message: 'Lists updated', masters: await S.getMasters() });
-};
-
-/** GET /api/audit-logs?target=BV-1021&limit=100 (Admin) */
-exports.auditLogs = async (req, res) => {
-  const filter = {};
-  if (typeof req.query.target === 'string' && req.query.target) filter.target = F.clean(req.query.target, 40);
-  if (typeof req.query.area === 'string' && req.query.area) filter.area = F.clean(req.query.area, 40);
-  const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 100));
-  const logs = await AuditLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
-  return ok(res, { logs: logs.map(l => ({ at: l.createdAt, who: l.actorName, role: l.actorRole, area: l.area, action: l.action, target: l.target, fields: l.fields })) });
 };

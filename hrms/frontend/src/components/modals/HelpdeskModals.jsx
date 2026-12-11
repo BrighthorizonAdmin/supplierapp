@@ -25,7 +25,7 @@ export function TicketModal({ cat, subj }) {
         <Field name="cat" label="Category" type="select" options={cats.map(c => [c.name, `${c.name} · ${c.queueLabel}`])} value={cat || 'HR assistance'} />
         <Field name="pri" label="Priority" type="select" options={['Low', 'Medium', 'High']} value="Medium" />
         <Field name="subj" label="Subject" req span value={subj || ''} />
-        <Field name="body" label="Details" type="textarea" req span ph="What do you need? Add dates, amounts or asset details." />
+        <Field name="body" label="Details" type="textarea" req span ph="What do you need? Add dates, amounts or other details." />
       </FieldGrid>
     </Modal>
   );

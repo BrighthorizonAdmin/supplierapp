@@ -1774,7 +1774,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"{{month}}-01\",\n  \"type\": \"Wrong time\",\n  \"checkIn\": \"09:30\",\n  \"checkOut\": \"18:30\",\n  \"reason\": \"Postman test: payroll lock\"\n}",
+              "raw": "{\n  \"date\": \"{{month}}-01\",\n  \"type\": \"Wrong time\",\n  \"checkIn\": \"09:30\",\n  \"reason\": \"Postman test: payroll lock\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1923,7 +1923,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"date\": \"{{month}}-02\",\n  \"type\": \"Wrong time\",\n  \"checkIn\": \"09:30\",\n  \"checkOut\": \"18:30\",\n  \"reason\": \"Postman test: payroll lock\"\n}",
+              "raw": "{\n  \"date\": \"{{month}}-02\",\n  \"type\": \"Wrong time\",\n  \"checkIn\": \"09:30\",\n  \"reason\": \"Postman test: payroll lock\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

@@ -34,7 +34,7 @@ export default function HelpdeskPage() {
 
   return (
     <>
-      <PageHead title="Helpdesk" sub="HR, payroll, IT and asset requests. HR requests go to the HR team, IT and asset requests to the Admin team; each has an owner, a status, comments and a full history.">
+      <PageHead title="Helpdesk" sub="HR, payroll and IT requests. HR requests go to the HR team, IT requests to the Admin team; each has an owner, a status, comments and a full history.">
         <Button kind="p" icon="plus" onClick={() => openModal(<TicketModal />)}>New request</Button>
       </PageHead>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">

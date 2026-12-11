@@ -1,12 +1,9 @@
 /**
- * Manager: team tasks and team performance (goals and reviews).
+ * Manager: team tasks.
  * Managers can create, edit and cancel only the tasks they assigned, only for people in their reporting tree.
  * HR and Admin can use the same routes company-wide.
  */
 const Task = require('../models/Task');
-const Goal = require('../models/Goal');
-const PerformanceReview = require('../models/PerformanceReview');
-const Employee = require('../models/Employee');
 const Counter = require('../models/Counter');
 const T = require('../services/teamScope');
 const S = require('../services/employeeService');
@@ -14,7 +11,6 @@ const inbox = require('../services/inbox');
 const { isHR } = require('../services/employeeAccess');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
-const ID = /^[a-f\d]{24}$/i;
 
 /* ───────────── Tasks ───────────── */
 
@@ -121,124 +117,4 @@ exports.cancelTask = async (req, res) => {
   await t.save();
   await S.audit(req, 'Tasks', `Cancelled task "${t.title}"`, t.taskId);
   ok(res, { message: 'Task cancelled.', status: t.status });
-};
-
-/* ───────────── Performance ───────────── */
-
-const goalRow = (g, dir) => ({ id: g.goalId, ...T.person(dir.get(String(g.employee))), title: g.title, kpi: g.kpi, target: g.target, weight: g.weight, progress: g.progress, due: g.due, status: g.status, updatedAt: g.updatedAt });
-const reviewRow = (r, dir) => ({ id: r.reviewId, ...T.person(dir.get(String(r.employee))), cycle: r.cycle, status: r.status, selfRating: r.selfRating, selfText: r.selfText, managerRating: r.managerRating, managerText: r.managerText, reviewedAt: r.reviewedAt });
-
-async function perfScope(req, res) {
-  if (req.query.employeeId) { const e = await T.teamMember(req, res, req.query.employeeId, { fields: 'employeeId name' }); return e ? [e._id] : null; }
-  return T.teamIds(req);
-}
-
-/** GET /api/manager/performance/goals?employeeId=&status= */
-exports.listGoals = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const ids = await perfScope(req, res); if (!ids) return;
-  const f = { employee: { $in: ids }, status: req.query.status ? T.clean(req.query.status, 12) : { $ne: 'Removed' } }, pg = T.page(req.query);
-  const [total, items] = await Promise.all([Goal.countDocuments(f), Goal.find(f).sort({ employee: 1, createdAt: 1 }).skip(pg.skip).limit(pg.limit).lean()]);
-  const dir = await T.directory(items.map(i => i.employee));
-  ok(res, { items: items.map(g => goalRow(g, dir)), pagination: T.pageMeta(pg, total) });
-};
-
-function goalInput(b, partial) {
-  const errs = [], v = {};
-  if (!partial || b.title !== undefined) { v.title = T.clean(b.title, 240); if (v.title.length < 2) errs.push(['title', 'Enter the goal']); }
-  if (b.kpi !== undefined) v.kpi = T.clean(b.kpi, 120);
-  if (b.target !== undefined) v.target = T.clean(b.target, 60);
-  for (const k of ['weight', 'progress']) if (b[k] !== undefined) { v[k] = Number(b[k]); if (!Number.isFinite(v[k]) || v[k] < 0 || v[k] > 100) errs.push([k, `${k[0].toUpperCase() + k.slice(1)} must be between 0 and 100`]); }
-  if (b.due !== undefined && b.due !== '') { v.due = b.due; if (!T.isoOk(v.due)) errs.push(['due', 'Due date must look like 2026-12-31']); }
-  return { v, errs };
-}
-const weightLeft = async (empId, exceptId) => 100 - ((await Goal.aggregate([{ $match: { employee: empId, status: 'Active', ...(exceptId ? { _id: { $ne: exceptId } } : {}) } }, { $group: { _id: null, w: { $sum: '$weight' } } }]))[0] || { w: 0 }).w;
-
-/** POST /api/manager/performance/goals { employeeId, title, kpi, target, weight, due } */
-exports.createGoal = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const e = await T.teamMember(req, res, req.body.employeeId, { fields: 'employeeId name' }); if (!e) return;
-  const { v, errs } = goalInput(req.body, false);
-  if (!errs.length && (v.weight || 0) > await weightLeft(e._id)) errs.push(['weight', 'The goal weights for this person would go above 100%']);
-  if (errs.length) return T.bad(res, errs);
-  const goalId = 'G' + (await Counter.next('goal', 100)), by = await S.actorName(req);
-  const g = await Goal.create({ goalId, employee: e._id, ...v, setBy: m._id, history: [{ by, action: 'Goal created' }] });
-  await S.audit(req, 'Performance', `Set a goal for ${e.name}: ${v.title}`, goalId);
-  ok(res, { message: 'Goal added.', goal: goalRow(g, await T.directory([e._id])) }, 201);
-};
-
-async function loadGoal(req, res) {
-  const g = await Goal.findOne({ goalId: String(req.params.goalId || '').toUpperCase() });
-  if (!g) { T.fail(res, 404, 'Goal not found'); return null; }
-  if (!(await T.inTeam(req, g.employee))) { T.fail(res, 403, 'This goal belongs to someone outside your reporting team.'); return null; }
-  return g;
-}
-
-/** PATCH /api/manager/performance/goals/:goalId – update progress, target, weight, due */
-exports.updateGoal = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const g = await loadGoal(req, res); if (!g) return;
-  if (g.status === 'Removed') return T.fail(res, 409, 'This goal was removed.');
-  const { v, errs } = goalInput(req.body, true);
-  if (!errs.length && v.weight !== undefined && v.weight > await weightLeft(g.employee, g._id)) errs.push(['weight', 'The goal weights for this person would go above 100%']);
-  if (errs.length) return T.bad(res, errs);
-  const changed = Object.keys(v);
-  if (!changed.length) return T.bad(res, [['body', 'Nothing to update']]);
-  Object.assign(g, v);
-  if (v.progress === 100) g.status = 'Completed'; else if (v.progress !== undefined && g.status === 'Completed') g.status = 'Active';
-  g.history.push({ by: await S.actorName(req), action: 'Updated ' + changed.join(', ') });
-  await g.save();
-  const emp = await Employee.findById(g.employee, 'name').lean();
-  await S.audit(req, 'Performance', `Updated ${emp.name}'s goal "${g.title}"` + (v.progress !== undefined ? ` (progress ${v.progress}%)` : ''), g.goalId, changed);
-  ok(res, { message: 'Goal updated.', goal: goalRow(g, await T.directory([g.employee])) });
-};
-
-/** DELETE /api/manager/performance/goals/:goalId – soft remove, the record stays */
-exports.removeGoal = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const g = await loadGoal(req, res); if (!g) return;
-  if (g.status === 'Removed') return T.fail(res, 409, 'This goal is already removed.');
-  g.status = 'Removed'; g.history.push({ by: await S.actorName(req), action: 'Removed' });
-  await g.save();
-  await S.audit(req, 'Performance', `Removed goal "${g.title}"`, g.goalId);
-  ok(res, { message: 'Goal removed.' });
-};
-
-/** GET /api/manager/performance/reviews?employeeId=&cycle= */
-exports.listReviews = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const ids = await perfScope(req, res); if (!ids) return;
-  const f = { employee: { $in: ids } }, pg = T.page(req.query);
-  if (req.query.cycle) f.cycle = T.clean(req.query.cycle, 20);
-  if (req.query.status) f.status = T.clean(req.query.status, 20);
-  const [total, items] = await Promise.all([PerformanceReview.countDocuments(f), PerformanceReview.find(f).sort({ cycle: -1, employee: 1 }).skip(pg.skip).limit(pg.limit).lean()]);
-  const dir = await T.directory(items.map(i => i.employee));
-  ok(res, { items: items.map(r => reviewRow(r, dir)), pagination: T.pageMeta(pg, total) });
-};
-
-/** PUT /api/manager/performance/reviews { employeeId, cycle, rating, feedback } – the manager's part of the review */
-exports.saveReview = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const e = await T.teamMember(req, res, req.body.employeeId, { fields: 'employeeId name' }); if (!e) return;
-  const cycle = T.clean(req.body.cycle, 20), rating = Number(req.body.rating), text = T.clean(req.body.feedback, 3000), errs = [];
-  if (!/^(Q[1-4] \d{4}|H[12] \d{4}|\d{4})$/.test(cycle)) errs.push(['cycle', 'Cycle must look like Q3 2026']);
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) errs.push(['rating', 'Rating must be a whole number from 1 to 5']);
-  if (text.length < 3) errs.push(['feedback', 'Write some feedback']);
-  if (errs.length) return T.bad(res, errs);
-  let r = await PerformanceReview.findOne({ employee: e._id, cycle });
-  if (r && r.status === 'Completed') return T.fail(res, 409, 'This review is already completed.');
-  if (!r) r = new PerformanceReview({ reviewId: 'R' + (await Counter.next('review', 100)), employee: e._id, cycle });
-  Object.assign(r, { managerRating: rating, managerText: text, status: 'Completed', reviewedBy: m._id, reviewedAt: new Date() });
-  await r.save();
-  await S.audit(req, 'Performance', `Reviewed ${e.name} for ${cycle} (rating ${rating}/5)`, r.reviewId);
-  ok(res, { message: 'Review saved.', review: reviewRow(r, await T.directory([e._id])) });
-};
-
-/** GET /api/manager/performance/history/:employeeId – every cycle and every goal for one team member */
-exports.history = async (req, res) => {
-  const m = await T.me(req, res); if (!m) return;
-  const e = await T.teamMember(req, res, req.params.employeeId, { fields: 'employeeId name designation department photo' }); if (!e) return;
-  const [reviews, goals] = await Promise.all([PerformanceReview.find({ employee: e._id }).sort({ cycle: -1 }).lean(), Goal.find({ employee: e._id }).sort({ createdAt: -1 }).lean()]);
-  const dir = new Map([[String(e._id), e]]);
-  ok(res, { employee: T.person(e), reviews: reviews.map(r => reviewRow(r, dir)), goals: goals.map(g => goalRow(g, dir)) });
 };

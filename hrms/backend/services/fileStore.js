@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
+const sanitize = require('../middleware/sanitize');
 
 const DIR = path.resolve(process.env.DOCUMENT_STORAGE_DIR || path.join(__dirname, '..', 'storage', 'employee-files'));
 const MAX_DOC_BYTES = (Number(process.env.DOCUMENT_MAX_MB) || 5) * 1024 * 1024;
@@ -62,7 +63,7 @@ const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 
 /** Wraps a multer middleware so size / count errors become clear 400/413 responses. */
 const handleUpload = mw => (req, res, next) => mw(req, res, err => {
-  if (!err) return next();
+  if (!err) return sanitize(req, res, next); // multipart fields only exist after multer has run
   if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, message: `The file is too large (maximum ${Math.round((mw === csvSingle ? MAX_CSV_BYTES : MAX_DOC_BYTES) / 1048576)} MB).` });
   return res.status(400).json({ success: false, message: err.code === 'LIMIT_UNEXPECTED_FILE' ? 'Send one file in the field named "file"' : 'Upload could not be read' });
 });

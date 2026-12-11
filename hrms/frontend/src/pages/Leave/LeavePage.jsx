@@ -40,7 +40,8 @@ function BalanceTiles({ name }) {
 function Actions({ l, me }) {
   if (l.status === 'Pending' && l.name === me) return <div className="flex gap-1.5"><Button kind="s !h-7" icon="pencil" onClick={() => openModal(<EditLeaveModal id={l.id} />)}>Edit</Button><button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Withdraw</button></div>;
   if (needsMe(l)) return <div className="flex gap-1.5"><Button kind="s !h-7" icon="check" onClick={() => leaveAct(l.id, 'Approved')}>Approve</Button><button type="button" className="icon-btn" aria-label="Reject" onClick={() => leaveAct(l.id, 'Rejected')}><Icon name="x" /></button></div>;
-  if (l.status === 'Approved' && l.from > TODAY && (l.name === me || isHR())) return <button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Cancel</button>;
+  // approved leave is cancelled by HR or Admin for someone else (POST /api/leaves/:id/hr-cancel); nobody cancels their own approved leave
+  if (l.status === 'Approved' && l.from > TODAY && isHR() && l.name !== me) return <button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Cancel</button>;
   if (l.status === 'Rejected' && l.name === me) return <Button kind="s !h-7" icon="rotate-ccw" onClick={() => openModal(<ApplyLeaveModal type={l.type} from={l.from > TODAY ? l.from : addDays(TODAY, 1)} to={l.to > TODAY ? l.to : addDays(TODAY, 1)} />)}>Resubmit</Button>;
   return null;
 }

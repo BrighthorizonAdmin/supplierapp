@@ -20,6 +20,8 @@ export const CORR_TONE = { Pending: 'warn', 'Manager approved': 'info', Applied:
 //   HR decides a Pending request directly when the employee has no reporting manager. Nobody decides their own.
 export function corrStep(c) {
   if (!c || c.name === getUser().name) return null;
+  // the server says when this user decides now (e.g. Admin as the reporting manager of a manager)
+  if (c.awaitingMe) return c.status === 'Manager approved' ? 'hr' : 'manager';
   if (getRole() === 'manager') return c.status === 'Pending' && inMyTeam(c.name) ? 'manager' : null;
   if (isHR()) return c.status === 'Manager approved' || (c.status === 'Pending' && noManager(c.name)) ? 'hr' : null;
   return null;
@@ -51,4 +53,3 @@ export const otDetected = a => { const sh = shiftOf(empByName(a.name)); const m 
 const attCSV = list => [['Employee', 'Date', 'Check-in', 'Check-out', 'Break (min)', 'Worked (min)', 'Late (min)', 'Early departure (min)'], ...list.map(a => { const f = attFlags(a); return [a.name, a.date, a.in, a.out, a.brk || 0, f.worked, f.late, f.early]; })];
 export const exportAttendance = () => downloadCSV('attendance-report.csv', attCSV(getDB().attLog.filter(a => inScope(a.name)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))));
 export const exportMyAttendance = () => downloadCSV('my-attendance.csv', attCSV(getDB().attLog.filter(a => a.name === getUser().name).sort((a, b) => a.date.localeCompare(b.date))));
-export const exportAllAttendance = () => attCSV(getDB().attLog.slice().sort((a, b) => a.date.localeCompare(b.date)));

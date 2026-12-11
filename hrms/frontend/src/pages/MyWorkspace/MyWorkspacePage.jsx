@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../store/store.js';
-import { empByName, leaveBal, onLeave, payslipFor, shiftOf, loanBal, canOpen } from '../../utils/hr.js';
-import { ANN_CATS, COND_TONE, MON, ST_TONE, TK_ST, TODAY, assetIcon } from '../../data/constants.js';
+import { empByName, leaveBal, onLeave, payslipFor, shiftOf, loanBal } from '../../utils/hr.js';
+import { ANN_CATS, MON, ST_TONE, TK_ST, TODAY } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD, fmtHM, fmtMY, fmt12, inr, nowHM, toMin } from '../../utils/format.js';
 import { openModal, toast } from '../../utils/ui.js';
 import { WEEK, OT_TONE, breakMin, holidayOn, exportMyAttendance } from '../../utils/attendance.js';
@@ -77,8 +77,6 @@ export default function MyWorkspacePage() {
   const anns = annFor(db, me).slice(0, 3);
   const hols = [...db.holidays].filter(x => x.date >= TODAY && (!db.myState || x.state === db.myState)).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
   const mine = db.attLog.filter(a => a.name === me).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
-  const assets = db.myAssets;
-  const goals = db.goals.filter(g => g.name === me);
   const ots = db.ot.filter(o => o.name === me), loans = db.myLoans, pcs = db.corrReqs.filter(r => r.name === me);
   const slip = ym => downloadPayslip(e.id, ym).then(() => toast('Payslip downloaded. Open it to print or save as PDF')).catch(err => toast(errorText(err)));
 
@@ -119,17 +117,9 @@ export default function MyWorkspacePage() {
         </Card>
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
-        <Card title="Attendance history" sub="Late arrival and early departure are checked against your shift" className="lg:col-span-2" flush action={<Button icon="download" onClick={() => { exportMyAttendance(); toast('Downloaded myattendance.csv'); }}>Export</Button>}>
+        <Card title="Attendance history" sub="Late arrival and early departure are checked against your shift" className="lg:col-span-3" flush action={<Button icon="download" onClick={() => { exportMyAttendance(); toast('Downloaded myattendance.csv'); }}>Export</Button>}>
           {mine.length ? <Table cols={['Date', 'In', 'Out', 'Break', 'Worked', '']}>{mine.map(a => <AttRow key={a.date} a={a} />)}</Table> : <EmptyRow>No check-ins recorded yet.</EmptyRow>}
         </Card>
-        <div className="flex flex-col gap-3">
-          <Card title="My assets" action={canOpen('hr-assets') ? <MoreLink to="hr-assets">Assets</MoreLink> : null}>
-            {assets.length ? <ul className="divide-y divide-line -my-1">{assets.map(a => <li key={a.tag} className="flex items-center gap-3 py-2"><Tile icon={assetIcon(a.type)} color="teal" /><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold truncate">{a.model}</div><div className="text-[11px] text-muted font-mono">{a.tag}</div></div><Pill tone={COND_TONE[a.cond]}>{a.cond}</Pill></li>)}</ul> : <div className="text-[12.5px] text-muted">No company assets with you.</div>}
-          </Card>
-          <Card title="My goals" action={canOpen('hr-perf') ? <MoreLink to="hr-perf">Performance</MoreLink> : null}>
-            {goals.length ? <ul className="flex flex-col gap-3">{goals.map(g => <li key={g.id}><div className="flex justify-between gap-3 text-[12.5px]"><span className="font-semibold">{g.title}</span><span className="num text-muted">{g.prog}%</span></div><div className="mt-1"><Progress pct={g.prog} /></div></li>)}</ul> : <div className="text-[12.5px] text-muted">No goals set for this quarter.</div>}
-          </Card>
-        </div>
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
         <Card title="Overtime" action={<Button icon="plus" onClick={() => openModal(<OtRequestModal />)}>Claim</Button>}>

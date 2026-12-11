@@ -7,7 +7,7 @@ import Avatar from '../common/Avatar.jsx';
 import Icon from '../common/Icon.jsx';
 import { KvRow, SecLabel, Stars, RATING, ratingOpts } from '../common/misc.jsx';
 import { useStore, getDB, getUser } from '../../store/store.js';
-import { empByName, isHR, canOpen } from '../../utils/hr.js';
+import { empByName, isHR } from '../../utils/hr.js';
 import { recruitmentApi } from '../../api/services.js';
 import { submit } from '../../utils/act.js';
 import { DEPTS, LOCS, TODAY } from '../../data/constants.js';
@@ -79,7 +79,7 @@ export function CandViewModal({ id }) {
   let footer;
   if (!isHR()) footer = null; // managers give interview feedback only; stage moves, offers and hiring are HR and Admin
   else if (x.stage === 'Rejected') footer = <Button icon="rotate-ccw" onClick={() => candMove(x.id, 'Screening')}>Move back to screening</Button>;
-  else if (x.stage === 'Hired') footer = !canOpen('hr-onboard') ? null : <a href="#/hr-onboard" className="btn btn-s" onClick={closeModal}><Icon name="clipboard-check" />Go to onboarding{x.onboardingId ? ` (${x.onboardingId})` : ''}</a>;
+  else if (x.stage === 'Hired') footer = <a href="#/hr-employees/new" className="btn btn-s" onClick={closeModal}><Icon name="user-plus" />Add as employee</a>;
   else footer = <>
     <Danger icon="x" onClick={() => candMove(x.id, 'Rejected')}>Reject</Danger>
     {{

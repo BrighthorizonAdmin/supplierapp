@@ -10,8 +10,8 @@ const Notification = require('../models/Notification');
 const T = require('../services/teamScope');
 const S = require('../services/employeeService');
 const inbox = require('../services/inbox');
-const { isHR, selfEmployee } = require('../services/employeeAccess');
 const { offList } = require('../middleware/moduleGate');
+const { approverOf } = require('../services/approver');
 const M = n => require('../models/' + n);
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -25,22 +25,22 @@ class Waiting {
 }
 const loginsOf = async ids => new Map((await Employee.find({ _id: { $in: ids.filter(Boolean) }, isActive: true }, 'user').lean()).map(e => [String(e._id), e.user]));
 
-/** Items decided by the reporting manager first (or HR when there is none), then by HR. */
+/** Items decided by the approver first (the nearest manager up the line who can approve, or HR when there is none), then by HR. */
 async function approvals(req, model, { first, second, word, link, icon }) {
   const rows = await M(model).find({ employee: { $in: await T.teamIds(req) }, status: { $in: [first, second].filter(Boolean) } }, 'employee status').lean();
   const emps = new Map((await Employee.find({ _id: { $in: rows.map(r => r.employee) } }, 'reportingManager').lean()).map(e => [String(e._id), e]));
-  const mgr = await loginsOf([...emps.values()].map(e => e.reportingManager)), w = new Waiting(); let hr = 0;
-  for (const r of rows) { const m = r.status === first && mgr.get(String((emps.get(String(r.employee)) || {}).reportingManager)); if (m) w.add(m); else hr++; }
+  const w = new Waiting(), cache = new Map(); let hr = 0;
+  for (const r of rows) { const e = emps.get(String(r.employee)); const m = r.status === first && e && await approverOf(e, { cache }); if (m) w.add(m); else hr++; }
   if (hr) await w.role('HR', hr);
   return { w, icon, link, text: n => `Reminder: ${plural(n, word)} waiting for your decision` };
 }
 const oneEmployee = async (req, ref) => { const e = T.EMP_ID_RX.test(ref) ? await Employee.findOne({ employeeId: ref, isActive: true }).lean() : null; return e && await T.inTeam(req, e._id) ? e : null; };
-const toManagerOf = async (e, w) => { const u = (await loginsOf([e.reportingManager])).get(String(e.reportingManager)); if (u) w.add(u); else await w.role('HR'); };
+// the person who can act for this employee: the nearest manager up the line whose login can approve, otherwise HR
+const toManagerOf = async (e, w) => { const u = await approverOf(e); if (u) w.add(u); else await w.role('HR'); };
 
 const KINDS = {
   leave: { run: req => approvals(req, 'LeaveRequest', { first: 'Pending', second: 'Manager approved', word: 'leave request', link: 'hr-leave', icon: 'plane' }) },
   correction: { run: req => approvals(req, 'AttendanceCorrection', { first: 'Pending', second: 'Manager approved', word: 'attendance correction', link: 'hr-attendance', icon: 'clock' }) },
-  claim: { module: 'claims', run: req => approvals(req, 'Reimbursement', { first: 'Manager approval', second: 'Finance approval', word: 'expense claim', link: 'hr-claims', icon: 'hand-coins' }) },
   overtime: { run: req => approvals(req, 'Overtime', { first: 'Pending', word: 'overtime claim', link: 'hr-attendance', icon: 'timer' }) },
   profile: { roles: ['ADMIN', 'HR'], async run() {
     const n = await M('CorrectionRequest').countDocuments({ status: 'Pending' }), w = new Waiting(); if (n) await w.role('HR', n);
@@ -55,26 +55,11 @@ const KINDS = {
     const w = new Waiting(); await toManagerOf(e, w);
     return { w, icon: 'user-check', link: 'hr-employees', text: () => `Reminder: ${e.name} is on probation. Please review before it ends.` };
   } },
-  onboarding: { ref: true, module: 'onboarding', async run(req, ref) {
-    const o = await M('Onboarding').findOne({ obId: ref, status: 'In progress' }).lean(); if (!o) return null;
-    if (!isHR(req)) { const m = await selfEmployee(req); if (!m || !o.reportsTo || !m._id.equals(o.reportsTo)) return null; }
-    const open = o.tasks.filter(t => !t.done), w = new Waiting(), mgr = (await loginsOf([o.reportsTo])).get(String(o.reportsTo)); let hr = 0;
-    for (const t of open) { if (t.owner === 'Manager' && mgr) w.add(mgr); else hr++; }
-    if (hr) await w.role('HR', hr);
-    return { w, icon: 'clipboard-check', link: 'hr-onboard', text: n => `Reminder: ${plural(n, 'onboarding task')} open for ${o.name} (joining ${o.joiningDate})` };
-  } },
   exit: { ref: true, async run(req, ref) {
     const x = await M('EmployeeExit').findOne({ exitId: ref, status: 'Serving notice' }).lean(); if (!x || !(await T.inTeam(req, x.employee))) return null;
     const e = await Employee.findById(x.employee, 'name reportingManager').lean(), open = x.checklist.filter(c => !c.done).length, w = new Waiting();
     if (open) { await toManagerOf(e, w); await w.role('HR'); }
     return { w, icon: 'door-open', link: 'hr-exit', text: () => `Reminder: ${e.name} leaves on ${x.lastWorkingDay}. ${plural(open, 'exit task')} still open.` };
-  } },
-  review: { async run(req) {
-    const c = await M('ReviewCycle').findOne().sort({ createdAt: -1 }).lean(), now = T.today(), cycle = c ? c.name : `Q${Math.floor((+now.slice(5, 7) - 1) / 3) + 1} ${now.slice(0, 4)}`;
-    const rows = await M('PerformanceReview').find({ cycle, employee: { $in: await T.teamIds(req) }, status: { $ne: 'Completed' } }, 'employee status').lean();
-    const emps = new Map((await Employee.find({ _id: { $in: rows.map(r => r.employee) } }, 'user reportingManager').lean()).map(e => [String(e._id), e])), mgr = await loginsOf([...emps.values()].map(e => e.reportingManager)), w = new Waiting();
-    for (const r of rows) { const e = emps.get(String(r.employee)); if (e) w.add(r.status === 'Self-assessment' ? e.user : mgr.get(String(e.reportingManager))); }
-    return { w, icon: 'target', link: 'hr-perf', text: n => `Reminder: ${plural(n, 'performance review')} in ${cycle} waiting for you` };
   } },
   payroll: { roles: ['ADMIN', 'HR'], module: 'payroll', async run() {
     const r = await M('PayrollRun').findOne().sort({ month: -1 }).lean(), w = new Waiting(); if (r && r.step < 5) await w.role(r.step < 3 ? 'HR' : 'ADMIN');

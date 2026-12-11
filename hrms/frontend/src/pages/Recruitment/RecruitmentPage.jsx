@@ -45,7 +45,7 @@ export default function RecruitmentPage() {
 
   return (
     <>
-      <PageHead title="Recruitment" sub={isHR() ? 'Job openings, candidates, interviews and offers. Hired candidates move straight into onboarding.' : 'Openings where you are the hiring manager. Add interview feedback from the candidate card.'}>
+      <PageHead title="Recruitment" sub={isHR() ? 'Job openings, candidates, interviews and offers. Hired candidates are then added under Employees.' : 'Openings where you are the hiring manager. Add interview feedback from the candidate card.'}>
         {isHR() ? <Button icon="briefcase" onClick={() => openModal(<JobModal />)}>New opening</Button> : null}
         {isHR() ? <Button kind="p" icon="user-plus" onClick={() => openModal(<CandidateModal />)}>Add candidate</Button> : null}
       </PageHead>
