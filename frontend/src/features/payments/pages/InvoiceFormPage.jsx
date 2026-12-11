@@ -596,7 +596,7 @@ export default function InvoiceFormPage() {
         ? `${invoicePrefix||''}-${invoiceSequence||1}`
         : (invoiceNo || undefined),
       partyAddress: formatAddress(billingAddress),
-      partyGST:     dealer?.gstNumber||dealer?.gstin||'',
+      partyGST:     dealer?.partyGST||dealer?.gstNumber||dealer?.gstin||'',
       partyPhone:   dealer?.phone||'',
       invoiceDate,
       dueDate,
@@ -665,7 +665,7 @@ export default function InvoiceFormPage() {
         setShowDisc(false); setShowNotes(false); setInvoiceNo(''); setInvoiceDate(today);
         setAddlCharges(0); setShowAddlChg(false); setBankAccount(null); setErrors({});
         setPayMode('Cash'); setRoundOff(false); setShipAddress(null); setShipSame(true); setBillAddress(null); setSerialInputs({});
-      } else { navigate('/invoices'); }
+      } else { navigate(`/invoices/${isEdit ? id : result.payload._id}`); }
     }
   };
 
