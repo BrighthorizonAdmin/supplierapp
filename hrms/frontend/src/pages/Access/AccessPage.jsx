@@ -3,7 +3,8 @@ import { useStore, getDB } from '../../store/store.js';
 import { openModal, toast } from '../../utils/ui.js';
 import { fmtDY } from '../../utils/format.js';
 import { accessApi } from '../../api/services.js';
-import { errorText } from '../../api/client.js';
+import { errorText, serverPending, PENDING_TEXT } from '../../api/client.js';
+import { HR_NAV, HR_ACCESS } from '../../data/constants.js';
 import { act, submit } from '../../utils/act.js';
 import { signOut } from '../../store/session.js';
 import PageHead from '../../components/common/PageHead.jsx';
@@ -105,6 +106,60 @@ export default function AccessPage() {
           <ul className="mt-3 flex flex-col gap-2 text-[12px]">{d.policy.passwordRules.map(t => <li key={t} className="flex gap-2"><Icon name="shield-check" className="w-3.5 h-3.5 x-good mt-0.5 shrink-0" />{t}</li>)}</ul>
         </Card>
       </div>
+      <PersonAccess users={d.users.filter(u => !u.me && u.role !== 'ADMIN')} sessions={d.sessions} onEnd={endSession} />
     </>
+  );
+}
+
+// HR-125: limits for one person on top of their role: screens switched off for them, the devices they are signed in on,
+// and the hours they may sign in. GET/PUT /api/access/users/:id/restrictions is still to be added on the server
+// (hrms/docs/frontend-api-requests.md); until then the cards say so and Save does not pretend to work.
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const screensFor = role => HR_NAV.flatMap(g => g.i.map(([id, label]) => ({ id, label, group: g.s }))).filter(x => x.id !== 'hr-me' && (!HR_ACCESS[x.id] || HR_ACCESS[x.id].includes(role.toLowerCase())));
+function PersonAccess({ users, sessions, onEnd }) {
+  const [id, setId] = useState(users[0] ? users[0].id : '');
+  const u = users.find(x => x.id === id);
+  const [st, setSt] = useState({ loading: true });
+  useEffect(() => {
+    if (!id) return;
+    setSt({ loading: true });
+    accessApi.restrictions(id).then(r => setSt({ r: r.item || {} })).catch(err => setSt(serverPending(err) ? { pending: true, r: {} } : { error: errorText(err) }));
+  }, [id]);
+  if (!users.length) return null;
+  const r = st.r || {}, hours = r.loginHours || null, off = new Set(r.screensOff || []);
+  const mine = u ? sessions.filter(s => s.email && s.email === u.email) : [];
+  const save = body => {
+    if (st.pending) { toast(PENDING_TEXT); return; }
+    act(() => accessApi.setRestrictions(id, { screensOff: [...off], loginHours: hours, devices: r.devices || { trustedOnly: false }, ...body }))
+      .then(x => { if (x) setSt({ r: (x && x.item) || { ...r, ...body } }); });
+  };
+  const toggleScreen = sid => { const n = new Set(off); n.has(sid) ? n.delete(sid) : n.add(sid); if (st.pending) { toast(PENDING_TEXT); return; } save({ screensOff: [...n] }); };
+  const saveHours = ev => {
+    ev.preventDefault();
+    const f = ev.currentTarget.elements;
+    if (!f.limit.checked) return save({ loginHours: null });
+    const days = DAYS.filter(dd => f['d-' + dd].checked);
+    if (!days.length) return toast('Choose at least one day');
+    if (f.from.value >= f.to.value) return toast('The end time must be after the start time');
+    save({ loginHours: { days, from: f.from.value, to: f.to.value } });
+  };
+  return (
+    <div className="mt-3" data-person-access="">
+      <Card title="Access for one person" sub="Narrow what one person can do beyond their role. Admin accounts are never limited." action={<select aria-label="Choose a user" className="field !h-8 !w-auto text-[12.5px]" value={id} onChange={ev => setId(ev.target.value)}>{users.map(x => <option key={x.id} value={x.id}>{x.name} · {ROLE_LABEL[x.role]}</option>)}</select>}>
+        {st.pending ? <div className="rounded-[10px] t-warn p-3 text-[12.5px] mb-3 flex items-center gap-2"><Icon name="construction" className="w-4 h-4" />Saving these limits needs the server update that is still being built. You can look around; nothing is saved yet.</div> : null}
+        {st.error ? <p className="x-bad text-[12.5px]">{st.error}</p> : st.loading ? <p className="text-[12.5px] text-muted" role="status">Loading…</p> : u ? <div className="grid lg:grid-cols-3 gap-3">
+          <div className="panel p-4"><div className="font-semibold text-[13px] mb-1">Screen access</div><p className="text-[11.5px] text-muted mb-2">Screens their role allows. Untick one to hide it from {u.name.split(' ')[0]}.</p>
+            <ul className="flex flex-col gap-1">{screensFor(u.role).map(x => <li key={x.id}><label className="flex items-center gap-2 text-[12.5px]"><input type="checkbox" checked={!off.has(x.id)} onChange={() => toggleScreen(x.id)} data-screen={x.id} />{x.label}<span className="text-[11px] text-muted">{x.group}</span></label></li>)}</ul></div>
+          <div className="panel p-4"><div className="font-semibold text-[13px] mb-1">Devices</div><p className="text-[11.5px] text-muted mb-2">Where {u.name.split(' ')[0]} is signed in now.</p>
+            {mine.length ? <ul className="divide-y divide-line">{mine.map(s => <li key={s.id} className="flex items-center gap-2 py-2 text-[12.5px]"><Icon name={/mobile|android|iphone/i.test(s.device) ? 'smartphone' : 'monitor'} className="w-4 h-4 text-muted" /><div className="flex-1 min-w-0"><div className="truncate">{s.device}</div><div className="text-[11px] text-muted">{s.ip} · {when(s.lastSeen)}</div></div><Button kind="s !h-7" icon="log-out" onClick={() => onEnd(s)}>Sign out</Button></li>)}</ul> : <p className="text-[12.5px] text-muted">Not signed in anywhere.</p>}
+            <label className="flex items-start gap-2 text-[12.5px] mt-3"><input type="checkbox" className="mt-0.5" checked={!!(r.devices && r.devices.trustedOnly)} onChange={ev => save({ devices: { trustedOnly: ev.target.checked } })} />Only the devices above may sign in; a new device needs HR to allow it</label></div>
+          <form className="panel p-4" onSubmit={saveHours} key={id + JSON.stringify(hours)}><div className="font-semibold text-[13px] mb-1">Login hours</div><p className="text-[11.5px] text-muted mb-2">Outside these hours sign-in is refused.</p>
+            <label className="flex items-center gap-2 text-[12.5px] mb-2"><input type="checkbox" name="limit" defaultChecked={!!hours} />Limit sign-in to set hours</label>
+            <div className="flex flex-wrap gap-1.5 mb-2">{DAYS.map(dd => <label key={dd} className="inline-flex items-center gap-1 text-[12px] rounded-[8px] bg-[rgb(var(--fill))] px-2 py-1"><input type="checkbox" name={'d-' + dd} defaultChecked={hours ? hours.days.includes(dd) : dd !== 'Sun'} />{dd}</label>)}</div>
+            <div className="grid grid-cols-2 gap-2"><label className="block text-[12px]"><span className="block mb-1 font-medium">From</span><input type="time" name="from" className="field !h-8" defaultValue={hours ? hours.from : '08:00'} /></label><label className="block text-[12px]"><span className="block mb-1 font-medium">To</span><input type="time" name="to" className="field !h-8" defaultValue={hours ? hours.to : '20:00'} /></label></div>
+            <div className="flex justify-end mt-3"><button type="submit" className="btn btn-p !h-8"><Icon name="save" />Save hours</button></div></form>
+        </div> : null}
+      </Card>
+    </div>
   );
 }

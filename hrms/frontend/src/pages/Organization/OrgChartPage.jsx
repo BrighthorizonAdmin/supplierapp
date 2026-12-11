@@ -29,7 +29,11 @@ export default function OrgChartPage() {
   const { db } = useStore();
   const [view, setView] = useState('Reporting lines');
   const [closed, setClosed] = useState(() => new Set());
-  const emp = db.emp.filter(e => e.st !== 'Exited');
+  const [office, setOffice] = useState(''), [dept, setDept] = useState('');
+  const everyone = db.emp.filter(e => e.st !== 'Exited');
+  const opts = k => [...new Set(everyone.map(e => e[k]))].filter(Boolean).sort();
+  // filtered: anyone whose manager is filtered out becomes a top-level box (buildTree does this)
+  const emp = everyone.filter(e => (!office || e.loc === office) && (!dept || e.dep === dept));
   const roots = buildTree(emp);
   const open = e => openEmployee(e.id);
   const toggle = n => setClosed(s => { const x = new Set(s); x.has(n) ? x.delete(n) : x.add(n); return x; });
@@ -65,10 +69,11 @@ export default function OrgChartPage() {
     <>
       <PageHead title="Org chart" sub="Built from “Reports to” on each employee. Reporting lines also decide data access.">
         {view === 'Reporting lines' ? (closed.size ? <Button icon="chevrons-up-down" onClick={() => setClosed(new Set())}>Expand all</Button> : <Button icon="chevrons-down-up" onClick={() => setClosed(new Set(managers))}>Collapse all</Button>) : null}
+        {[['office', office, setOffice, opts('loc'), 'All offices'], ['department', dept, setDept, opts('dep'), 'All departments']].map(([k, v, set, list, all]) => <select key={k} aria-label={`Filter by ${k}`} className="field !h-9 !w-auto text-[12.5px]" value={v} onChange={ev => set(ev.target.value)}><option value="">{all}</option>{list.map(o => <option key={o} value={o}>{o}</option>)}</select>)}
         <Seg uiKey="org-view" options={['Reporting lines', 'Departments', 'Locations']} value={view} onChange={setView} />
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
-      {body}
+      {emp.length ? body : <div className="panel p-10 text-center text-muted text-[12.5px]">Nobody matches these filters.</div>}
       <div className="grid sm:grid-cols-3 gap-3 mt-3">{[['Super Admin', 'Full access to every workspace and setting', 'shield'], ['Managers', 'See and approve for everyone under them', 'git-fork'], ['Employees', 'Self-service: own leave, attendance and payslips', 'user']].map(([a, b, ic]) => <div key={a} className="panel p-4 flex gap-3"><span className="w-9 h-9 rounded-[8px] grid place-items-center bg-acc/10 text-acc"><Icon name={ic} /></span><div><div className="text-[13px] font-semibold">{a}</div><div className="text-[12px] text-muted">{b}</div></div></div>)}</div>
     </>
   );

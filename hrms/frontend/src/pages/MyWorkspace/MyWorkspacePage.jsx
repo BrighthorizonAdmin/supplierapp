@@ -5,6 +5,7 @@ import { empByName, leaveBal, onLeave, payslipFor, shiftOf, loanBal } from '../.
 import { ANN_CATS, MON, ST_TONE, TK_ST, TODAY } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD, fmtHM, fmtMY, fmt12, inr, nowHM, toMin } from '../../utils/format.js';
 import { openModal, toast } from '../../utils/ui.js';
+import AttCalendar from '../../components/common/AttCalendar.jsx';
 import { WEEK, OT_TONE, breakMin, holidayOn, exportMyAttendance } from '../../utils/attendance.js';
 import { attendanceApi } from '../../api/services.js';
 import { act } from '../../utils/act.js';
@@ -117,6 +118,7 @@ export default function MyWorkspacePage() {
         </Card>
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
+        <div className="lg:col-span-3"><AttCalendar /></div>
         <Card title="Attendance history" sub="Late arrival and early departure are checked against your shift" className="lg:col-span-3" flush action={<Button icon="download" onClick={() => { exportMyAttendance(); toast('Downloaded myattendance.csv'); }}>Export</Button>}>
           {mine.length ? <Table cols={['Date', 'In', 'Out', 'Break', 'Worked', '']}>{mine.map(a => <AttRow key={a.date} a={a} />)}</Table> : <EmptyRow>No check-ins recorded yet.</EmptyRow>}
         </Card>

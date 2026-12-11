@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { EmpChangeModal, ProbationModal, CorrectionRequestModal, MyDetailsModal } from './EmployeeChangeModals.jsx';
 import Modal from '../common/Modal.jsx';
 import Avatar from '../common/Avatar.jsx';
@@ -10,6 +11,8 @@ import { ExitNewModal } from './ExitModals.jsx';
 import { isHR, canOpen, inScope, empDocs, shiftOf, salary, probEnd, canApproveFor, HIST_IC } from '../../utils/hr.js';
 import { fmtDY, fmt12, inr } from '../../utils/format.js';
 import { closeModal, openModal, toast } from '../../utils/ui.js';
+import { act } from '../../utils/act.js';
+import { employeesApi } from '../../api/services.js';
 import { navigate } from '../../utils/nav.js';
 
 const Kv = ({ a, b }) => <div className="flex justify-between gap-4 py-2 text-[12.5px]"><span className="text-muted">{a}</span><span className="font-medium text-right">{b || '—'}</span></div>;
@@ -50,12 +53,47 @@ export function useEmployeeProfile(id) {
         : <div className="rounded-[10px] t-neu p-3 text-[12px] flex items-center gap-2"><Icon name="lock" className="w-4 h-4" />Visible to HR, Admin and {e.name.split(' ')[0]} only</div>}</div>
       <div className="mt-5"><SecLabel>Personal</SecLabel><div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><KvRow label="Personal email">{e.pemail}</KvRow></div><div className="divide-y divide-line"><KvRow label="Address">{e.addr}</KvRow></div></div></div>
       <div className="mt-5"><SecLabel>Employment</SecLabel><div className="grid sm:grid-cols-2 gap-x-8"><div className="divide-y divide-line"><KvRow label="Employment type">{e.type}</KvRow><KvRow label="Grade">{e.grade}</KvRow></div><div className="divide-y divide-line"><KvRow label="Monthly gross">{priv ? inr(salary(e.name).g) : <span className="text-muted">Restricted</span>}</KvRow><KvRow label="Probation">{e.st === 'Probation' ? 'Ends ' + probEnd(e) : 'Confirmed'}</KvRow></div></div></div>
+      <RowsSection title="Education" rows={e.edu} empty="No education added." cols={[['Qualification', 'deg'], ['Institution', 'inst'], ['Year', 'year'], ['Score', 'score']]} />
+      <RowsSection title="Previous employment" rows={e.exp} empty="No previous employment added." cols={[['Company', 'co'], ['Role', 'role'], ['From', 'from', fmtDY], ['To', 'to', fmtDY]]} />
+      {priv ? <RowsSection title="Family" rows={e.family} empty="No family members added." cols={[['Name', 'name'], ['Relation', 'rel'], ['Date of birth', 'dob', fmtDY], ['Phone', 'phone']]} /> : null}
+      {isHR() && Array.isArray(e.notes) ? <HrNotes e={e} /> : null}
       <div className="mt-5"><SecLabel>Employment history</SecLabel>{hist.length
         ? <ol className="flex flex-col gap-2.5">{hist.map(x => <li key={x.id} className="flex gap-3"><Tile icon={HIST_IC[x.type] || 'circle-dot'} color="indigo" /><div className="flex-1 min-w-0"><div className="text-[12.5px]"><b className="font-semibold">{x.type}</b> · {x.detail}</div><div className="text-[11px] text-muted">{fmtDY(x.date)}{x.by ? ' · by ' + x.by : ''}</div></div></li>)}</ol>
         : <p className="text-[12.5px] text-muted">No changes recorded yet.</p>}</div>
     </>
   );
   return { e, body, footer };
+}
+
+// a small read-only table for the profile's list sections (education, previous employment, family)
+function RowsSection({ title, rows, cols, empty }) {
+  const list = Array.isArray(rows) ? rows : [];
+  return (
+    <div className="mt-5"><SecLabel>{title}</SecLabel>{list.length
+      ? <div className="overflow-x-auto"><table className="w-full text-[12.5px]"><thead><tr>{cols.map(([h]) => <th key={h} className="text-left font-medium text-muted py-1.5 pr-4">{h}</th>)}</tr></thead>
+        <tbody className="divide-y divide-line">{list.map((r, i) => <tr key={i}>{cols.map(([h, k, f]) => <td key={h} className="py-2 pr-4">{r[k] ? (f ? f(r[k]) : r[k]) : <span className="text-muted">—</span>}</td>)}</tr>)}</tbody></table></div>
+      : <p className="text-[12.5px] text-muted">{empty}</p>}</div>
+  );
+}
+
+// HR notes: private to HR and Admin (POST/DELETE /api/employees/:id/notes)
+function HrNotes({ e }) {
+  const ref = useRef(null);
+  const add = () => {
+    const f = ref.current, text = f.value.trim();
+    if (!text) return toast('Write a note first');
+    act(() => employeesApi.addNote(e.id, text), { reload: ['core'], ok: 'Note added' }).then(r => { if (r) f.value = ''; });
+  };
+  const del = n => act(() => employeesApi.deleteNote(e.id, n.nid), { reload: ['core'], ok: 'Note deleted' });
+  return (
+    <div className="mt-5"><SecLabel>HR notes · only HR and Admin see these</SecLabel>
+      {e.notes.length ? <ul className="flex flex-col gap-2 mb-3">{e.notes.slice().reverse().map(n => (
+        <li key={n.nid} className="rounded-[10px] t-neu p-3 text-[12.5px] flex gap-3"><div className="flex-1 min-w-0"><div className="whitespace-pre-wrap">{n.text}</div><div className="text-[11px] text-muted mt-1">{fmtDY(n.date)}{n.by ? ' · ' + n.by : ''}</div></div>
+          <button type="button" className="icon-btn" aria-label="Delete note" title="Delete note" onClick={() => del(n)}><Icon name="trash-2" /></button></li>
+      ))}</ul> : <p className="text-[12.5px] text-muted mb-2">No notes yet.</p>}
+      <div className="flex gap-2 items-start"><textarea ref={ref} name="note" rows={2} maxLength={2000} aria-label="New HR note" className="field !h-auto py-2 resize-none flex-1" placeholder={`Add a note about ${e.name.split(' ')[0]}`} /><button type="button" className="btn btn-s" onClick={add}><Icon name="plus" />Add note</button></div>
+    </div>
+  );
 }
 
 export default function EmployeeProfileModal({ id }) {

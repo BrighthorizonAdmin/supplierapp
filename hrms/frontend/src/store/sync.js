@@ -124,7 +124,8 @@ const mapJob = j => ({ id: j.id, title: j.title, dep: j.department, loc: j.locat
   ...(j.requisition ? { reqBy: j.requisition.raisedBy, kind: j.requisition.kind, just: j.requisition.justification, rejReason: j.requisition.rejectReason || undefined } : {}) });
 const mapCand = c => ({ id: c.id, job: c.jobId, name: c.name, phone: c.phone, email: c.email, src: c.source, stage: c.stage, exp: c.experience, ctc: c.expectedCtc, applied: c.appliedOn, resume: c.resume, rejReason: c.rejectReason, hiredOn: c.hiredOn,
   interviews: c.interviews.map(i => ({ id: i.id, round: i.round, date: i.date, time: i.time, by: i.interviewer, byId: i.interviewerId, mode: i.mode, fb: i.feedback, rating: i.rating, rec: i.recommendation, mine: i.mine })),
-  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status } : null });
+  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status } : null,
+  history: (c.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })), notes: (c.notes || []).map(n => ({ id: n.id, at: n.at, by: n.by, text: n.text })) });
 export async function loadRecruitment() {
   if (getRole() === 'employee') { setData({ jobs: [], cands: [], recStats: null, interviewers: [] }); return; }
   const hr = ['admin', 'hr'].includes(getRole());

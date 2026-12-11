@@ -32,6 +32,10 @@ export const employeesApi = {
   history: id => api.get(`/employees/${enc(id)}/history`),
   change: (id, body) => api.post(`/employees/${enc(id)}/changes`, body),
   salaryRevision: (id, body) => api.post(`/employees/${enc(id)}/salary-revisions`, body),
+  salaryStructure: (id, body) => api.put(`/employees/${enc(id)}/salary-structure`, body),   // { basicPct, hraPct, conv, allow: [[name, amt]] }
+  leavePolicy: (id, overrides, note) => api.put(`/employees/${enc(id)}/leave-policy`, { overrides, note }),
+  addNote: (id, text) => api.post(`/employees/${enc(id)}/notes`, { text }),
+  deleteNote: (id, noteId) => api.del(`/employees/${enc(id)}/notes/${enc(noteId)}`),
   probation: (id, dec, note) => api.post(`/employees/${enc(id)}/probation`, { dec, note }),
   bulk: body => api.post('/employees/bulk', body),
   deactivate: (id, reason) => api.post(`/employees/${enc(id)}/deactivate`, { reason }),
@@ -215,6 +219,7 @@ export const recruitmentApi = {
   makeOffer: (id, body) => api.post(`/recruitment/candidates/${enc(id)}/offer`, body),       // HR, Admin
   declineOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/decline`),          // HR, Admin
   acceptOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/accept`),            // HR, Admin
+  addNote: (id, text) => api.post(`/recruitment/candidates/${enc(id)}/notes`, { text }),     // HR, Admin, hiring manager · PENDING on the server
 };
 
 /* /api/payroll – HR and Admin run payroll (Finance approval, payment, bank file, settings: Admin); everyone their own payslips */
@@ -271,6 +276,9 @@ export const accessApi = {
   setPermission: (module, role, enabled) => api.put('/access/permissions', { module, role, enabled }),
   policy: () => api.get('/access/session-policy'),
   setPolicy: idleMinutes => api.put('/access/session-policy', { idleMinutes }),
+  // one user's own limits: screens switched off for them, devices they may use, hours they may sign in · PENDING on the server
+  restrictions: id => api.get(`/access/users/${enc(id)}/restrictions`),
+  setRestrictions: (id, body) => api.put(`/access/users/${enc(id)}/restrictions`, body),   // { screensOff: [], loginHours: { days: [], from, to } | null, devices: { trustedOnly } }
 };
 
 /* /api/notifications – your own */
@@ -280,3 +288,9 @@ export const notificationsApi = {
   remind: (kind, ref) => api.post('/notifications/remind', { kind, ref }), // Admin, HR, Manager; the server works out who has to act
 };
 
+
+// Public careers page (no sign-in) · PENDING on the server, see hrms/docs/frontend-api-requests.md
+export const careersApi = {
+  jobs: () => api.get('/public/jobs', undefined, { auth: false }),
+  apply: (jobId, formData) => request('POST', `/public/jobs/${enc(jobId)}/apply`, formData, { auth: false }),
+};

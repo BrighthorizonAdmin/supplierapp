@@ -6,7 +6,10 @@ import Tile from '../common/Tile.jsx';
 import Avatar from '../common/Avatar.jsx';
 import Icon from '../common/Icon.jsx';
 import { KvRow, SecLabel, Stars, RATING, ratingOpts } from '../common/misc.jsx';
+import { useRef, useState } from 'react';
 import { useStore, getDB, getUser } from '../../store/store.js';
+import { reload } from '../../store/sync.js';
+import { errorText, serverPending, PENDING_TEXT } from '../../api/client.js';
 import { empByName, isHR } from '../../utils/hr.js';
 import { recruitmentApi } from '../../api/services.js';
 import { submit } from '../../utils/act.js';
@@ -69,8 +72,9 @@ export function CandidateModal() {
 
 const Danger = ({ icon, onClick, children }) => <button type="button" className="btn btn-g !text-[rgb(var(--bad-ink))] mr-auto" onClick={onClick}><Icon name={icon} />{children}</button>;
 
-// Candidate card: details, interview rounds, offer and the next step
-export function CandViewModal({ id }) {
+// Candidate details, interview rounds, offer and the next step. Shown as a full page at /hr-recruit/candidates/:id
+// (CandidatePage) and still available as a popup.
+export function useCandidate(id) {
   const { db, user } = useStore();
   const x = db.cands.find(z => z.id === id);
   if (!x) return null;
@@ -89,8 +93,8 @@ export function CandViewModal({ id }) {
       Offer: isHR() ? <><Button icon="x" onClick={() => candDecline(x.id)}>Declined</Button><Button kind="p" icon="check" onClick={() => candAccept(x.id)}>Offer accepted</Button></> : null
     }[x.stage]}
   </>;
-  return (
-    <Modal title={x.name} wide footer={footer}>
+  const body = (
+    <>
       <div className="flex items-center gap-4 mb-4"><Avatar name={x.name} className="w-12 h-12 text-[14px]" /><div><div className="font-display text-[17px] font-semibold">{x.name}</div><div className="text-[12.5px] text-muted">{j.title} · {j.loc}</div><div className="mt-1.5"><Pill tone={REC_TONE[x.stage]}>{x.stage}</Pill></div></div></div>
       <div className="grid sm:grid-cols-2 gap-x-8">
         <div className="divide-y divide-line"><KvRow label="Phone">{x.phone}</KvRow><KvRow label="Email">{x.email}</KvRow><KvRow label="Source">{x.src}</KvRow><KvRow label="Resume">{x.resume ? <button type="button" className="text-acc hover:underline" onClick={() => downloadResume(x.id, x.resume)}>{x.resume}</button> : ''}</KvRow></div>
@@ -102,8 +106,44 @@ export function CandViewModal({ id }) {
           : <p className="text-[12.5px] text-muted py-2">No interviews yet.</p>}
       </div>
       {x.offer ? <div className="mt-4"><SecLabel>Offer</SecLabel><div className="rounded-[10px] bg-[rgb(var(--fill))] p-3 flex flex-wrap items-center gap-4 text-[12.5px]"><span>CTC <b className="font-semibold num">{inr(x.offer.ctc)}</b></span><span>Joining <b className="font-semibold">{fmtDY(x.offer.doj)}</b></span><Pill tone={x.offer.status === 'Accepted' ? 'good' : x.offer.status === 'Declined' ? 'bad' : 'warn'}>{x.offer.status}</Pill><span className="flex-1" /><Button kind="s !h-7" icon="file-down" onClick={() => offerLetter(x.id)}>Offer letter</Button></div></div> : null}
-    </Modal>
+      <CandNotes x={x} />
+      {x.history && x.history.length ? <div className="mt-5"><SecLabel>Stage history</SecLabel><ol className="flex flex-col gap-2">{x.history.slice().reverse().map((h, i) => (
+        <li key={i} className="flex gap-3 text-[12.5px]"><span className="mt-1.5 w-2 h-2 rounded-full bg-acc shrink-0" /><div><div>{h.action}</div><div className="text-[11px] text-muted">{h.at ? fmtDY(String(h.at).slice(0, 10)) : ''}{h.by ? ' · ' + h.by : ''}</div></div></li>
+      ))}</ol></div> : null}
+    </>
   );
+  return { x, body, footer };
+}
+
+// Notes on a candidate (HR, Admin, hiring manager). POST /api/recruitment/candidates/:id/notes is still to be added on the
+// server: until then the form says so and nothing is lost silently.
+function CandNotes({ x }) {
+  const [busy, setBusy] = useState(false), [pending, setPending] = useState(false);
+  const ref = useRef(null);
+  const add = () => {
+    const f = ref.current, text = f.value.trim();
+    if (!text) return toast('Write a note first');
+    setBusy(true);
+    recruitmentApi.addNote(x.id, text).then(async r => { f.value = ''; await reload('recruitment'); toast((r && r.message) || 'Note added'); })
+      .catch(err => { if (serverPending(err)) { setPending(true); toast(PENDING_TEXT); } else toast(errorText(err)); })
+      .finally(() => setBusy(false));
+  };
+  const notes = x.notes || [];
+  return (
+    <div className="mt-5"><SecLabel>Notes</SecLabel>
+      {notes.length ? <ul className="flex flex-col gap-2 mb-3">{notes.slice().reverse().map((n, i) => <li key={n.id || i} className="rounded-[10px] t-neu p-3 text-[12.5px]"><div className="whitespace-pre-wrap">{n.text}</div><div className="text-[11px] text-muted mt-1">{n.at ? fmtDY(String(n.at).slice(0, 10)) : ''}{n.by ? ' · ' + n.by : ''}</div></li>)}</ul> : <p className="text-[12.5px] text-muted mb-2">No notes yet.</p>}
+      {pending ? <p className="text-[11.5px] x-warn mb-2">Saving notes needs the server update that is still being built.</p> : null}
+      <div className="flex gap-2 items-start" role="group">
+        <textarea ref={ref} rows={2} maxLength={2000} aria-label="New note" className="field !h-auto py-2 resize-none flex-1" placeholder={`Add a note about ${x.name.split(' ')[0]}`} />
+        <button type="button" className="btn btn-s" disabled={busy} onClick={add}><Icon name="plus" />Add note</button>
+      </div>
+    </div>
+  );
+}
+
+export function CandViewModal({ id }) {
+  const p = useCandidate(id);
+  return p ? <Modal title={p.x.name} wide footer={p.footer}>{p.body}</Modal> : null;
 }
 
 export function InterviewModal({ id }) {

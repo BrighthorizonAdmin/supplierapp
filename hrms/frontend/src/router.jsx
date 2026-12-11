@@ -18,9 +18,12 @@ import HelpdeskPage from './pages/Helpdesk/HelpdeskPage.jsx';
 import PayrollPage from './pages/Payroll/PayrollPage.jsx';
 import PayslipPage, { MyPayslip } from './pages/Payroll/PayslipPage.jsx';
 import RecruitmentPage from './pages/Recruitment/RecruitmentPage.jsx';
+import CandidatePage from './pages/Recruitment/CandidatePage.jsx';
 import ExitPage from './pages/Exit/ExitPage.jsx';
 import DataSecurityPage from './pages/DataSecurity/DataSecurityPage.jsx';
 import AccessPage from './pages/Access/AccessPage.jsx';
+import SettingsPage from './pages/Settings/SettingsPage.jsx';
+import CareersPage from './pages/Careers/CareersPage.jsx';
 import { setNavigator } from './utils/nav.js';
 import LoginPage from './pages/Auth/LoginPage.jsx';
 import SelectPage from './pages/Auth/SelectPage.jsx';
@@ -60,6 +63,8 @@ export const router = createHashRouter([
   // the original opens on the sign-in screen when there is no page in the address
   { path: 'login', element: <PublicOnly><LoginPage /></PublicOnly> },
   { path: 'select', element: <RequireAuth><SelectPage /></RequireAuth> },
+  // public: open roles and applications, no sign-in
+  { path: 'careers', element: <CareersPage /> },
   {
     element: <RequireAuth><MainLayout /></RequireAuth>,
     children: [
@@ -82,10 +87,12 @@ export const router = createHashRouter([
       { path: 'hr-payslip', handle: { nav: 'hr-payroll', title: 'Payslip' }, element: <MyPayslip /> },
       { path: 'hr-payslip/:empId/:ym', handle: { nav: 'hr-payroll', title: 'Payslip' }, element: <PayslipPage /> },
       { path: 'hr-recruit', handle: { nav: 'hr-recruit' }, element: <Guard id="hr-recruit"><RecruitmentPage /></Guard> },
+      { path: 'hr-recruit/candidates/:id', handle: { nav: 'hr-recruit', title: 'Candidate' }, element: <Guard id="hr-recruit"><CandidatePage /></Guard> },
       { path: 'hr-tasks', handle: { nav: 'hr-tasks' }, element: <TasksPage /> },
       { path: 'hr-timesheets', handle: { nav: 'hr-timesheets' }, element: <TimesheetsPage /> },
       { path: 'hr-exit', handle: { nav: 'hr-exit' }, element: <Resignations /> },
       { path: 'hr-data', handle: { nav: 'hr-data' }, element: <Guard id="hr-data"><DataSecurityPage /></Guard> },
+      { path: 'hr-settings', handle: { nav: 'hr-settings' }, element: <Guard id="hr-settings"><SettingsPage /></Guard> },
       { path: 'admin-access', handle: { nav: 'admin-access' }, element: <Guard id="admin-access"><AccessPage /></Guard> },
       { path: '*', element: <Placeholder /> }
     ]

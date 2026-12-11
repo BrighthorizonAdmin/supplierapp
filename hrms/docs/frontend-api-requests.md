@@ -1,0 +1,75 @@
+# API endpoints the frontend needs
+
+The frontend screens for these features are already built. Until these endpoints exist, the screens see a 404, tell the user "this needs the server update" and save nothing. Once an endpoint returns the shape below, its screen starts working without any frontend change.
+
+The answer format follows the rest of the API: `{ success, message, ... }`, with validation errors in the usual `errors: [[field, message]]` form.
+
+## 1. Screen access, devices and login hours for one person (HR-125)
+
+The screen is **Users & access → Access for one person** (`hrms/frontend/src/pages/Access/AccessPage.jsx`, `PersonAccess`).
+
+### `GET /api/access/users/:userId/restrictions` (Admin)
+
+```json
+{ "success": true, "item": {
+  "screensOff": ["hr-payroll", "hr-recruit"],
+  "loginHours": { "days": ["Mon","Tue","Wed","Thu","Fri","Sat"], "from": "08:00", "to": "20:00" },
+  "devices": { "trustedOnly": false }
+} }
+```
+
+- `screensOff` holds screen ids from `HR_NAV` in `frontend/src/data/constants.js`, such as `hr-payroll`.
+- `loginHours: null` means the person can sign in at any time.
+
+### `PUT /api/access/users/:userId/restrictions` (Admin)
+
+The request body has the same shape as `item` above. The answer is `{ message, item }`.
+
+The server must:
+- Refuse a change to an Admin account.
+- Accept only screen ids that the person's role can already open. A restriction can only narrow access, never widen it.
+- Check that `days` uses Mon to Sun, and that `from` and `to` are HH:MM with `from` earlier than `to`.
+- Record every change in the audit log.
+
+Enforcement:
+- **Sign-in:** outside the allowed `loginHours`, refuse with *"Sign-in is allowed {days} {from}–{to}"*.
+- **`devices.trustedOnly`:** refuse a sign-in from a browser or device with no earlier session until HR allows it.
+- **Every request:** answer 403 for an API under a screen in `screensOff`.
+- **`GET /api/auth/me`:** return `screensOff` so that the sidebar hides those screens.
+
+Storage: the `User` model needs a new field, `restrictions: { screensOff: [String], loginHours: { days, from, to }, devices: { trustedOnly } }`.
+
+## 2. Public careers page (HR-098)
+
+The screen is at `#/careers` and needs no sign-in (`frontend/src/pages/Careers/CareersPage.jsx`). HR finds the link under **Recruitment → Job posts**.
+
+### `GET /api/public/jobs` (no auth)
+
+```json
+{ "success": true, "company": "Bhave Technologies", "items": [
+  { "id": "J101", "title": "Sales Executive", "department": "Sales", "location": "Hyderabad", "openings": 2, "band": "₹3–5 L", "description": "" }
+] }
+```
+
+- Return only openings with status `Open`.
+- Never return the hiring manager, internal notes or candidate counts.
+- `description` is optional. It needs a new field on `RecruitmentJob`; until then, send `""`.
+
+### `POST /api/public/jobs/:jobId/apply` (no auth, multipart)
+
+The form fields are `name`, `phone`, `email`, `experience`, `expectedCtc`, `source`, plus `file` for the resume (PDF, JPG or PNG, up to 5 MB).
+
+- Create the candidate in `Applied`, with the same checks as `POST /api/recruitment/candidates`. This includes the duplicate check on phone number for the same opening.
+- Answer: `{ "success": true, "message": "Thank you. Your application has been sent." }`.
+- Add a rate limit per IP address, because the endpoint is public.
+
+## 3. Notes on a candidate (HR-100)
+
+The screen is the candidate page, `#/hr-recruit/candidates/:id`, in its **Notes** section.
+
+### `POST /api/recruitment/candidates/:candId/notes` (HR, Admin, the opening's hiring manager)
+
+- Request body: `{ "text": "..." }`, 1 to 2000 characters.
+- Answer: `{ message: "Note added" }`, status 201.
+- The candidate list (`candsOut`) should then include `notes: [{ id, at, by, text }]`.
+- Store notes on `Candidate` as `notes: [{ at, by, byName, text }]`. Also add a `history` entry such as "Note added".

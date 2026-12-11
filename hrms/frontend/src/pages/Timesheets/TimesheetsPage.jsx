@@ -82,6 +82,33 @@ export default function TimesheetsPage() {
           </tr> : null)}
         </Table> : <EmptyRow>No timesheet entries here.</EmptyRow>}
       </Card>
+      <ActivitySummary list={list} team={view !== 'Mine'} />
     </>
+  );
+}
+
+// Activity summary: hours per person (team view) or per project over the same 30 days
+function ActivitySummary({ list, team }) {
+  const [by, setBy] = useUiKey('ts-by', team ? 'Person' : 'Project');
+  const k = team ? by : 'Project';
+  const groups = [...list.reduce((m, w) => { const g = k === 'Person' ? w.name : (w.project || 'No project'); const x = m.get(g) || { g, rows: [] }; x.rows.push(w); return m.set(g, x); }, new Map()).values()]
+    .map(x => ({ ...x, hrs: sum(x.rows), days: new Set(x.rows.map(w => w.date)).size, last: x.rows.reduce((a, w) => (w.date > a ? w.date : a), ''), pend: x.rows.filter(w => w.status === 'Submitted').length }))
+    .sort((a, b) => b.hrs - a.hrs);
+  const max = Math.max(1, ...groups.map(x => x.hrs));
+  return (
+    <div className="mt-3">
+      <Card title="Activity summary" sub={`Hours by ${k.toLowerCase()}, last 30 days`} flush action={team ? <Seg uiKey="ts-by" options={['Person', 'Project']} value={by} onChange={setBy} /> : null}>
+        {groups.length ? <Table cols={[k, { t: 'Hours', r: 1 }, '', { t: 'Days logged', r: 1 }, { t: 'Entries', r: 1 }, { t: 'Waiting', r: 1 }, 'Last entry']}>{groups.map(x => (
+          <tr key={x.g}>
+            <Td>{k === 'Person' ? <PersonCell name={x.g} /> : x.g}</Td>
+            <Td className="num text-right font-semibold">{x.hrs}</Td>
+            <Td className="w-[30%]"><div className="h-2 rounded-full bg-[rgb(var(--fill))]"><div className="h-2 rounded-full bg-acc" style={{ width: `${(x.hrs / max) * 100}%` }} /></div></Td>
+            <Td className="num text-right">{x.days}</Td><Td className="num text-right">{x.rows.length}</Td>
+            <Td className="num text-right">{x.pend || <span className="text-muted">0</span>}</Td>
+            <Td className="num text-muted whitespace-nowrap">{fmtD(x.last)}</Td>
+          </tr>
+        ))}</Table> : <EmptyRow>No time logged yet.</EmptyRow>}
+      </Card>
+    </div>
   );
 }
