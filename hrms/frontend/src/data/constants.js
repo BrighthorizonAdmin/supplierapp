@@ -45,13 +45,13 @@ export const AVC = ['blue', 'indigo', 'orange', 'pink', 'green', 'teal', 'purple
 
 // HRMS sidebar (final version of MODS.hr.nav in the original)
 export const HR_NAV = [
-  { s: 'Overview', i: [['hr-dashboard', 'Dashboard', 'layout-dashboard'], ['hr-me', 'My workspace', 'circle-user'], ['hr-reports', 'Reports', 'chart-column']] },
+  { s: 'Overview', i: [['hr-dashboard', 'Dashboard', 'layout-dashboard'], ['hr-me', 'My workspace', 'circle-user'], ['hr-reports', 'Reports', 'bar-chart-3']] },
   { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-docs', 'Documents', 'folder-lock'], ['hr-assets', 'Assets', 'laptop']] },
   { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane'], ['hr-timesheets', 'Timesheets', 'timer'], ['hr-shifts', 'Shifts', 'calendar-clock'], ['hr-holidays', 'Holidays', 'calendar-days']] },
-  { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet'], ['hr-claims', 'Reimbursements', 'receipt']] },
-  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'user-plus'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-exit', 'Resignation', 'door-open']] },
-  { s: 'Engage', i: [['hr-announce', 'Announcements', 'megaphone'], ['hr-helpdesk', 'Helpdesk', 'life-buoy']] },
-  { s: 'Control', i: [['hr-settings', 'Settings', 'settings'], ['hr-data', 'Data & security', 'database']] }
+  { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet'], ['hr-claims', 'Reimbursements', 'receipt'], ['hr-tax', 'Income tax', 'receipt-indian-rupee']] },
+  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'user-plus'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-perf', 'Performance', 'target'], ['hr-exit', 'Resignation', 'door-open']] },
+  { s: 'Engage', i: [['hr-announce', 'Announcements', 'megaphone'], ['hr-helpdesk', 'Helpdesk', 'life-buoy'], ['hr-policies', 'Handbook & policies', 'book-open']] },
+  { s: 'Control', i: [['hr-settings', 'Settings', 'settings'], ['hr-data', 'Data & security', 'database'], ['hr-audit', 'Audit log', 'scroll-text']] }
 ];
 export const SECC = { Overview: 'indigo', People: 'blue', Time: 'orange', Pay: 'green', Talent: 'purple', Engage: 'pink', Control: 'gray' };
 export const MODG = { crm: 'linear-gradient(150deg,#3277d6,#1e56ad)', hr: 'linear-gradient(150deg,#6d6bd9,#4946b2)', fin: 'linear-gradient(150deg,#d6862f,#b05a06)' };
@@ -70,14 +70,15 @@ export const HR_ACCESS = {
   'hr-exit': ['employee'],
   'hr-dashboard': ['admin', 'hr', 'manager'], 'hr-employees': ['admin', 'hr', 'manager'], 'hr-attendance': ['admin', 'hr', 'manager'],
   'hr-payroll': ['admin', 'hr'], 'admin-access': ['admin'], 'hr-recruit': ['admin', 'hr', 'manager'], 'hr-onboard': ['admin', 'hr', 'manager'], 'hr-assets': ['admin', 'hr'], 'hr-reports': ['admin', 'hr'],
-  'hr-data': ['admin', 'hr'], 'hr-settings': ['admin', 'hr']
+  'hr-data': ['admin', 'hr'], 'hr-settings': ['admin', 'hr'], 'hr-audit': ['admin']
 };
 export const TITLES = {
   'hr-dashboard': 'Dashboard', 'hr-employees': 'Employees', 'hr-org': 'Org chart', 'hr-attendance': 'Attendance', 'hr-leave': 'Leave',
   'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-claims': 'Reimbursements', 'hr-onboard': 'Onboarding', 'hr-assets': 'Assets', 'hr-reports': 'Reports', 'hr-docs': 'Documents',
   'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'admin-access': 'Users & access',
   'hr-recruit': 'Recruitment',
-  'hr-exit': 'Resignation', 'hr-data': 'Data & security', 'hr-settings': 'Settings', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets'
+  'hr-exit': 'Resignation', 'hr-data': 'Data & security', 'hr-settings': 'Settings', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets',
+  'hr-perf': 'Performance', 'hr-tax': 'Income tax', 'hr-policies': 'Handbook & policies', 'hr-audit': 'Audit log'
 };
 
 export const LV_ST = { Pending: 'warn', 'Manager approved': 'info', Approved: 'good', Rejected: 'bad', Cancelled: 'neu' };

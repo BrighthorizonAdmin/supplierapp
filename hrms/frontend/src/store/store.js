@@ -14,12 +14,12 @@ export function emptyDB() {
   return {
     // loaded from the API
     emp: [], history: [], exits: [], corrReqs: [], docs: [], salRev: [],
-    leaves: [], attLog: [], attDays: [], corrections: [], tasks: [], worklogs: [], teamLogs: [],
+    leaves: [], attLog: [], attDays: [], corrections: [], goals: [], reviews: [], pips: [], devs: [], goalSummaries: [], perfCycles: [], perfLoaded: false, audit: [], tasks: [], worklogs: [], teamLogs: [],
     myBalance: null, dash: null, masters: null, attMonth: TODAY.slice(0, 7),
     // company configuration that mirrors the backend (backend/config/leavePolicy.js) or that the backend does not store
     leavePolicy: LEAVE_POLICY.map(p => ({ ...p })),
     shifts: [], defaultShift: null, offices: [], states: [], holStates: [], myState: null, holNotice: '', optHol: null, shiftReqs: [], claimLimits: {}, claimsLoaded: false, onboardLoaded: false, myAssets: [], assetCounts: null, assetsLoaded: false, annUnread: 0, annLoaded: false, tkCats: [], tkSla: { High: 1, Medium: 3, Low: 5 }, ticketsLoaded: false, recStats: null, interviewers: [], recLoaded: false, payEntries: {}, payHistory: [], payNextMonth: null, myLoans: [], myPayslips: [], payrollLoaded: false, modulesOff: [], screensOff: [], notifUnread: 0, punchToday: null, policyDocs: [],
-    settings: { idle: 30, attLock: '', mfa: false, retention: 7, otMin: 30 },
+    settings: { idle: 30, cycle: `Q${Math.floor((+TODAY.slice(5, 7) - 1) / 3) + 1} ${TODAY.slice(0, 4)}`, attLock: '', mfa: false, retention: 7, otMin: 30 },
     jobs: [], cands: [], claims: [], onboard: [], assets: [], schedules: [], attTrend: [], kpis: [], reportNames: null, reportEmailOn: false, payruns: [], sessions: [], users: [], loans: [], ot: [],
     delegations: [], delegateTo: [], acks: {}, accessRev: {}, holidays: [], notifs: [], tickets: [], ann: [],
     punch: {}, onsite: [],

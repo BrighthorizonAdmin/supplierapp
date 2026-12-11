@@ -29,6 +29,10 @@ import ExitPage from './pages/Exit/ExitPage.jsx';
 import DataSecurityPage from './pages/DataSecurity/DataSecurityPage.jsx';
 import AccessPage from './pages/Access/AccessPage.jsx';
 import SettingsPage from './pages/Settings/SettingsPage.jsx';
+import PerformancePage from './pages/Performance/PerformancePage.jsx';
+import TaxPage from './pages/Tax/TaxPage.jsx';
+import PoliciesPage from './pages/Policies/PoliciesPage.jsx';
+import AuditPage from './pages/Audit/AuditPage.jsx';
 import CareersPage from './pages/Careers/CareersPage.jsx';
 import { setNavigator } from './utils/nav.js';
 import LoginPage from './pages/Auth/LoginPage.jsx';
@@ -104,6 +108,10 @@ export const router = createHashRouter([
       { path: 'hr-tasks', handle: { nav: 'hr-tasks' }, element: <TasksPage /> },
       { path: 'hr-timesheets', handle: { nav: 'hr-timesheets' }, element: <TimesheetsPage /> },
       { path: 'hr-exit', handle: { nav: 'hr-exit' }, element: <Resignations /> },
+      { path: 'hr-perf', handle: { nav: 'hr-perf' }, element: <Guard id="hr-perf"><PerformancePage /></Guard> },
+      { path: 'hr-tax', handle: { nav: 'hr-tax' }, element: <Guard id="hr-tax"><TaxPage /></Guard> },
+      { path: 'hr-policies', handle: { nav: 'hr-policies' }, element: <Guard id="hr-policies"><PoliciesPage /></Guard> },
+      { path: 'hr-audit', handle: { nav: 'hr-audit' }, element: <Guard id="hr-audit"><AuditPage /></Guard> },
       { path: 'hr-data', handle: { nav: 'hr-data' }, element: <Guard id="hr-data"><DataSecurityPage /></Guard> },
       { path: 'hr-settings', handle: { nav: 'hr-settings' }, element: <Guard id="hr-settings"><SettingsPage /></Guard> },
       { path: 'admin-access', handle: { nav: 'admin-access' }, element: <Guard id="admin-access"><AccessPage /></Guard> },

@@ -81,6 +81,11 @@ export const exitsApi = {
   changeLwd: (exitId, lwd, reason) => api.put(`/exits/${enc(exitId)}/lwd`, { lwd, reason }),   // HR, Admin; extension or earlier release
 };
 
+/* /api/audit-logs (Admin, read-only): ?area=&q=&from=&to=&limit= */
+export const auditApi = {
+  list: query => api.get('/audit-logs', query),
+};
+
 /* /api/manager (MANAGER: reporting tree; ADMIN and HR: everyone) */
 export const managerApi = {
   dashboard: () => api.get('/manager/dashboard'),
@@ -104,6 +109,13 @@ export const managerApi = {
   createTask: body => api.post('/manager/tasks', body),
   updateTask: (id, body) => api.patch(`/manager/tasks/${enc(id)}`, body),
   cancelTask: id => api.post(`/manager/tasks/${enc(id)}/cancel`),
+  goals: query => getAllPages('/manager/performance/goals', query),
+  createGoal: body => api.post('/manager/performance/goals', body),
+  updateGoal: (id, body) => api.patch(`/manager/performance/goals/${enc(id)}`, body),
+  removeGoal: id => api.del(`/manager/performance/goals/${enc(id)}`),
+  reviews: query => getAllPages('/manager/performance/reviews', query),
+  saveReview: body => api.put('/manager/performance/reviews', body),
+  history: employeeId => api.get(`/manager/performance/history/${enc(employeeId)}`),
 };
 
 /* self-service: /api/leaves, /api/attendance, /api/worklogs, /api/tasks */
@@ -150,6 +162,25 @@ export const worklogsApi = {
   add: body => api.post('/worklogs', body),
   edit: (id, body) => api.put(`/worklogs/${enc(id)}`, body),
   remove: id => api.del(`/worklogs/${enc(id)}`),
+};
+
+/* /api/performance – own goals and self-review, review cycles, improvement plans, development actions */
+export const performanceApi = {
+  mine: () => api.get('/performance/mine'),
+  selfReview: (cycle, rating, text) => api.put('/performance/self-review', { cycle, rating, text }),
+  addGoal: body => api.post('/performance/goals', body),
+  updateGoal: (id, body) => api.patch(`/performance/goals/${enc(id)}`, body),
+  goalProgress: (id, progress) => api.patch(`/performance/goals/${enc(id)}`, { progress }),
+  removeGoal: id => api.del(`/performance/goals/${enc(id)}`),
+  cycles: () => api.get('/performance/cycles'),
+  startCycle: name => api.post('/performance/cycles', { name }),                          // HR, Admin
+  plans: () => api.get('/performance/plans'),
+  addPlan: body => api.post('/performance/plans', body),
+  planCheckin: (id, note) => api.post(`/performance/plans/${enc(id)}/checkins`, { note }),
+  planOutcome: (id, outcome, note) => api.post(`/performance/plans/${enc(id)}/outcome`, { outcome, note }),
+  development: () => api.get('/performance/development'),
+  addDevelopment: body => api.post('/performance/development', body),
+  developmentStatus: (id, status) => api.patch(`/performance/development/${enc(id)}`, { status }),
 };
 
 export const tasksApi = {
@@ -371,4 +402,15 @@ export const notificationsApi = {
 export const careersApi = {
   jobs: () => api.get('/public/jobs', undefined, { auth: false }),
   apply: (jobId, formData) => request('POST', `/public/jobs/${enc(jobId)}/apply`, formData, { auth: false }),
+};
+
+/* /api/tax – income tax: regime, declarations, proofs, Form 16 (HR-084/085) · PENDING on the server, see hrms/docs/frontend-api-requests.md */
+export const taxApi = {
+  mine: () => api.get('/tax/mine'),                                                // { fy, regime, declarations, proofs, window, form16: [fy] }
+  saveMine: body => api.put('/tax/mine', body),                                    // { regime, declarations }
+  uploadProof: (section, formData) => request('POST', `/tax/mine/proofs/${enc(section)}`, formData),
+  form16: fy => request('GET', `/tax/mine/form16/${enc(fy)}`, undefined, { raw: true }),
+  employees: () => api.get('/tax/employees'),                                      // HR, Admin
+  setWindow: body => api.put('/tax/window', body),                                 // HR, Admin: { open, closesOn }
+  verifyProof: (employeeId, section, status) => api.post(`/tax/employees/${enc(employeeId)}/proofs/${enc(section)}`, { status }), // HR, Admin
 };

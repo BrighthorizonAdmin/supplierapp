@@ -1,6 +1,6 @@
 // Loads the signed-in user's data from the backend into the store, in the shapes the screens use.
 // What each role receives is decided by the server (scope = own / team / all); the page only shows it.
-import { reportsApi, assetsApi, onboardingApi, claimsApi, employeesApi, leavesApi, attendanceApi, managerApi, tasksApi, worklogsApi, shiftsApi, holidaysApi, officesApi, announcementsApi, helpdeskApi, recruitmentApi, payrollApi, notificationsApi, policiesApi } from '../api/services.js';
+import { reportsApi, assetsApi, onboardingApi, claimsApi, employeesApi, leavesApi, attendanceApi, managerApi, performanceApi, tasksApi, worklogsApi, shiftsApi, holidaysApi, officesApi, announcementsApi, helpdeskApi, recruitmentApi, payrollApi, notificationsApi, policiesApi } from '../api/services.js';
 import { errorText } from '../api/client.js';
 import { store, setData, setSelf, setLoading, getRole } from './store.js';
 import { TODAY } from '../data/constants.js';
@@ -69,6 +69,25 @@ export async function loadCorrections() {
   const [mine, team] = await Promise.all([soft(attendanceApi.myCorrections()), lead() ? soft(managerApi.corrections()) : null]);
   const rows = [...(team ? team.items.map(c => mapCorr(c)) : []), ...(mine ? mine.items.map(c => mapCorr(c, me())) : [])];
   setData({ corrections: byId(rows).sort((a, b) => b.date.localeCompare(a.date)) });
+}
+
+/* ───────────── performance: own goals and reviews, the team's (managers, HR, Admin), cycles, plans, development ───────────── */
+const mapGoal = (g, fallbackName) => ({ id: g.id, name: g.name || fallbackName, empId: g.employeeId, title: g.title, kpi: g.kpi || '', target: g.target || '', prog: g.progress || 0, due: g.due || '', weight: g.weight || 0, status: g.status, quarter: g.quarter || '', history: g.history || [] });
+const mapReview = (r, fallbackName) => ({ id: r.id, name: r.name || fallbackName, empId: r.employeeId, cycle: r.cycle, status: r.status, selfR: r.selfRating || 0, selfT: r.selfText || '', mgrR: r.managerRating || 0, mgrT: r.managerText || '', reviewer: r.reviewer || '', reviewedBy: r.reviewedBy || '', reviewedAt: r.reviewedAt || null, history: r.history || [] });
+export async function loadPerformance() {
+  const [mine, goals, reviews, cycles, plans, devs] = await Promise.all([soft(performanceApi.mine()), lead() ? soft(managerApi.goals()) : null, lead() ? soft(managerApi.reviews()) : null,
+    soft(performanceApi.cycles()), soft(performanceApi.plans()), soft(performanceApi.development())]);
+  const sums = [...(mine && mine.summaries ? mine.summaries : []), ...(goals && goals.summaries ? goals.summaries : [])];
+  setData({
+    settings: { ...store.db.settings, cycle: (cycles && cycles.current) || store.db.settings.cycle },
+    perfCycles: cycles ? cycles.items || [] : [],
+    goalSummaries: sums.filter((s, i) => sums.findIndex(x => x.name === s.name && x.quarter === s.quarter) === i),
+    goals: byId([...(goals ? goals.items.map(g => mapGoal(g)) : []), ...(mine ? mine.goals.map(g => mapGoal(g, me())) : [])]).filter(g => g.status !== 'Removed'),
+    reviews: byId([...(reviews ? reviews.items.map(r => mapReview(r)) : []), ...(mine ? mine.reviews.map(r => mapReview(r, me())) : [])]),
+    pips: plans ? plans.items.map(p => ({ id: p.id, name: p.name, empId: p.employeeId, start: p.start, end: p.end, reason: p.reason, actions: p.actions, status: p.status, checkins: p.checkins || [], mine: p.mine, by: p.by })) : [],
+    devs: devs ? devs.items.map(d => ({ id: d.id, name: d.name, empId: d.employeeId, kind: d.kind, action: d.action, due: d.due, status: d.status, by: d.by })) : [],
+    perfLoaded: true,
+  });
 }
 
 /* ───────────── tasks ───────────── */
@@ -209,7 +228,7 @@ export async function loadDashboard() {
   setData({ dash: d });
 }
 
-const LOADERS = { core: loadCore, schedule: loadSchedule, claims: loadClaims, onboarding: loadOnboarding, assets: loadAssets, reports: loadReports, announcements: loadAnnouncements, tickets: loadTickets, recruitment: loadRecruitment, payroll: loadPayroll, notifications: loadNotifications, policies: loadPolicies, leaves: loadLeaves, attendance: () => loadAttendance(), corrections: loadCorrections, tasks: loadTasks, worklogs: () => loadWorklogs(), dashboard: loadDashboard };
+const LOADERS = { core: loadCore, performance: loadPerformance, schedule: loadSchedule, claims: loadClaims, onboarding: loadOnboarding, assets: loadAssets, reports: loadReports, announcements: loadAnnouncements, tickets: loadTickets, recruitment: loadRecruitment, payroll: loadPayroll, notifications: loadNotifications, policies: loadPolicies, leaves: loadLeaves, attendance: () => loadAttendance(), corrections: loadCorrections, tasks: loadTasks, worklogs: () => loadWorklogs(), dashboard: loadDashboard };
 
 /** Reloads some parts after a change, e.g. reload('leaves', 'dashboard'). Failures are shown, never hidden. */
 export async function reload(...parts) {
@@ -229,7 +248,7 @@ export async function loadAll() {
   try {
     const ok = await reload('core');
     if (!ok && !store.db.emp.length) return false;
-    await reload('schedule', 'claims', 'announcements', 'tickets', 'assets', 'recruitment', 'onboarding', 'reports', 'payroll', 'notifications', 'policies', 'leaves', 'attendance', 'corrections', 'tasks', 'worklogs', 'dashboard');
+    await reload('schedule', 'claims', 'announcements', 'tickets', 'assets', 'recruitment', 'onboarding', 'reports', 'payroll', 'notifications', 'policies', 'leaves', 'attendance', 'corrections', 'performance', 'tasks', 'worklogs', 'dashboard');
     return true;
   } finally { setLoading(false); }
 }

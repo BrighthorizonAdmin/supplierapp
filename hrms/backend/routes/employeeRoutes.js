@@ -91,4 +91,8 @@ policies.post('/:policyId/acknowledge', a(P.acknowledge));
 policies.post('/:policyId/remind', HR, a(P.remind));
 policies.delete('/:policyId', HR, a(P.remove));
 
-module.exports = { employees, documents, corrections, exits, policies };
+/* /api/audit-logs – read-only for Admin (HR-133/134); entries are written by S.audit and never edited or removed */
+const auditLogs = express.Router();
+auditLogs.get('/', protect, authorize('ADMIN'), sanitize, a(E.auditLogs));
+
+module.exports = { employees, documents, corrections, exits, policies, auditLogs };

@@ -513,3 +513,19 @@ exports.updateMeta = async (req, res) => {
   await S.audit(req, 'People', `Updated employee lists: ${Object.keys(set).join(', ')}`);
   return ok(res, { message: 'Lists updated', masters: await S.getMasters() });
 };
+
+/** GET /api/audit-logs?area=&q=&from=YYYY-MM-DD&to=YYYY-MM-DD&limit=500 (Admin). Newest first; read-only. */
+exports.auditLogs = async (req, res) => {
+  const AuditLog = require('../models/AuditLog');
+  const str = (v, n) => (typeof v === 'string' ? F.clean(v, n) : '');
+  const filter = {}, area = str(req.query.area, 40), target = str(req.query.target, 40), q = str(req.query.q, 80);
+  const day = v => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : '');
+  const from = day(req.query.from), to = day(req.query.to);
+  if (area) filter.area = area;
+  if (target) filter.target = target;
+  if (from || to) filter.createdAt = { ...(from ? { $gte: new Date(from + 'T00:00:00') } : {}), ...(to ? { $lte: new Date(to + 'T23:59:59.999') } : {}) };
+  if (q) { const rx = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); filter.$or = [{ actorName: rx }, { action: rx }, { target: rx }, { area: rx }]; }
+  const limit = Math.min(1000, Math.max(1, parseInt(req.query.limit, 10) || 500));
+  const [logs, areas] = await Promise.all([AuditLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean(), AuditLog.distinct('area')]);
+  return ok(res, { areas: areas.sort(), logs: logs.map(l => ({ at: l.createdAt, who: l.actorName || '', role: l.actorRole || '', area: l.area, action: l.action, target: l.target || '', fields: l.fields || [] })) });
+};
