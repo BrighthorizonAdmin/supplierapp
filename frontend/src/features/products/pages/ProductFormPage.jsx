@@ -431,6 +431,31 @@ const InterfaceGroupsManager = ({ interfaceGroups, onInterfaceGroupsChange }) =>
   );
 };
 
+// A labelled form field. Defined here, not inside the form: a component created on every
+// render is a new component each time, so React rebuilds the input and it loses focus.
+const F = ({ register, errors, label, name, type = 'text', required = false, options, step }) => (
+  <div>
+    <label className="label">{label}{required && <span className="text-red-500">*</span>}</label>
+    {options ? (
+      <select className="input" {...register(name, { required: required && 'Required' })}>
+        {options.map((o) => <option key={o.value || o} value={o.value || o}>{o.label || o}</option>)}
+      </select>
+    ) : (
+      <input
+        type={type}
+        step={step}
+        inputMode={type === 'number' ? 'decimal' : undefined}
+        className="input"
+        {...register(name, {
+          required: required && 'Required',
+          ...(type === 'number' ? { setValueAs: (v) => (v === '' || v == null ? '' : parseFloat(v)) } : {}),
+        })}
+      />
+    )}
+    {errors[name] && <p className="text-red-500 text-xs mt-1">{errors[name]?.message}</p>}
+  </div>
+);
+
 // ─── Main Form ────────────────────────────────────────────────────────────────
 const ProductFormPage = () => {
   const { id } = useParams();
@@ -652,28 +677,6 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
   const previewTitle = seoValues.metaTitle || (nameValue ? `${nameValue} | Buvvas` : 'Product title | Buvvas');
   const previewDescription = seoValues.metaDescription || stripHtml(descriptionValue).slice(0, 160) || 'Meta description shown in search results.';
 
-  const F = ({ label, name, type = 'text', required = false, options, step }) => (
-    <div>
-      <label className="label">{label}{required && <span className="text-red-500">*</span>}</label>
-      {options ? (
-        <select className="input" {...register(name, { required: required && 'Required' })}>
-          {options.map((o) => <option key={o.value || o} value={o.value || o}>{o.label || o}</option>)}
-        </select>
-      ) : (
-        <input
-          type={type}
-          step={step}
-          inputMode={type === 'number' ? 'decimal' : undefined}
-          className="input"
-          {...register(name, {
-            required: required && 'Required',
-            ...(type === 'number' ? { setValueAs: (v) => (v === '' || v == null ? '' : parseFloat(v)) } : {}),
-          })}
-        />
-      )}
-      {errors[name] && <p className="text-red-500 text-xs mt-1">{errors[name]?.message}</p>}
-    </div>
-  );
 
   return (
     <Modal isOpen={true} onClose={() => navigate('/products')} title={isEdit ? 'Edit Product' : 'Add New Product'} size="xl">
@@ -710,7 +713,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
           {/* ── Left ── */}
           <div className="flex flex-col gap-4">
-            <F label="Product Name" name="name" required />
+            <F register={register} errors={errors} label="Product Name" name="name" required />
             <div>
               <label className="label">Category<span className="text-red-500">*</span></label>
               <select
@@ -732,7 +735,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
               </select>
               {errors.category && <p className="text-red-500 text-xs mt-1">{errors.category.message}</p>}
             </div>
-            <F label="MRP"          name="mrp"       type="number" step="0.01" />
+            <F register={register} errors={errors} label="MRP"          name="mrp"       type="number" step="0.01" />
             <div>
               <label className="label">Tax Rate</label>
               <select
@@ -749,16 +752,16 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
             </div>
            
             {/* <F label="Tax"          name="taxRate"   type="number" /> */}
-            <F label="Base Price"   name="basePrice" type="number" step="0.01" required />
+            <F register={register} errors={errors} label="Base Price"   name="basePrice" type="number" step="0.01" required />
             <div>
               <div className="grid grid-cols-2 gap-3">
-                <F label="Min Discount (%)" name="minDiscount" type="number" step="0.01" />
-                <F label="Max Discount (%)" name="maxDiscount" type="number" step="0.01" />
+                <F register={register} errors={errors} label="Min Discount (%)" name="minDiscount" type="number" step="0.01" />
+                <F register={register} errors={errors} label="Max Discount (%)" name="maxDiscount" type="number" step="0.01" />
               </div>
               <p className="text-xs text-gray-400 mt-1">Allowed discount on Quotes for this product. The dealer's limit also applies; the stricter one wins. Leave blank for no product limit.</p>
             </div>
             <div>
-              <F label="Buvvas Price" name="buvvasPrice" type="number" step="0.01" />
+              <F register={register} errors={errors} label="Buvvas Price" name="buvvasPrice" type="number" step="0.01" />
               <p className="text-xs text-gray-400 mt-1">Customer-facing price shown on the Buvvas Ecommerce site. Leave blank to fall back to Base Price.</p>
             </div>
             <div className="flex-1 flex flex-col">
@@ -780,7 +783,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
           {/* ── Right ── */}
           <div className="flex flex-col gap-4">
-            <F label="SKU Code" name="sku" />
+            <F register={register} errors={errors} label="SKU Code" name="sku" />
             <div>
               <label className="label">HSN Code</label>
               <input
@@ -793,7 +796,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                 }}
               />
             </div>
-            <F label="MOQ"      name="moq" type="number" />
+            <F register={register} errors={errors} label="MOQ"      name="moq" type="number" />
             {/* Opening Stock fields hidden — openingStockQty defaults to 0 on creation */}
             {/* <div>
               <label className="label">
