@@ -1,3 +1,5 @@
+import { reload } from '../../store/sync.js';
+import { useEffect } from 'react';
 import { useStore } from '../../store/store.js';
 import { empByName, leaveLiability, probEnd, runTotals, salary } from '../../utils/hr.js';
 import { DEPTS, EMP_TYPES, GRADE_LIST, LOCS, MON, TODAY } from '../../data/constants.js';
@@ -107,9 +109,11 @@ function More({ db }) {
         <Card title={`Joiners and leavers · ${YEAR}`} flush action={<X k="joiners" />}>
           <Table cols={['Month', { t: 'Joined' }, { t: 'Left' }, { t: 'Net' }]}>{jl.map(([m, j, l]) => <tr key={m}><Td>{m}</Td><Td className="num text-center">{j}</Td><Td className="num text-center">{l}</Td><Td className="num text-center font-semibold">{(j - l > 0 ? '+' : '') + (j - l)}</Td></tr>)}</Table>
         </Card>
-        <Card title="Probation completion" flush action={<X k="probation" />}>
+        <Card title="Probation and review completion" flush action={<X k="probation" />}>
           <Table cols={['Employee', 'Probation ends', 'Review']}>{act.filter(e => e.st === 'Probation').map(e => <tr key={e.id}><Td><PersonCell name={e.name} /></Td><Td className="whitespace-nowrap">{probEnd(e)}</Td><Td>{e.probEnd ? <Pill tone="warn">Extended</Pill> : <Pill tone="info">Due</Pill>}</Td></tr>)}</Table>
-          <div className="px-4 py-3 border-t border-line text-[11.5px] text-muted">Review completion appears here once the Performance module is in use.</div>
+          {(() => { const k = (db.kpis || []).find(x => x.name === 'Review completion %'); return k && k.cycle
+            ? <div className="px-4 py-3 border-t border-line" data-review-completion={k.value}><div className="flex justify-between text-[12.5px] mb-1"><span className="font-semibold">{`${k.cycle} reviews completed`}</span><span className="num text-muted">{`${k.completed} of ${k.total} (${k.value}%)`}</span></div><Progress pct={k.value} className="bg-good" /><div className="flex justify-end mt-2"><X k="reviews" /></div></div>
+            : <div className="px-4 py-3 border-t border-line text-[11.5px] text-muted">No review cycle started yet.</div>; })()}
         </Card>
       </div>
       <div className="grid lg:grid-cols-[1.4fr_1fr] gap-3 mt-3 items-start">
@@ -128,6 +132,8 @@ function More({ db }) {
 }
 
 export default function ReportsPage() {
+  // KPIs, schedules and the trend are read fresh each time the page is opened
+  useEffect(() => { reload('reports'); }, []);
   const { db } = useStore();
   return (
     <>

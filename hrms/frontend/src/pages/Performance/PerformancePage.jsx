@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useStore, getUser } from '../../store/store.js';
+import { reload } from '../../store/sync.js';
 import { managerApi, performanceApi } from '../../api/services.js';
 import { act } from '../../utils/act.js';
 import { canApproveFor, inScope, isHR } from '../../utils/hr.js';
@@ -115,6 +117,7 @@ function Development({ db, people, me, role }) {
 export default function PerformancePage() {
   const { db, user, role, loading } = useStore();
   const [tab, setTab] = useUiKey('perf-tab', 'Goals');
+  useEffect(() => { reload('performance'); }, []);
   const [cycSel, setCyc] = useUiKey('perf-cycle', '');
   const [quarter, setQuarter] = useUiKey('perf-quarter', '');
   const cyc = cycSel || db.settings.cycle || '', me = user.name;

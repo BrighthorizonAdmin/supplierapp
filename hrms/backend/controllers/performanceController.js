@@ -37,7 +37,7 @@ const DEV_STATUS = ['Planned', 'In progress', 'Done', 'Dropped'];
 const goalQuarter = g => g.quarter || (g.due ? quarterOf(g.due) : '');
 const goalRow = (g, dir) => ({
   id: g.goalId, ...T.person(dir.get(String(g.employee))), title: g.title, kpi: g.kpi, target: g.target, weight: g.weight, progress: g.progress,
-  due: g.due || '', quarter: goalQuarter(g), status: g.status, updatedAt: g.updatedAt,
+  due: g.due || '', quarter: goalQuarter(g), status: g.status, updatedAt: g.updatedAt, setBySelf: !!(g.setBy && String(g.setBy) === String(g.employee)),
   history: (g.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })),
 });
 

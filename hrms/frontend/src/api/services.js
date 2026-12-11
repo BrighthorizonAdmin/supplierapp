@@ -84,6 +84,14 @@ export const exitsApi = {
 /* /api/manager (MANAGER: reporting tree; ADMIN and HR: everyone) */
 export const managerApi = {
   dashboard: () => api.get('/manager/dashboard'),
+  // performance of the reporting team (HR-037, HR-038): HR and Admin see everyone
+  goals: query => getAllPages('/manager/performance/goals', query),
+  createGoal: body => api.post('/manager/performance/goals', body),
+  updateGoal: (id, body) => api.patch(`/manager/performance/goals/${enc(id)}`, body),
+  removeGoal: id => api.del(`/manager/performance/goals/${enc(id)}`),
+  reviews: query => getAllPages('/manager/performance/reviews', query),
+  saveReview: body => api.put('/manager/performance/reviews', body),
+  perfHistory: employeeId => api.get(`/manager/performance/history/${enc(employeeId)}`),
   orgChart: () => api.get('/manager/org-chart'),
   team: query => getAllPages('/manager/team', query),
   attendanceByDate: date => getAllPages('/manager/attendance', { date }),
@@ -171,6 +179,24 @@ export const shiftsApi = {
   approve: (id, comment) => api.post(`/shifts/change-requests/${enc(id)}/approve`, { comment }), // HR, Admin
   reject: (id, reason) => api.post(`/shifts/change-requests/${enc(id)}/reject`, { reason }),    // HR, Admin
   cancel: id => api.post(`/shifts/change-requests/${enc(id)}/cancel`),
+};
+
+/* /api/performance – own goals and self-review, review cycles, improvement plans, development actions (HR-037/038/039) */
+export const performanceApi = {
+  mine: () => api.get('/performance/mine'),
+  selfReview: (cycle, rating, text) => api.put('/performance/self-review', { cycle, rating, text }),
+  addGoal: body => api.post('/performance/goals', body),
+  updateGoal: (id, body) => api.patch(`/performance/goals/${enc(id)}`, body),
+  removeGoal: id => api.del(`/performance/goals/${enc(id)}`),
+  cycles: () => api.get('/performance/cycles'),
+  startCycle: name => api.post('/performance/cycles', { name }),                          // HR, Admin
+  plans: () => api.get('/performance/plans'),
+  addPlan: body => api.post('/performance/plans', body),
+  planCheckin: (id, note) => api.post(`/performance/plans/${enc(id)}/checkins`, { note }),
+  planOutcome: (id, outcome, note) => api.post(`/performance/plans/${enc(id)}/outcome`, { outcome, note }),
+  development: () => api.get('/performance/development'),
+  addDevelopment: body => api.post('/performance/development', body),
+  developmentStatus: (id, status) => api.patch(`/performance/development/${enc(id)}`, { status }),
 };
 
 /* /api/reports – HR reports (CSV from the server), KPIs, scheduled report emails (HR, Admin) */

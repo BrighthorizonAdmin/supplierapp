@@ -16,6 +16,7 @@ import ClaimsPage from './pages/Claims/ClaimsPage.jsx';
 import OnboardingPage from './pages/Onboarding/OnboardingPage.jsx';
 import AssetsPage from './pages/Assets/AssetsPage.jsx';
 import ReportsPage from './pages/Reports/ReportsPage.jsx';
+import PerformancePage from './pages/Performance/PerformancePage.jsx';
 import OfferPage from './pages/Careers/OfferPage.jsx';
 import DashboardPage from './pages/Dashboard/DashboardPage.jsx';
 import AttendancePage from './pages/Attendance/AttendancePage.jsx';
@@ -93,6 +94,7 @@ export const router = createHashRouter([
       { path: 'hr-onboard', handle: { nav: 'hr-onboard' }, element: <Guard id="hr-onboard"><OnboardingPage /></Guard> },
       { path: 'hr-assets', handle: { nav: 'hr-assets' }, element: <Guard id="hr-assets"><AssetsPage /></Guard> },
       { path: 'hr-reports', handle: { nav: 'hr-reports' }, element: <Guard id="hr-reports"><ReportsPage /></Guard> },
+      { path: 'hr-perf', handle: { nav: 'hr-perf' }, element: <Guard id="hr-perf"><PerformancePage /></Guard> },
       { path: 'hr-docs', handle: { nav: 'hr-docs' }, element: <Docs /> },
       { path: 'hr-announce', handle: { nav: 'hr-announce' }, element: <Guard id="hr-announce"><AnnouncementsPage /></Guard> },
       { path: 'hr-leave', handle: { nav: 'hr-leave' }, element: <LeavePage /> },

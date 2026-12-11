@@ -49,7 +49,7 @@ export const HR_NAV = [
   { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-docs', 'Documents', 'folder-lock'], ['hr-assets', 'Assets', 'laptop']] },
   { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane'], ['hr-timesheets', 'Timesheets', 'timer'], ['hr-shifts', 'Shifts', 'calendar-clock'], ['hr-holidays', 'Holidays', 'calendar-days']] },
   { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet'], ['hr-claims', 'Reimbursements', 'receipt']] },
-  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'user-plus'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-exit', 'Resignation', 'door-open']] },
+  { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'user-plus'], ['hr-perf', 'Performance', 'target'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-exit', 'Resignation', 'door-open']] },
   { s: 'Engage', i: [['hr-announce', 'Announcements', 'megaphone'], ['hr-helpdesk', 'Helpdesk', 'life-buoy']] },
   { s: 'Control', i: [['hr-settings', 'Settings', 'settings'], ['hr-data', 'Data & security', 'database']] }
 ];
@@ -74,7 +74,7 @@ export const HR_ACCESS = {
 };
 export const TITLES = {
   'hr-dashboard': 'Dashboard', 'hr-employees': 'Employees', 'hr-org': 'Org chart', 'hr-attendance': 'Attendance', 'hr-leave': 'Leave',
-  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-claims': 'Reimbursements', 'hr-onboard': 'Onboarding', 'hr-assets': 'Assets', 'hr-reports': 'Reports', 'hr-docs': 'Documents',
+  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-claims': 'Reimbursements', 'hr-onboard': 'Onboarding', 'hr-assets': 'Assets', 'hr-reports': 'Reports', 'hr-perf': 'Performance', 'hr-docs': 'Documents',
   'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'admin-access': 'Users & access',
   'hr-recruit': 'Recruitment',
   'hr-exit': 'Resignation', 'hr-data': 'Data & security', 'hr-settings': 'Settings', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets'
