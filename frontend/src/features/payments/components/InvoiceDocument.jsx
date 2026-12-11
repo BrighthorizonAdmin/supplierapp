@@ -18,11 +18,7 @@ function numberToWords(num) {
     if (n < 10000000) return convert(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 ? ' ' + convert(n % 100000) : '');
     return convert(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 ? ' ' + convert(n % 10000000) : '');
   }
-  const rupees = Math.floor(num);
-  const paise = Math.round((num - rupees) * 100);
-  let result = convert(rupees) + ' Rupees';
-  if (paise > 0) result += ' and ' + convert(paise) + ' Paise';
-  return result + ' Only';
+  return convert(Math.round(num)) + ' Rupees';
 }
 
 /**
@@ -163,63 +159,56 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
     style={{ fontFamily: 'Arial, sans-serif', fontSize: '13px', border: '1px solid #ccc' }}>
 
     {/* Header */}
-    <div style={{ padding: '8px 24px 12px', borderBottom: '2px solid #1a56a0' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+    <div style={{ padding: '8px 0 0' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 24px 8px', borderBottom: '2px solid #1a56a0' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '20px', fontWeight: 'bold' }}>TAX INVOICE</span>
+          <span style={{ fontSize: '16px', fontWeight: 'bold' }}>TAX INVOICE</span>
           <span style={{ border: '1px solid #666', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 'bold' }}>ORIGINAL FOR RECIPIENT</span>
         </div>
         <div style={{ color: '#666', fontSize: '12px', fontStyle: 'italic' }}>One Stop For Billing Solutions</div>
       </div>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px' }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', padding: '16px 24px 12px' }}>
         <div style={{ width: '60px', height: '60px', background: '#1a56a0', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <span style={{ color: 'white', fontWeight: 'bold', fontSize: '24px' }}>{COMPANY.name?.charAt(0) || 'C'}</span>
+          <span style={{ color: 'white', fontWeight: 'bold', fontStyle: 'italic', fontSize: '32px' }}>{COMPANY.name?.charAt(0) || 'C'}</span>
         </div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '20px', fontWeight: 'bold', color: '#1a56a0' }}>{COMPANY.name}</div>
+          <div style={{ fontSize: '22px', fontWeight: 'bold', color: '#1a56a0' }}>{COMPANY.name}</div>
           {COMPANY.address && <div style={{ fontSize: '11px', color: '#444', marginTop: '3px' }}>{COMPANY.address}</div>}
-          <div style={{ fontSize: '11px', color: '#444', marginTop: '6px' }}>
+          <div style={{ fontSize: '11px', color: '#444', marginTop: '8px' }}>Sales</div>
+          <div style={{ fontSize: '11px', color: '#444', marginTop: '8px' }}>
             {COMPANY.mobile && <span>Mobile: {COMPANY.mobile}</span>}
             {COMPANY.gstin && <span style={{ margin: '0 12px' }}>GSTIN: {COMPANY.gstin}</span>}
             {COMPANY.pan && <span>PAN Number: {COMPANY.pan}</span>}
           </div>
           <div style={{ fontSize: '11px', color: '#444', marginTop: '3px' }}>
             {COMPANY.email && <span>Email: {COMPANY.email}</span>}
-            {COMPANY.website && <span style={{ marginLeft: '12px' }}>Website: {COMPANY.website}</span>}
           </div>
         </div>
       </div>
     </div>
 
     {/* Invoice metadata */}
-    <div style={{ display: 'flex', alignItems: 'center', borderBottom: '2px solid #1a56a0', background: '#f7f8fc', padding: '9px 16px', gap: '12px', flexWrap: 'wrap' }}>
-      <div style={{ flex: '1 1 190px' }}><strong>Invoice No.:</strong> <span>{inv.invoiceNumber}</span></div>
-      {inv.orderId?.orderNumber && <div style={{ flex: '1 1 150px' }}><strong>Order No.:</strong> <span>{inv.orderId.orderNumber}</span></div>}
-      {inv.quoteNumber && <div style={{ flex: '1 1 170px' }}><strong>Quote No.:</strong> <span>{inv.quoteNumber}</span></div>}
-      <div style={{ flex: '1 1 150px' }}><strong>Invoice Date:</strong> <span>{fmtDt(inv.invoiceDate)}</span></div>
-      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '16px', padding: '4px 12px', fontWeight: 'bold', fontSize: '12px' }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
+    <div style={{ display: 'flex', alignItems: 'center', borderBottom: '2px solid #1a56a0', background: '#f7f8fc', padding: '9px 16px', gap: '12px' }}>
+      <div style={{ flex: 1, minWidth: 0 }}><strong>Invoice No.:</strong> <span>{inv.invoiceNumber || '—'}</span></div>
+      <div style={{ flex: 1, minWidth: 0 }}><strong>Quote No.:</strong> <span>{inv.quoteNumber || '—'}</span></div>
+      <div style={{ flex: 1, minWidth: 0 }}><strong>Invoice Date:</strong> <span>{fmtDt(inv.invoiceDate)}</span></div>
+      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '16px', padding: '4px 12px', fontWeight: 'bold', fontSize: '12px', flexShrink: 0 }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
     </div>
 
     {/* Bill To / Ship To / Warranty / Salesman */}
     <div style={{ display: 'flex', borderBottom: '1px solid #1a56a0' }}>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRight: '1px solid #ccc' }}>
         <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>BILL TO</div>
-        <div style={{ fontWeight: 'bold' }}>{custName}</div>
-        {custPhone && <div style={{ fontSize: '11px', color: '#444' }}>Mobile: {custPhone}</div>}
-        {billAddress && <div style={{ fontSize: '11px', color: '#444' }}>{billAddress}</div>}
-        {billGST && <div style={{ fontSize: '11px', color: '#444' }}>GSTIN: {billGST}</div>}
-        {inv.shippingAddress?.state && <div style={{ fontSize: '11px', color: '#444' }}>Place of Supply: {inv.shippingAddress.state}</div>}
+        <div style={{ fontWeight: 'bold' }}>{custName || '—'}</div>
+        <div style={{ fontSize: '11px', color: '#444' }}>GSTIN: {billGST || '—'}</div>
+        <div style={{ fontSize: '11px', color: '#444' }}>Mobile: {custPhone || '—'}</div>
+        <div style={{ fontSize: '11px', color: '#444' }}>{billAddress || '—'}</div>
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRight: '1px solid #ccc' }}>
         <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>SHIP TO</div>
-        {shipLines.length > 0 ? (
-          <>
-            {ship.label && <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{ship.label}</div>}
-            {shipLines.map((l, i) => <div key={i} style={{ fontSize: '11px', color: '#444' }}>{l}</div>)}
-          </>
-        ) : billAddress ? (
-          <div style={{ fontSize: '11px', color: '#444' }}>{billAddress}</div>
-        ) : null}
+        {ship.label && <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{ship.label}</div>}
+        {shipLines.map((l, i) => <div key={i} style={{ fontSize: '11px', color: '#444' }}>{l}</div>)}
+        {!ship.label && !shipLines.length && <div style={{ fontSize: '11px', color: '#444' }}>{billAddress || '—'}</div>}
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRight: '1px solid #ccc' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
@@ -228,7 +217,8 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
         </div>
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px' }}>
-        {!isB2C && <><div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>SALESMAN</div><div style={{ fontSize: '12px' }}>{inv.salesmanName || '—'}</div></>}
+        <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>SALESMAN</div>
+        <div style={{ fontSize: '12px' }}>{inv.salesmanName || '—'}</div>
       </div>
     </div>
 
@@ -237,12 +227,12 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
         <thead>
           <tr style={{ background: '#eef2fa', borderBottom: '2px solid #1a56a0' }}>
-            <th style={{ padding: '8px 8px', textAlign: 'left', fontWeight: 'bold', width: '39%' }}>ITEMS</th>
-            <th style={{ padding: '8px 6px', textAlign: 'center', fontWeight: 'bold', width: '11%' }}>HSN</th>
-            <th style={{ padding: '8px 6px', textAlign: 'center', fontWeight: 'bold', width: '10%' }}>QTY.</th>
-            <th style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 'bold', width: '13%' }}>RATE</th>
-            <th style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 'bold', width: '13%' }}>TAX</th>
-            <th style={{ padding: '8px 8px', textAlign: 'right', fontWeight: 'bold', width: '14%' }}>AMOUNT</th>
+            <th style={{ padding: '8px 8px', textAlign: 'left', fontWeight: 'bold', width: '38%' }}>ITEMS</th>
+            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '11%' }}>HSN</th>
+            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '9%' }}>QTY.</th>
+            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '12%' }}>RATE</th>
+            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '13%' }}>TAX</th>
+            <th style={{ padding: '8px 8px', textAlign: 'left', fontWeight: 'bold', width: '17%' }}>AMOUNT</th>
           </tr>
         </thead>
         <tbody>
@@ -251,21 +241,23 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
             const taxAmt = item.taxAmount != null
               ? +item.taxAmount
               : +(base * (item.taxRate || 0) / 100).toFixed(2);
-            // Row amount is pre-tax — tax is added once, in the summary below
+            // lineTotal includes tax; fall back to the computed taxable amount plus tax.
             const lineTotal = item.lineTotal != null ? +item.lineTotal : base + taxAmt;
             return (
               <tr key={i} style={{ borderBottom: '1px solid #ddd' }}>
                 <td style={{ padding: '10px 8px', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>
-                  <div style={{ fontWeight: 'bold' }}>{item.productName}</div>
+                  <div>{item.productName}</div>
                   {item.productCode && <div style={{ fontSize: '11px', color: '#666' }}>SKU: {item.productCode}</div>}
                   {item.description && <div style={{ fontSize: '11px', color: '#666' }}>{item.description}</div>}
                   {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
-                    <div style={{ fontSize: '11px', color: '#444', marginTop: '4px' }}>
-                      <strong>Serial No:</strong> {item.serialNumbers.join(', ')}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
+                      {item.serialNumbers.map((serial, serialIndex) => (
+                        <span key={serialIndex} style={{ fontSize: '10px', fontWeight: 'bold', color: '#1a56a0', background: '#f0f6ff', border: '1px solid #b8d2f3', borderRadius: '4px', padding: '2px 6px' }}>{serial}</span>
+                      ))}
                     </div>
                   )}
                 </td>
-                <td style={{ padding: '10px 6px', textAlign: 'center', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>{item.hsnCode || '—'}</td>
+                <td style={{ padding: '10px 6px', textAlign: 'center', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>{item.hsnCode || ''}</td>
                 <td style={{ padding: '10px 6px', textAlign: 'center', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>{item.quantity} {item.unit || 'PCS'}</td>
                 <td style={{ padding: '10px 6px', textAlign: 'right', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>
                   {item.unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -289,7 +281,6 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
             <td style={{ padding: '8px 6px', textAlign: 'center', fontWeight: 'bold', borderRight: '1px solid #e5e5e5' }}>
               {inv.lineItems?.reduce((s, i) => s + i.quantity, 0) || 0}
             </td>
-            <td style={{ borderRight: '1px solid #e5e5e5' }}></td>
             <td style={{ borderRight: '1px solid #e5e5e5' }}></td>
             <td style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 'bold', borderRight: '1px solid #e5e5e5' }}>
               ₹{gstRows.reduce((sum, row) => sum + row.amount, 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -348,7 +339,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
 
     {/* Bank Details + Tax Summary */}
     <div style={{ display: 'flex', borderTop: '1px solid #ccc', marginTop: '0' }}>
-      <div style={{ flex: 1.4, padding: '12px 16px', borderRight: '2px solid #1a56a0' }}>
+      <div style={{ flex: 1.8, padding: '12px 16px', borderRight: '2px solid #1a56a0' }}>
         <div style={{ fontWeight: 'bold', marginBottom: '6px', fontSize: '12px' }}>BANK DETAILS</div>
         <table style={{ fontSize: '11px', width: '100%' }}>
           <tbody>
@@ -386,7 +377,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
             )}
             <tr style={{ borderTop: '2px solid #333', fontWeight: 'bold' }}>
               <td style={{ paddingTop: '6px', paddingBottom: '4px' }}>Total Amount</td>
-              <td style={{ paddingTop: '6px', paddingBottom: '4px', textAlign: 'right' }}>₹{(+inv.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
+              <td style={{ paddingTop: '6px', paddingBottom: '4px', textAlign: 'right' }}>₹{(+inv.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
             </tr>
             {returnInfo && totalRefund > 0 && (
               <>
@@ -406,14 +397,12 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
             )}
             <tr>
               <td style={{ paddingBottom: '4px', color: '#444' }}>Received Amount</td>
-              <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{(+inv.amountPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
+              <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{(+inv.amountPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
             </tr>
-            {!isPaid && (+inv.amountPaid || 0) < (+inv.totalAmount || 0) && (
-              <tr style={{ fontWeight: 'bold' }}>
-                <td>Balance</td>
-                <td style={{ textAlign: 'right' }}>₹{(+inv.balance || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}</td>
-              </tr>
-            )}
+            <tr>
+              <td style={{ paddingBottom: '4px', color: '#444' }}>Balance</td>
+              <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            </tr>
             {!isPaid && (!isB2C && inv.dueDate) ? (
               <tr>
                 <td style={{ paddingBottom: '4px', color: '#444' }}>Due Date</td>
@@ -433,7 +422,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
     <div style={{ borderTop: '1px solid #ccc', display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', padding: '12px 16px 16px' }}>
       <div style={{ textAlign: 'right' }}>
         <div style={{ fontSize: '11px', color: '#666' }}>AUTHORISED SIGNATORY FOR</div>
-        <div style={{ fontSize: '12px', fontWeight: 'bold', marginTop: '32px' }}>{SIGNATORY_NAME}</div>
+        <div style={{ fontSize: '12px', fontWeight: 'bold', marginTop: '40px' }}>{SIGNATORY_NAME}</div>
       </div>
     </div>
 
