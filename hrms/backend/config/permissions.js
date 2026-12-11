@@ -6,6 +6,11 @@
 const ROLES = ['ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'];
 const MODULES = [
   // modules added with Users & access: can be switched off per role (never for Admin)
+  { key: 'shifts', label: 'Shifts', section: 'Time', gate: true, levels: { ADMIN: 'Full', HR: 'Full', MANAGER: 'Team roster · request change', EMPLOYEE: 'Own roster · request change' } },
+  { key: 'claims', label: 'Reimbursements', section: 'Pay', gate: true, levels: { ADMIN: 'All · approve · pay', HR: 'All · approve · pay', MANAGER: 'Own · approve team', EMPLOYEE: 'Own' } },
+  { key: 'onboarding', label: 'Onboarding', section: 'Talent', gate: true, levels: { ADMIN: 'Full', HR: 'Full', MANAGER: 'Own joiners · own items', EMPLOYEE: '—' } },
+  { key: 'assets', label: 'Assets', section: 'People', gate: true, levels: { ADMIN: 'Full', HR: 'Who holds what · view', MANAGER: '—', EMPLOYEE: 'Own · request' } },
+  { key: 'performance', label: 'Performance', section: 'Talent', gate: true, levels: { ADMIN: 'Full · start cycles', HR: 'Full · start cycles', MANAGER: 'Team goals, reviews, plans', EMPLOYEE: 'Own goals, self-assessment, own plans' } },
   { key: 'holidays', label: 'Holidays', section: 'Time', gate: true, levels: { ADMIN: 'Full', HR: 'Full', MANAGER: 'View · optional holiday', EMPLOYEE: 'View · optional holiday' } },
   { key: 'payroll', label: 'Payroll', section: 'Pay', gate: true, levels: { ADMIN: 'Full · Finance approval · bank file', HR: 'Prepare · HR review', MANAGER: 'Own payslips', EMPLOYEE: 'Own payslips' } },
   { key: 'recruitment', label: 'Recruitment', section: 'Talent', gate: true, levels: { ADMIN: 'Full · approve requisitions', HR: 'Full', MANAGER: 'Own openings · feedback · requisitions', EMPLOYEE: '—' } },

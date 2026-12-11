@@ -22,6 +22,7 @@ recruitment.get('/jobs', a(R.listJobs));
 recruitment.post('/jobs', HR, a(R.createJob));
 recruitment.get('/jobs/:jobId', a(R.getJob));
 recruitment.put('/jobs/:jobId', HR, a(R.updateJob));
+recruitment.put('/jobs/:jobId/post', HR, a(R.updatePost));                 // job post: description, channels, publish/unpublish
 recruitment.post('/requisitions', a(R.createRequisition));
 recruitment.post('/requisitions/:jobId/approve', authorize('ADMIN'), a(R.approveRequisition));
 recruitment.post('/requisitions/:jobId/reject', authorize('ADMIN'), a(R.rejectRequisition));
@@ -36,6 +37,7 @@ recruitment.post('/candidates/:candId/interviews', HR, a(R.scheduleInterview));
 recruitment.post('/candidates/:candId/offer', HR, a(R.makeOffer));
 recruitment.post('/candidates/:candId/offer/decline', HR, a(R.declineOffer));
 recruitment.post('/candidates/:candId/offer/accept', HR, a(R.acceptOffer));
+recruitment.post('/candidates/:candId/offer/link', HR, a(R.offerLink));        // new candidate accept link (HR-105)
 recruitment.post('/interviews/:interviewId/feedback', a(R.feedback));
 
 module.exports = { recruitment };

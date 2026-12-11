@@ -27,7 +27,7 @@ export function durationLabel(start, end) {
 
 const LOGO = `<div class="logo"><svg width="58" height="48" viewBox="0 0 58 48" aria-hidden="true"><path d="M0 2h24l-9 22H0z" fill="#4fc3e8"/><path d="M15 24 24 2h12a11 11 0 0 1 7.5 19A12.5 12.5 0 0 1 35 46H2z" fill="#25225e"/></svg><div><div class="lw">BHAVE</div><div class="lt">TECHNOLOGIES</div></div></div>`;
 
-function page(title, body) {
+export function page(title, body) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page{size:A4;margin:18mm 20mm}
 body{font:14.5px/1.55 Calibri,Carlito,'Segoe UI',Arial,sans-serif;color:#111;max-width:720px;margin:32px auto;padding:0 20px}
@@ -75,4 +75,22 @@ export function openLetter(html, file) {
   const w = window.open(url, '_blank');
   if (!w) { const a = document.createElement('a'); a.href = url; a.download = file; document.body.appendChild(a); a.click(); a.remove(); }
   return url;
+}
+
+// full and final settlement statement: x = the exit record, e = the employee, est = the server's estimate (or null)
+export function fnfStatementHTML(x, e, est) {
+  const row = (a, v, b) => `<tr${b ? ' class="tot"' : ''}><td>${esc(a)}</td><td class="r">₹${money(v)}</td></tr>`;
+  const lines = est && est.lines ? est.lines : [];
+  const today = new Date(); const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const fnf = x.fnf || {};
+  const body = `<style>table.st{width:100%;border-collapse:collapse;margin:8px 0 18px}table.st td{padding:7px 4px;border-bottom:1px solid #ddd}table.st .r{text-align:right;font-variant-numeric:tabular-nums}table.st tr.tot td{font-weight:700;border-top:2px solid #25225e;border-bottom:0}.kv td{padding:3px 12px 3px 0}h2{font:700 19px Arial,sans-serif;color:#25225e;margin:0 0 14px}</style>
+<div class="meta"><span></span><span>Date: ${letterDate(iso)}</span></div>
+<h2>Full and Final Settlement Statement</h2>
+<table class="kv"><tr><td>Employee</td><td><b>${esc(x.name)}</b>${e.id ? ` (${esc(e.id)})` : ''}</td></tr><tr><td>Designation</td><td>${esc(x.des || e.des || '')}</td></tr><tr><td>Department</td><td>${esc(x.dep || e.dep || '')}</td></tr>${e.doj ? `<tr><td>Date of joining</td><td>${letterDate(e.doj)}</td></tr>` : ''}${x.lwd ? `<tr><td>Last working day</td><td>${letterDate(x.lwd)}</td></tr>` : ''}<tr><td>Separation</td><td>${esc(x.type || 'Resignation')}</td></tr></table>
+${lines.length ? `<table class="st"><tr><td><b>Component</b></td><td class="r"><b>Amount</b></td></tr>${lines.map(([a, v]) => row(a, v)).join('')}${row('Calculated total', est.total, true)}</table>` : ''}
+<table class="st">${fnf.amt || (est && est.total) ? row('Net settlement payable', fnf.amt || est.total, true) : '<tr class="tot"><td>Net settlement payable</td><td class="r">To be confirmed by HR</td></tr>'}</table>
+<p>Status: <b>${esc(fnf.status || 'Not started')}</b>.${est && est.note ? ` ${esc(est.note)}` : ''}</p>
+<p>I confirm that I have received the above amount in full and final settlement of all my dues from ${esc(COMPANY.name)}, and that I have no further claims against the company.</p>
+<div class="sign"><div><p>For ${esc(COMPANY.name)}</p><div class="line">Authorised signatory (HR)</div></div><div><div class="line">${esc(x.name)}<br>Signature &amp; date</div></div></div>`;
+  return page(`Full and final settlement · ${x.name}`, body);
 }

@@ -66,6 +66,16 @@ const userSchema = new mongoose.Schema(
     },
     passwordChangedAt: Date,
     lastLoginAt: Date,
+    // Limits for this one person on top of their role (Users & access › Access for one person). Never used for Admin.
+    restrictions: {
+      screensOff: { type: [String], default: [] }, // screen ids from config/screens.js
+      loginHours: { type: { _id: false, days: [String], from: String, to: String }, default: null }, // null = any time
+      devices: {
+        trustedOnly: { type: Boolean, default: false }, // only devices marked allowed may sign in
+        known: [{ _id: false, id: String, label: String, firstSeen: Date, lastSeen: Date, allowed: Boolean, allowedBy: String }],
+      },
+      updatedByName: String, updatedAt: Date,
+    },
     invitedAt: Date,
     invitedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

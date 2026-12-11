@@ -15,7 +15,7 @@ import { navigate } from '../utils/nav.js';
 export const homeRoute = () => (store.role === 'employee' ? '/hr-me' : '/hr-dashboard');
 
 // modules Admin switched off for this role (Users & access) and the inactivity sign-out time, as the server says
-function applyMe(d) { setData({ modulesOff: d.modulesOff || [], settings: { ...getDB().settings, idle: d.sessionIdleMinutes || 30 } }); }
+function applyMe(d) { setData({ modulesOff: d.modulesOff || [], screensOff: d.screensOff || [], settings: { ...getDB().settings, idle: d.sessionIdleMinutes || 30 } }); }
 
 export async function restoreSession() {
   try {

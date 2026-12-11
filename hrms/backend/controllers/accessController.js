@@ -219,3 +219,88 @@ exports.setPolicy = async (req, res) => {
   await S.audit(req, 'Access', `Sign out after inactivity: ${was} → ${v} minutes`, 'SESSIONS');
   ok(res, { message: `Sessions now end after ${v} minutes of inactivity` });
 };
+
+/* ───────────── limits for one person (screens, login hours, devices) ───────────── */
+const mongoose = require('mongoose');
+const { screensFor, SCREENS } = require('../config/screens');
+const { DOW } = require('../services/loginRules');
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const restrictionsOut = u => {
+  const r = u.restrictions || {};
+  return {
+    screensOff: r.screensOff || [], loginHours: r.loginHours && r.loginHours.days && r.loginHours.days.length ? { days: r.loginHours.days, from: r.loginHours.from, to: r.loginHours.to } : null,
+    devices: { trustedOnly: !!(r.devices && r.devices.trustedOnly), known: ((r.devices && r.devices.known) || []).slice().reverse().map(d => ({ id: d.id, label: d.label, firstSeen: d.firstSeen, lastSeen: d.lastSeen, allowed: !!d.allowed, allowedBy: d.allowedBy || '' })) },
+    screens: screensFor(u.role).map(id => ({ id, label: SCREENS[id].label })), updatedBy: r.updatedByName || '', updatedAt: r.updatedAt || null,
+  };
+};
+async function loadTarget(req, res) {
+  const id = String(req.params.userId || '');
+  const u = mongoose.Types.ObjectId.isValid(id) ? await User.findById(id) : null;
+  if (!u) { T.fail(res, 404, 'User not found'); return null; }
+  return u;
+}
+
+/** GET /api/access/users/:userId/restrictions (Admin) */
+exports.getRestrictions = async (req, res) => {
+  const u = await loadTarget(req, res); if (!u) return;
+  ok(res, { item: restrictionsOut(u) });
+};
+
+/** PUT /api/access/users/:userId/restrictions (Admin) { screensOff, loginHours: { days, from, to } | null, devices: { trustedOnly } } */
+exports.setRestrictions = async (req, res) => {
+  const u = await loadTarget(req, res); if (!u) return;
+  if (u.role === 'ADMIN') return T.fail(res, 409, 'Admin accounts are never limited.');
+  const b = req.body || {}, errs = [], set = {}, changed = [];
+  if (b.screensOff !== undefined) {
+    const allowed = screensFor(u.role);
+    if (!Array.isArray(b.screensOff) || b.screensOff.length > 30 || !b.screensOff.every(x => typeof x === 'string')) errs.push(['screensOff', 'A list of screen ids']);
+    else {
+      const bad = b.screensOff.filter(x => !allowed.includes(x));
+      if (bad.length) errs.push(['screensOff', `Not a screen this ${u.role.toLowerCase()} can open: ${bad.join(', ')}`]);
+      else { set['restrictions.screensOff'] = [...new Set(b.screensOff)]; changed.push(`screens off: ${set['restrictions.screensOff'].map(x => SCREENS[x].label).join(', ') || 'none'}`); }
+    }
+  }
+  if (b.loginHours !== undefined) {
+    const h = b.loginHours;
+    if (h === null) { set['restrictions.loginHours'] = null; changed.push('login hours: any time'); }
+    else if (typeof h !== 'object' || !Array.isArray(h.days) || !h.days.length || !h.days.every(d => DOW.includes(d))) errs.push(['loginHours.days', 'Days: Mon to Sun, at least one']);
+    else if (!HM.test(String(h.from)) || !HM.test(String(h.to))) errs.push(['loginHours.from', 'Times like 08:00']);
+    else if (h.from >= h.to) errs.push(['loginHours.to', 'The end time must be after the start time']);
+    else {
+      const days = DOW.slice(1).concat('Sun').filter(d => h.days.includes(d));
+      set['restrictions.loginHours'] = { days, from: h.from, to: h.to }; changed.push(`login hours: ${days.join(', ')} ${h.from}–${h.to}`);
+    }
+  }
+  if (b.devices !== undefined) {
+    if (!b.devices || typeof b.devices.trustedOnly !== 'boolean') errs.push(['devices.trustedOnly', 'true or false']);
+    else { set['restrictions.devices.trustedOnly'] = b.devices.trustedOnly; changed.push(`approved devices only: ${b.devices.trustedOnly ? 'on' : 'off'}`); }
+  }
+  if (errs.length) return T.bad(res, errs);
+  if (!changed.length) return ok(res, { message: 'Nothing changed', item: restrictionsOut(u) });
+  set['restrictions.updatedByName'] = await S.actorName(req); set['restrictions.updatedAt'] = new Date();
+  const after = await User.findByIdAndUpdate(u._id, { $set: set }, { new: true });
+  await S.audit(req, 'Access', `Limits for ${u.name}: ${changed.join('; ')}`, u.email);
+  ok(res, { message: `Saved. ${u.name}: ${changed.join('; ')}.`, item: restrictionsOut(after) });
+};
+
+/** POST /api/access/users/:userId/devices/:deviceId/allow (Admin) – a device refused under "approved devices only" */
+exports.allowDevice = async (req, res) => {
+  const u = await loadTarget(req, res); if (!u) return;
+  const by = await S.actorName(req), id = String(req.params.deviceId || '');
+  const done = await User.findOneAndUpdate({ _id: u._id, 'restrictions.devices.known.id': id }, { $set: { 'restrictions.devices.known.$.allowed': true, 'restrictions.devices.known.$.allowedBy': by } }, { new: true });
+  if (!done) return T.fail(res, 404, 'Device not found');
+  const d = done.restrictions.devices.known.find(x => x.id === id);
+  await S.audit(req, 'Access', `Allowed a device for ${u.name}: ${d.label}`, u.email);
+  ok(res, { message: `${d.label} can now sign in as ${u.name}`, item: restrictionsOut(done) });
+};
+
+/** DELETE /api/access/users/:userId/devices/:deviceId (Admin) – forget a device; its sessions are signed out */
+exports.removeDevice = async (req, res) => {
+  const u = await loadTarget(req, res); if (!u) return;
+  const id = String(req.params.deviceId || ''), d = ((u.restrictions && u.restrictions.devices && u.restrictions.devices.known) || []).find(x => x.id === id);
+  if (!d) return T.fail(res, 404, 'Device not found');
+  const done = await User.findByIdAndUpdate(u._id, { $pull: { 'restrictions.devices.known': { id } } }, { new: true });
+  await Session.updateMany({ user: u._id, deviceId: id, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: 'device removed by Admin' } });
+  await S.audit(req, 'Access', `Removed a device for ${u.name}: ${d.label}`, u.email);
+  ok(res, { message: `${d.label} removed. ${done.restrictions.devices.trustedOnly ? 'It needs approval to sign in again.' : ''}`.trim(), item: restrictionsOut(done) });
+};

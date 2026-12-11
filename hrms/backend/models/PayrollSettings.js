@@ -14,6 +14,29 @@ const schema = new mongoose.Schema(
     pf: { enabled: { type: Boolean, default: true }, ratePct: { type: Number, default: 12, min: 0, max: 20 }, wageCeiling: { type: Number, default: 15000, min: 0 }, verified: { type: Boolean, default: false } },
     // Professional tax: monthly slabs per state (gross earnings up to `upTo` → amount; null = above the last limit)
     pt: { slabs: { type: Map, of: [slab], default: undefined }, verified: { type: Boolean, default: false } },
+    // Overtime pay for approved overtime claims of the month: hours × (base ÷ daysDivisor ÷ hoursPerDay) × multiplier.
+    // Defaults follow the common statutory "twice the ordinary rate"; confirm the company policy and set verified.
+    overtime: {
+      enabled: { type: Boolean, default: true }, multiplier: { type: Number, default: 2, min: 1, max: 4 },
+      base: { type: String, enum: ['Gross', 'Basic'], default: 'Gross' }, daysDivisor: { type: Number, default: 26, min: 20, max: 31 },
+      hoursPerDay: { type: Number, default: 8, min: 4, max: 12 }, excludeGrades: { type: [String], default: [] }, verified: { type: Boolean, default: false },
+    },
+    // Employees' State Insurance: covered when monthly gross at the start of the contribution period (Apr–Sep, Oct–Mar) is within
+    // the wage ceiling; coverage lasts to the end of that period. Employee share is not taken when the average daily wage is at
+    // or below lowWagePerDay. Contributions are rounded up to the next rupee.
+    esi: {
+      enabled: { type: Boolean, default: true }, employeeRatePct: { type: Number, default: 0.75, min: 0, max: 10 }, employerRatePct: { type: Number, default: 3.25, min: 0, max: 10 },
+      wageCeiling: { type: Number, default: 21000, min: 0 }, lowWagePerDay: { type: Number, default: 176, min: 0 }, verified: { type: Boolean, default: false },
+    },
+    // Unauthorised absences: "Absent" (1 day) and "Half day" (0.5) attendance on working days without approved leave or an open
+    // correction become loss of pay, only once the month's attendance is locked (payroll step 1).
+    absenceLop: { type: Boolean, default: true },
+    // Gratuity in the full and final settlement: last basic × daysPerYear ÷ divisor × years of service (a part-year of more than
+    // six months counts as a year), for service of at least minYears, up to cap. Defaults follow the Payment of Gratuity Act.
+    gratuity: {
+      enabled: { type: Boolean, default: true }, minYears: { type: Number, default: 5, min: 0, max: 10 }, daysPerYear: { type: Number, default: 15, min: 0, max: 31 },
+      divisor: { type: Number, default: 26, min: 20, max: 31 }, cap: { type: Number, default: 2000000, min: 0 }, verified: { type: Boolean, default: false },
+    },
     // Loss of pay: per-day rate = monthly gross ÷ days in the month
     lopBasis: { type: String, enum: ['Days in month'], default: 'Days in month' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

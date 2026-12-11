@@ -32,6 +32,10 @@ export const employeesApi = {
   history: id => api.get(`/employees/${enc(id)}/history`),
   change: (id, body) => api.post(`/employees/${enc(id)}/changes`, body),
   salaryRevision: (id, body) => api.post(`/employees/${enc(id)}/salary-revisions`, body),
+  salaryStructure: (id, body) => api.put(`/employees/${enc(id)}/salary-structure`, body),   // { basicPct, hraPct, conv, allow: [[name, amt]] }
+  leavePolicy: (id, overrides, note) => api.put(`/employees/${enc(id)}/leave-policy`, { overrides, note }),
+  addNote: (id, text) => api.post(`/employees/${enc(id)}/notes`, { text }),
+  deleteNote: (id, noteId) => api.del(`/employees/${enc(id)}/notes/${enc(noteId)}`),
   probation: (id, dec, note) => api.post(`/employees/${enc(id)}/probation`, { dec, note }),
   bulk: body => api.post('/employees/bulk', body),
   deactivate: (id, reason) => api.post(`/employees/${enc(id)}/deactivate`, { reason }),
@@ -74,6 +78,7 @@ export const exitsApi = {
   withdrawMine: exitId => api.post(`/exits/${enc(exitId)}/withdraw-mine`),
   fnfEstimate: exitId => api.get(`/exits/${enc(exitId)}/fnf-estimate`),                 // HR, Admin
   fnf: (exitId, amount, status) => api.put(`/exits/${enc(exitId)}/fnf`, { amount, status }), // HR, Admin; Paid: Admin
+  changeLwd: (exitId, lwd, reason) => api.put(`/exits/${enc(exitId)}/lwd`, { lwd, reason }),   // HR, Admin; extension or earlier release
 };
 
 /* /api/manager (MANAGER: reporting tree; ADMIN and HR: everyone) */
@@ -154,7 +159,75 @@ export const tasksApi = {
 
 /* /api/shifts (read-only), /api/holidays, /api/offices */
 export const shiftsApi = {
-  list: () => api.get('/shifts'),                                              // read-only: shift definitions used by attendance
+  list: () => api.get('/shifts'),
+  create: body => api.post('/shifts', body),                                   // HR, Admin
+  update: (id, body) => api.put(`/shifts/${enc(id)}`, body),                   // HR, Admin
+  roster: (from, to, query = {}) => api.get('/shifts/roster', { from, to, ...query }),
+  assign: body => api.post('/shifts/assign', body),                            // HR, Admin
+  assignTeam: body => api.post('/shifts/assign-team', body),                   // HR, Admin
+  history: employeeId => api.get(`/shifts/history/${enc(employeeId)}`),
+  requests: query => getAllPages('/shifts/change-requests', query),
+  requestChange: body => api.post('/shifts/change-requests', body),
+  approve: (id, comment) => api.post(`/shifts/change-requests/${enc(id)}/approve`, { comment }), // HR, Admin
+  reject: (id, reason) => api.post(`/shifts/change-requests/${enc(id)}/reject`, { reason }),    // HR, Admin
+  cancel: id => api.post(`/shifts/change-requests/${enc(id)}/cancel`),
+};
+
+/* /api/reports – HR reports (CSV from the server), KPIs, scheduled report emails (HR, Admin) */
+export const reportsApi = {
+  schedules: () => api.get('/reports/schedules'),
+  addSchedule: body => api.post('/reports/schedules', body), // { report, frequency, recipients }
+  stopSchedule: id => api.del(`/reports/schedules/${enc(id)}`),
+  runSchedule: id => api.post(`/reports/schedules/${enc(id)}/run`),
+  attendanceTrend: () => api.get('/reports/attendance-trend'),
+  kpis: () => api.get('/reports/kpis'),
+  download: key => request('GET', `/reports/${enc(key)}.csv`, undefined, { raw: true }),
+};
+
+/* /api/assets – asset register (Admin), who holds what (HR), own assets and requests (everyone) */
+export const assetsApi = {
+  list: query => getAllPages('/assets', query),                                // Admin
+  mine: () => api.get('/assets/mine'),
+  assigned: () => api.get('/assets/assigned'),                                 // Admin, HR (read-only, exit clearance)
+  history: tag => api.get(`/assets/${enc(tag)}/history`),                      // Admin
+  create: body => api.post('/assets', body),                                   // Admin
+  update: (tag, body) => api.put(`/assets/${enc(tag)}`, body),                 // Admin
+  assign: (tag, body) => api.post(`/assets/${enc(tag)}/assign`, body),         // Admin
+  giveBack: (tag, body) => api.post(`/assets/${enc(tag)}/return`, body),       // Admin
+  condition: (tag, body) => api.post(`/assets/${enc(tag)}/condition`, body),   // Admin
+  repaired: tag => api.post(`/assets/${enc(tag)}/repaired`),                   // Admin
+  retire: tag => api.post(`/assets/${enc(tag)}/retire`),                       // Admin
+  request: body => api.post('/assets/requests', body),
+};
+
+/* /api/onboarding – Admin, HR, managers (their joiners) */
+export const onboardingApi = {
+  list: query => getAllPages('/onboarding', query),
+  get: id => api.get(`/onboarding/${enc(id)}`),
+  create: body => api.post('/onboarding', body),                                   // HR, Admin
+  update: (id, body) => api.put(`/onboarding/${enc(id)}`, body),                   // HR, Admin
+  tick: (id, index, done) => api.patch(`/onboarding/${enc(id)}/tasks/${index}`, { done }),
+  complete: (id, createLogin) => api.post(`/onboarding/${enc(id)}/complete`, { createLogin }), // HR, Admin
+};
+
+// Public offer page (no sign-in): the token from the candidate's accept link
+export const publicOffersApi = {
+  get: token => api.get(`/public/offers/${enc(token)}`, undefined, { auth: false }),
+  accept: token => api.post(`/public/offers/${enc(token)}/accept`, {}, { auth: false }),
+  decline: (token, reason) => api.post(`/public/offers/${enc(token)}/decline`, { reason }, { auth: false }),
+};
+
+/* /api/claims – reimbursements */
+export const claimsApi = {
+  policy: () => api.get('/claims/policy'),
+  list: (view, query = {}) => getAllPages('/claims', { view, ...query }),     // view: mine | approve | all
+  get: id => api.get(`/claims/${enc(id)}`),
+  create: formData => request('POST', '/claims', formData),                     // category, date, amount, description + file
+  receipt: id => request('GET', `/claims/${enc(id)}/receipt`, undefined, { raw: true }),
+  withdraw: id => api.post(`/claims/${enc(id)}/withdraw`),
+  approve: (id, comment) => api.post(`/claims/${enc(id)}/approve`, { comment }),
+  reject: (id, reason) => api.post(`/claims/${enc(id)}/reject`, { reason }),
+  pay: (id, month) => api.post(`/claims/${enc(id)}/pay`, { month }),              // HR, Admin
 };
 
 export const holidaysApi = {
@@ -202,6 +275,7 @@ export const recruitmentApi = {
   jobs: query => getAllPages('/recruitment/jobs', query),
   createJob: body => api.post('/recruitment/jobs', body),                                   // HR, Admin
   updateJob: (id, body) => api.put(`/recruitment/jobs/${enc(id)}`, body),                   // HR, Admin
+  updatePost: (id, body) => api.put(`/recruitment/jobs/${enc(id)}/post`, body),             // HR, Admin: { description?, channels?, published? }
   raiseRequisition: body => api.post('/recruitment/requisitions', body),
   approveRequisition: id => api.post(`/recruitment/requisitions/${enc(id)}/approve`),       // Admin
   rejectRequisition: (id, reason) => api.post(`/recruitment/requisitions/${enc(id)}/reject`, { reason }), // Admin
@@ -215,6 +289,8 @@ export const recruitmentApi = {
   makeOffer: (id, body) => api.post(`/recruitment/candidates/${enc(id)}/offer`, body),       // HR, Admin
   declineOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/decline`),          // HR, Admin
   acceptOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/accept`),            // HR, Admin
+  offerLink: id => api.post(`/recruitment/candidates/${enc(id)}/offer/link`),                // HR, Admin: new accept link (token)
+  addNote: (id, text) => api.post(`/recruitment/candidates/${enc(id)}/notes`, { text }),     // HR, Admin, hiring manager · PENDING on the server
 };
 
 /* /api/payroll – HR and Admin run payroll (Finance approval, payment, bank file, settings: Admin); everyone their own payslips */
@@ -226,7 +302,9 @@ export const payrollApi = {
   removeAdjustment: (month, id) => api.del(`/payroll/runs/${enc(month)}/adjustments/${enc(id)}`),
   advance: (month, from) => api.post(`/payroll/runs/${enc(month)}/advance`, { from }),
   register: month => request('GET', `/payroll/runs/${enc(month)}/register`, undefined, { raw: true }),
-  bankFile: month => request('GET', `/payroll/runs/${enc(month)}/bank-file`, undefined, { raw: true }), // Admin
+  bankFile: (month, released) => request('GET', `/payroll/runs/${enc(month)}/bank-file${released ? '?released=1' : ''}`, undefined, { raw: true }), // Admin; released: salaries released after payment
+  hold: (month, employeeId, reason) => api.post(`/payroll/runs/${enc(month)}/holds`, { employeeId, reason }),            // HR, Admin
+  release: (month, employeeId, reason) => api.post(`/payroll/runs/${enc(month)}/holds/${enc(employeeId)}/release`, { reason }),
   myPayslips: () => api.get('/payroll/payslips/mine'),
   payslip: (month, employeeId) => api.get(`/payroll/payslips/${enc(month)}/${enc(employeeId)}`),
   loans: () => api.get('/payroll/loans'),                                                     // HR, Admin
@@ -251,6 +329,9 @@ export const securityApi = {
   retention: () => api.get('/security/retention'),                                           // Admin
   anonymise: (employeeId, confirm) => api.post(`/security/anonymise/${enc(employeeId)}`, { confirm }),
   exports: () => api.get('/security/exports'),                                               // Admin
+  jobs: () => api.get('/security/jobs'),                                                     // Admin: scheduled jobs and recent runs
+  saveJob: (name, body) => api.put(`/security/jobs/${enc(name)}`, body),
+  runJob: name => api.post(`/security/jobs/${enc(name)}/run`),
   importPreview: formData => request('POST', '/employees/import/preview', formData),         // HR, Admin
   importCommit: id => api.post(`/employees/import/${enc(id)}/commit`),
 };
@@ -271,6 +352,11 @@ export const accessApi = {
   setPermission: (module, role, enabled) => api.put('/access/permissions', { module, role, enabled }),
   policy: () => api.get('/access/session-policy'),
   setPolicy: idleMinutes => api.put('/access/session-policy', { idleMinutes }),
+  // one user's own limits: screens switched off for them, devices they may use, hours they may sign in · PENDING on the server
+  restrictions: id => api.get(`/access/users/${enc(id)}/restrictions`),
+  setRestrictions: (id, body) => api.put(`/access/users/${enc(id)}/restrictions`, body),
+  allowDevice: (id, deviceId) => api.post(`/access/users/${enc(id)}/devices/${enc(deviceId)}/allow`),
+  removeDevice: (id, deviceId) => api.del(`/access/users/${enc(id)}/devices/${enc(deviceId)}`),   // { screensOff: [], loginHours: { days: [], from, to } | null, devices: { trustedOnly } }
 };
 
 /* /api/notifications – your own */
@@ -280,3 +366,9 @@ export const notificationsApi = {
   remind: (kind, ref) => api.post('/notifications/remind', { kind, ref }), // Admin, HR, Manager; the server works out who has to act
 };
 
+
+// Public careers page (no sign-in): job list and applying (multipart, with a reCAPTCHA token in "captcha")
+export const careersApi = {
+  jobs: () => api.get('/public/jobs', undefined, { auth: false }),
+  apply: (jobId, formData) => request('POST', `/public/jobs/${enc(jobId)}/apply`, formData, { auth: false }),
+};

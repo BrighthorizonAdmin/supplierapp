@@ -71,6 +71,11 @@ app.use('/api/attendance', managerRoutes.attendance);
 app.use('/api/worklogs', managerRoutes.worklogs);
 app.use('/api/tasks', managerRoutes.tasks);
 app.use('/api/shifts', scheduleRoutes.shifts);
+app.use('/api/claims', require('./routes/claimRoutes').claims); // reimbursements (HR-089)
+app.use('/api/onboarding', require('./routes/onboardingRoutes').onboarding); // joiners (HR-035)
+app.use('/api/assets', require('./routes/assetRoutes').assets); // asset register (HR-113)
+app.use('/api/performance', managerRoutes.performance); // goals, reviews, improvement plans (HR-037/038/039)
+app.use('/api/reports', require('./routes/reportRoutes').reports); // HR reports, KPIs, scheduled report emails (HR-117/118/119)
 app.use('/api/holidays', scheduleRoutes.holidays);
 app.use('/api/offices', scheduleRoutes.offices);
 app.use('/api/announcements', announcementRoutes.announcements);
@@ -80,6 +85,7 @@ app.use('/api/payroll', payrollRoutes.payroll);
 app.use('/api/security', securityRoutes.security);
 app.use('/api/access', accessRoutes.access);
 app.use('/api/notifications', notificationRoutes.notifications);
+app.use('/api/public', require('./routes/publicRoutes').pub); // careers page (no sign-in)
 app.use('/api', (req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
 
 // The React app (built with `npm run build` in ../frontend) is served at http://localhost:5000/.
@@ -118,6 +124,10 @@ app.use((err, req, res, next) => {
 });
 
 connectDB().then(() => {
+  // scheduled reminders, escalations and exit access (services/jobs.js)
+  require('./services/jobs').startJobs().catch(e => console.error('[jobs] could not start:', e.message));
+  // scheduled report emails: due schedules are claimed atomically (nextRunAt), so a restart or a second server never sends twice
+  if (process.env.JOBS_DISABLED !== 'true') require('./controllers/reportController').startScheduler();
   app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`);
     console.log(`Login API:        POST http://localhost:${PORT}/api/auth/login`);

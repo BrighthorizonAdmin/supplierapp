@@ -11,6 +11,12 @@ import LeavePage from './pages/Leave/LeavePage.jsx';
 import DocumentsPage from './pages/Documents/DocumentsPage.jsx';
 import AnnouncementsPage from './pages/Announcements/AnnouncementsPage.jsx';
 import HolidaysPage from './pages/Holidays/HolidaysPage.jsx';
+import ShiftsPage from './pages/Shifts/ShiftsPage.jsx';
+import ClaimsPage from './pages/Claims/ClaimsPage.jsx';
+import OnboardingPage from './pages/Onboarding/OnboardingPage.jsx';
+import AssetsPage from './pages/Assets/AssetsPage.jsx';
+import ReportsPage from './pages/Reports/ReportsPage.jsx';
+import OfferPage from './pages/Careers/OfferPage.jsx';
 import DashboardPage from './pages/Dashboard/DashboardPage.jsx';
 import AttendancePage from './pages/Attendance/AttendancePage.jsx';
 import MyWorkspacePage from './pages/MyWorkspace/MyWorkspacePage.jsx';
@@ -18,9 +24,12 @@ import HelpdeskPage from './pages/Helpdesk/HelpdeskPage.jsx';
 import PayrollPage from './pages/Payroll/PayrollPage.jsx';
 import PayslipPage, { MyPayslip } from './pages/Payroll/PayslipPage.jsx';
 import RecruitmentPage from './pages/Recruitment/RecruitmentPage.jsx';
+import CandidatePage from './pages/Recruitment/CandidatePage.jsx';
 import ExitPage from './pages/Exit/ExitPage.jsx';
 import DataSecurityPage from './pages/DataSecurity/DataSecurityPage.jsx';
 import AccessPage from './pages/Access/AccessPage.jsx';
+import SettingsPage from './pages/Settings/SettingsPage.jsx';
+import CareersPage from './pages/Careers/CareersPage.jsx';
 import { setNavigator } from './utils/nav.js';
 import LoginPage from './pages/Auth/LoginPage.jsx';
 import SelectPage from './pages/Auth/SelectPage.jsx';
@@ -60,6 +69,10 @@ export const router = createHashRouter([
   // the original opens on the sign-in screen when there is no page in the address
   { path: 'login', element: <PublicOnly><LoginPage /></PublicOnly> },
   { path: 'select', element: <RequireAuth><SelectPage /></RequireAuth> },
+  // public: open roles and applications, no sign-in
+  { path: 'careers', element: <CareersPage /> },
+  // public: a candidate's offer, opened from the accept link HR shares
+  { path: 'offer/:token', element: <OfferPage /> },
   {
     element: <RequireAuth><MainLayout /></RequireAuth>,
     children: [
@@ -75,6 +88,11 @@ export const router = createHashRouter([
       { path: 'hr-attendance', handle: { nav: 'hr-attendance' }, element: <Guard id="hr-attendance"><AttendancePage /></Guard> },
       { path: 'hr-helpdesk', handle: { nav: 'hr-helpdesk' }, element: <Guard id="hr-helpdesk"><HelpdeskPage /></Guard> },
       { path: 'hr-holidays', handle: { nav: 'hr-holidays' }, element: <Guard id="hr-holidays"><HolidaysPage /></Guard> },
+      { path: 'hr-shifts', handle: { nav: 'hr-shifts' }, element: <Guard id="hr-shifts"><ShiftsPage /></Guard> },
+      { path: 'hr-claims', handle: { nav: 'hr-claims' }, element: <Guard id="hr-claims"><ClaimsPage /></Guard> },
+      { path: 'hr-onboard', handle: { nav: 'hr-onboard' }, element: <Guard id="hr-onboard"><OnboardingPage /></Guard> },
+      { path: 'hr-assets', handle: { nav: 'hr-assets' }, element: <Guard id="hr-assets"><AssetsPage /></Guard> },
+      { path: 'hr-reports', handle: { nav: 'hr-reports' }, element: <Guard id="hr-reports"><ReportsPage /></Guard> },
       { path: 'hr-docs', handle: { nav: 'hr-docs' }, element: <Docs /> },
       { path: 'hr-announce', handle: { nav: 'hr-announce' }, element: <Guard id="hr-announce"><AnnouncementsPage /></Guard> },
       { path: 'hr-leave', handle: { nav: 'hr-leave' }, element: <LeavePage /> },
@@ -82,10 +100,12 @@ export const router = createHashRouter([
       { path: 'hr-payslip', handle: { nav: 'hr-payroll', title: 'Payslip' }, element: <MyPayslip /> },
       { path: 'hr-payslip/:empId/:ym', handle: { nav: 'hr-payroll', title: 'Payslip' }, element: <PayslipPage /> },
       { path: 'hr-recruit', handle: { nav: 'hr-recruit' }, element: <Guard id="hr-recruit"><RecruitmentPage /></Guard> },
+      { path: 'hr-recruit/candidates/:id', handle: { nav: 'hr-recruit', title: 'Candidate' }, element: <Guard id="hr-recruit"><CandidatePage /></Guard> },
       { path: 'hr-tasks', handle: { nav: 'hr-tasks' }, element: <TasksPage /> },
       { path: 'hr-timesheets', handle: { nav: 'hr-timesheets' }, element: <TimesheetsPage /> },
       { path: 'hr-exit', handle: { nav: 'hr-exit' }, element: <Resignations /> },
       { path: 'hr-data', handle: { nav: 'hr-data' }, element: <Guard id="hr-data"><DataSecurityPage /></Guard> },
+      { path: 'hr-settings', handle: { nav: 'hr-settings' }, element: <Guard id="hr-settings"><SettingsPage /></Guard> },
       { path: 'admin-access', handle: { nav: 'admin-access' }, element: <Guard id="admin-access"><AccessPage /></Guard> },
       { path: '*', element: <Placeholder /> }
     ]

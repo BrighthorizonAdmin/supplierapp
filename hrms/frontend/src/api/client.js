@@ -87,3 +87,8 @@ export function errorText(err) {
   const list = (err.errors || []).map(e => e.message).filter(Boolean);
   return list.length > 1 ? list.join('. ') : list[0] || err.message || 'Something went wrong';
 }
+
+// A feature whose server part is not there yet answers 404 (route missing) or 501. Screens use this to say so plainly
+// instead of showing a broken page.
+export const serverPending = err => !!err && (err.status === 404 || err.status === 501);
+export const PENDING_TEXT = 'This needs the server update that is still being built. Nothing was saved.';

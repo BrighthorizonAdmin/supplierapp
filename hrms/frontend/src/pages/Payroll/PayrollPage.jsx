@@ -16,6 +16,9 @@ import Icon from '../../components/common/Icon.jsx';
 import Button, { IconButton } from '../../components/common/Button.jsx';
 import { SecLabel } from '../../components/common/misc.jsx';
 import { PayAddModal, LoanModal, StartPayrollModal } from '../../components/modals/PayrollModals.jsx';
+import RejectModal from '../../components/modals/RejectModal.jsx';
+import { payrollApi } from '../../api/services.js';
+import { act } from '../../utils/act.js';
 import { payStep, payDel, payBank, payJournal, payRegister } from './payrollActions.js';
 
 const slip = (empId, ym) => downloadPayslip(empId, ym).then(() => toast('Payslip downloaded. Open it to print or save as PDF')).catch(err => toast(errorText(err)));
@@ -84,26 +87,29 @@ export default function PayrollPage() {
       <Steps r={r} />
       {r.notes && r.notes.length ? <div className="panel p-3.5 mb-3 text-[12px] flex gap-3"><Icon name="triangle-alert" className="w-4 h-4 x-warn shrink-0 mt-0.5" /><div><b className="font-semibold">Before paying, check:</b><ul className="list-disc pl-4 mt-1 text-muted">{r.notes.map(n => <li key={n}>{n}</li>)}</ul></div></div> : null}
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-3">
-        {[['Gross pay', t.g], ['PF (employee)', t.pf], ['Professional tax', t.pt], ['TDS (entered)', t.tds], ['LOP and loan EMIs', t.other], ['Net pay', t.net]].map(([a, b], i) => (
+        {[['Gross pay', t.g], ['PF and ESI (employee)', (t.pf || 0) + (t.esi || 0)], ['Professional tax', t.pt], ['TDS (entered)', t.tds], ['LOP and loan EMIs', t.other], ['Net pay', t.net]].map(([a, b], i) => (
           <div key={a} className={`rounded-[12px] p-4 ${i === 5 ? 'btn-p !h-auto !block' : 'panel'}`}><div className={`text-[11.5px] font-semibold ${i === 5 ? 'opacity-80' : 'text-muted'}`}>{a}</div><div className="font-display text-[15px] font-semibold num mt-1">{inr(b)}</div></div>
         ))}
       </div>
       <div className="grid xl:grid-cols-[1fr_330px] gap-3 items-start">
         <div className="flex flex-col gap-3 min-w-0">
-          <Card title="Employee pay" sub="Click a row to preview the payslip" flush action={<div className="flex items-center gap-2"><Seg uiKey="pay-cols" options={['Summary', 'Breakdown']} value={cols} onChange={setCols} />{admin && r.step >= 4 ? <Button icon="download" onClick={() => payBank(ym)}>Bank file</Button> : null}</div>}>
+          <Card title="Employee pay" sub="Click a row to preview the payslip" flush action={<div className="flex items-center gap-2"><Seg uiKey="pay-cols" options={['Summary', 'Breakdown']} value={cols} onChange={setCols} />{admin && r.step >= 4 ? <Button icon="download" onClick={() => payBank(ym)}>Bank file</Button> : null}{admin && (r.holds || []).some(h => h.afterPayment) ? <Button icon="download" onClick={() => payBank(ym, true)}>Released salaries</Button> : null}</div>}>
             {!people.length ? <EmptyRow>Nobody can be paid this month: nobody has salary information yet.</EmptyRow> : cols === 'Summary' ? (
-              <Table cols={['Employee', 'Paid days', { t: 'Gross', r: 1 }, { t: 'PF', r: 1 }, { t: 'PT', r: 1 }, { t: 'TDS', r: 1 }, { t: 'LOP', r: 1 }, { t: 'Net pay', r: 1 }, '']}>
+              <Table cols={['Employee', 'Paid days', { t: 'Gross', r: 1 }, { t: 'PF', r: 1 }, { t: 'ESI', r: 1 }, { t: 'PT', r: 1 }, { t: 'TDS', r: 1 }, { t: 'LOP', r: 1 }, { t: 'Net pay', r: 1 }, '']}>
                 {people.map(s => (
                   <tr key={s.empId} className={`hover:bg-ink/[.02] cursor-pointer ${s.name === pick ? 'bg-acc/[.05]' : ''}`} onClick={() => setEmp(s.name)}>
                     <Td><div className="flex items-center gap-2.5 whitespace-nowrap"><Avatar name={s.name} className="w-7 h-7 text-[10px]" /><div><div className="font-semibold">{s.name}</div><div className="text-[11px] text-muted font-mono">{s.empId}</div></div></div></Td>
-                    <Td className="num whitespace-nowrap">{s.days}{s.lopDays ? <> <span className="x-warn text-[11px] font-semibold">{s.lopDays} LOP</span></> : null}</Td>
+                    <Td className="num whitespace-nowrap">{s.onHold ? <><Pill tone="warn">On hold</Pill> </> : null}{s.days}{s.lopDays ? <> <span className="x-warn text-[11px] font-semibold">{s.lopDays} LOP</span></> : null}</Td>
                     <Td className="text-right num">{inr(s.gross)}</Td>
                     <Td className="text-right num text-muted">{inr(k(s, 'pf'))}</Td>
+                    <Td className="text-right num text-muted">{k(s, 'esi') ? inr(k(s, 'esi')) : '—'}</Td>
                     <Td className="text-right num text-muted">{inr(k(s, 'pt'))}</Td>
                     <Td className="text-right num text-muted">{k(s, 'tds') ? inr(k(s, 'tds')) : '—'}</Td>
                     <Td className="text-right num text-muted">{k(s, 'lop') ? inr(k(s, 'lop')) : '—'}</Td>
                     <Td className="text-right num font-semibold">{inr(s.net)}</Td>
-                    <Td><span onClick={ev => ev.stopPropagation()}><IconButton icon="download" label="Download payslip" onClick={() => slip(s.empId, ym)} /></span></Td>
+                    <Td><span className="inline-flex gap-1" onClick={ev => ev.stopPropagation()}><IconButton icon="download" label="Download payslip" onClick={() => slip(s.empId, ym)} />{s.onHold
+                      ? <IconButton icon="circle-play" label={`Release ${s.name}'s salary`} onClick={() => openModal(<RejectModal title={`Release ${s.name}'s salary`} submit="Release" onReject={reason => act(() => payrollApi.release(ym, s.empId, reason), { reload: ['payroll'] })} />)} />
+                      : open ? <IconButton icon="circle-pause" label={`Hold ${s.name}'s salary`} onClick={() => openModal(<RejectModal title={`Hold ${s.name}'s salary`} submit="Hold salary" onReject={reason => act(() => payrollApi.hold(ym, s.empId, reason), { reload: ['payroll'] })} />)} /> : null}</span></Td>
                   </tr>))}
               </Table>
             ) : (
@@ -113,7 +119,7 @@ export default function PayrollPage() {
                     <Td><div className="flex items-center gap-2.5 whitespace-nowrap"><Avatar name={s.name} className="w-7 h-7 text-[10px]" /><div><div className="font-semibold">{s.name}</div><div className="text-[11px] text-muted"><span className="font-mono">{s.empId}</span> · {s.des}</div></div></div></Td>
                     <Td className="whitespace-nowrap">{s.dep}</Td>
                     <Td className="text-right num">{inr(basic)}</Td>
-                    <Td className="text-right num" title="HRA, conveyance, special allowance, incentives and bonuses">{inr(s.gross - basic)}</Td>
+                    <Td className="text-right num" title="HRA, conveyance, special allowance, overtime, incentives and bonuses">{inr(s.gross - basic)}</Td>
                     <Td className="text-right num">{inr(s.gross)}</Td>
                     <Td className="text-right num text-muted">{inr(s.g - s.net)}</Td>
                     <Td className="text-right num font-semibold">{inr(s.net)}</Td>

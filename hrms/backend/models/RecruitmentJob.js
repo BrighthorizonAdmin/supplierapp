@@ -16,6 +16,13 @@ const schema = new mongoose.Schema(
     hiringManager: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true, index: true },
     status: { type: String, enum: JOB_STATUSES, required: true, index: true },
     postedOn: String, // YYYY-MM-DD when it went live
+    description: { type: String, trim: true, maxlength: 4000, default: '' }, // shown on the job post and the careers page
+    // the job post: where it is shared; published = listed on the public careers page while the opening is Open
+    post: {
+      published: { type: Boolean, default: true },
+      channels: { type: [String], default: ['Careers page'] },
+      publishedAt: Date, unpublishedAt: Date, updatedByName: String,
+    },
     requisition: {
       raisedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, raisedByEmployee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, raisedByName: String,
       kind: { type: String, enum: ['New position', 'Replacement'] }, justification: { type: String, maxlength: 1000 },

@@ -31,6 +31,8 @@ payroll.post('/runs/:month/adjustments', HR, a(P.addAdjustment));
 payroll.delete('/runs/:month/adjustments/:adjId', HR, a(P.removeAdjustment));
 payroll.post('/runs/:month/advance', HR, a(P.advance));        // steps 4 and 5 are checked as Admin-only inside
 payroll.get('/runs/:month/register', HR, a(P.register));
-payroll.get('/runs/:month/bank-file', ADMIN, a(P.bankFile));
+payroll.get('/runs/:month/bank-file', ADMIN, a(P.bankFile));      // ?released=1: salaries released after payment
+payroll.post('/runs/:month/holds', HR, a(P.hold));
+payroll.post('/runs/:month/holds/:employeeId/release', HR, a(P.release));
 
 module.exports = { payroll };

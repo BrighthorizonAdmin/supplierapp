@@ -62,12 +62,25 @@ const VISIBLE = { public: PUBLIC, team: TEAM, self: SELF, hr: HR };
 
 const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 
-/** MongoDB employee → the page's shape, limited to what this viewer may see. */
-function toClient(emp, level, { managerName = '—', linkedUser } = {}) {
+/** Keeps the last four characters of an identifier: ••••1234. Masked values sent back on save are ignored (see stripMasked). */
+const MASK = '••••';
+const maskId = v => (v ? MASK + String(v).replace(/\s/g, '').slice(-4) : '');
+/** Removes identifier fields that still hold a masked value, so saving a form never writes the mask over the real value. */
+function stripMasked(body) {
+  for (const k of Object.keys(ENC)) if (typeof body[k] === 'string' && body[k].includes(MASK)) delete body[k];
+  return body;
+}
+
+/**
+ * MongoDB employee → the page's shape, limited to what this viewer may see.
+ * maskIds: Aadhaar, PAN, bank account, PF, UAN, ESI and insurance numbers show only their last four characters
+ * (bulk responses; the full value comes from GET /api/employees/:id, which is audit-logged).
+ */
+function toClient(emp, level, { managerName = '—', linkedUser, maskIds = false } = {}) {
   const e = emp.toObject ? emp.toObject({ flattenMaps: true }) : emp;
   const out = { id: e.employeeId, doj: isoDate(e.dateOfJoining), j: monYear(isoDate(e.dateOfJoining)), mgr: managerName || '—' };
   for (const [k, p] of Object.entries(PLAIN)) out[k] = get(e, p) ?? '';
-  for (const [k, p] of Object.entries(ENC)) out[k] = decrypt(get(e, p));
+  for (const [k, p] of Object.entries(ENC)) out[k] = maskIds ? maskId(decrypt(get(e, p))) : decrypt(get(e, p));
   for (const [k, def] of Object.entries(ROWS)) {
     out[k] = (e[def.path] || []).map(r => Object.fromEntries(Object.entries(def.map).map(([ck, mk]) => [ck, r[mk] || ''])));
   }
@@ -197,6 +210,7 @@ function validateEmployee(body, { current = null, masters, isCreate = false }) {
 }
 
 module.exports = {
+  maskId, stripMasked,
   RX, MON, digits, squash, clean, mobileOk, validDate, isoDate, monYear, todayISO,
   PLAIN, ENC, ROWS, JOB_FIELDS, LABEL, VISIBLE, toClient, validateEmployee,
 };

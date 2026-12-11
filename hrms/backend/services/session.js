@@ -31,7 +31,7 @@ async function startSession(req, res, user, { remember, method = 'password' }) {
   const sid = crypto.randomBytes(18).toString('base64url');
   await Session.create({
     _id: sid, user: user._id, method,
-    ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 300),
+    ip: req.ip, userAgent: String(req.headers['user-agent'] || '').slice(0, 300), deviceId: req._deviceId,
     expiresAt: new Date(Date.now() + ttlMs()),
   });
   await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });

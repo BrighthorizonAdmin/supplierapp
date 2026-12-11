@@ -10,6 +10,9 @@ const schema = new mongoose.Schema(
     by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     byName: String,
     decidedAt: Date,
+    decidedVia: { type: String, enum: ['HR', 'Candidate link'] },
+    // candidate accept link: only the SHA-256 of the token is stored; the link works until it expires or the offer is decided
+    link: { hash: { type: String, index: true }, expiresAt: Date, createdAt: Date, openedAt: Date },
   },
   { timestamps: true, collection: 'offers' }
 );

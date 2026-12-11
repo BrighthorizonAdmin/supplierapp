@@ -42,9 +42,33 @@ const KINDS = {
   leave: { run: req => approvals(req, 'LeaveRequest', { first: 'Pending', second: 'Manager approved', word: 'leave request', link: 'hr-leave', icon: 'plane' }) },
   correction: { run: req => approvals(req, 'AttendanceCorrection', { first: 'Pending', second: 'Manager approved', word: 'attendance correction', link: 'hr-attendance', icon: 'clock' }) },
   overtime: { run: req => approvals(req, 'Overtime', { first: 'Pending', word: 'overtime claim', link: 'hr-attendance', icon: 'timer' }) },
+  claim: { run: req => approvals(req, 'Reimbursement', { first: 'Manager approval', second: 'Finance approval', word: 'expense claim', link: 'hr-claims', icon: 'hand-coins' }) },
+  onboarding: { roles: ['ADMIN', 'HR'], module: 'onboarding', async run() {
+    // joiners starting within 7 days whose checklist is still open
+    const soon = T.addDays(T.today(), 7), rows = await M('Onboarding').find({ status: 'In progress', joiningDate: { $lte: soon } }, 'tasks').lean();
+    const n = rows.filter(o => o.tasks.some(t => !t.done)).length, w = new Waiting(); if (n) await w.role('HR', n);
+    return { w, icon: 'user-plus', link: 'hr-onboard', text: k => `Reminder: ${plural(k, 'joiner')} starting within a week with onboarding items open` };
+  } },
+  // HR-038: open reviews of the newest cycle: self-assessments to the employee, manager reviews to the reviewer (or HR)
+  review: { roles: ['ADMIN', 'HR'], module: 'performance', async run() {
+    const c = await M('ReviewCycle').findOne().sort({ createdAt: -1 }).lean(), w = new Waiting();
+    if (!c) return { w, icon: 'clipboard-check', link: 'hr-perf', text: () => '' };
+    const rows = await M('PerformanceReview').find({ cycle: c.name, status: { $in: ['Self-assessment', 'Manager review'] } }, 'employee status reviewer').lean();
+    const people = new Map((await Employee.find({ _id: { $in: rows.flatMap(r => [r.employee, r.reviewer]).filter(Boolean) } }, 'user').lean()).map(e => [String(e._id), e.user]));
+    for (const r of rows) {
+      if (r.status === 'Self-assessment') w.add(people.get(String(r.employee)));
+      else if (r.reviewer && people.get(String(r.reviewer))) w.add(people.get(String(r.reviewer)));
+      else await w.role('HR');
+    }
+    return { w, icon: 'clipboard-check', link: 'hr-perf', text: n => `Reminder: ${plural(n, `${c.name} review`)} waiting for you (${plural(n, 'self-assessment or manager review')})` };
+  } },
   profile: { roles: ['ADMIN', 'HR'], async run() {
     const n = await M('CorrectionRequest').countDocuments({ status: 'Pending' }), w = new Waiting(); if (n) await w.role('HR', n);
     return { w, icon: 'file-pen', link: 'hr-employees', text: k => `Reminder: ${plural(k, 'profile correction')} waiting for HR` };
+  } },
+  shift: { roles: ['ADMIN', 'HR'], module: 'shifts', async run() {
+    const n = await M('ShiftChangeRequest').countDocuments({ status: 'Pending' }), w = new Waiting(); if (n) await w.role('HR', n);
+    return { w, icon: 'calendar-clock', link: 'hr-shifts', text: k => `Reminder: ${plural(k, 'shift change request')} waiting for HR` };
   } },
   requisition: { roles: ['ADMIN'], async run() {
     const n = await M('RecruitmentJob').countDocuments({ status: 'Pending approval' }), w = new Waiting(); if (n) await w.role('ADMIN', n);
@@ -85,18 +109,30 @@ exports.remind = async (req, res) => {
   if (k.module && req.role !== 'ADMIN' && (await offList()).includes(`${k.module}:${req.role}`)) return T.fail(res, 403, 'This module is switched off for your role. Ask your Admin.');
   const ref = T.clean(b.ref, 30).toUpperCase();
   if (k.ref && !ref) return T.bad(res, [['ref', 'Which record?']]);
-  const r = await k.run(req, ref);
-  if (!r) return T.fail(res, 404, 'Nothing open was found for this reminder.');
+  const out = await send(req, b.kind, ref);
+  if (!out) return T.fail(res, 404, 'Nothing open was found for this reminder.');
+  if (!out.others) return ok(res, { sent: 0, message: out.people ? 'Nobody else to remind: this is waiting for you.' : 'Nobody to remind: nothing is open, or the person has no login.' });
+  ok(res, { sent: out.sent, message: out.sent ? `Reminder sent in the app to ${out.sent === 1 ? '1 person' : out.sent + ' people'}` : `Already reminded in the last ${REPEAT_HOURS} hours` });
+};
+
+/**
+ * Sends one reminder kind as `req` (a signed-in user, or the scheduler's system identity). Nobody gets the same text twice
+ * within REPEAT_HOURS. Returns null when nothing is open, else { people, others, sent }.
+ */
+async function send(req, kind, ref = '') {
+  const r = await KINDS[kind].run(req, ref);
+  if (!r) return null;
   const active = new Set((await User.find({ _id: { $in: [...r.w.users.keys()] }, isActive: true }, '_id').lean()).map(u => String(u._id)));
   const people = [...r.w.users].filter(([u]) => active.has(u)), others = people.filter(([u]) => u !== String(req.user._id));
-  if (!others.length) return ok(res, { sent: 0, message: people.length ? 'Nobody else to remind: this is waiting for you.' : 'Nobody to remind: nothing is open, or the person has no login.' });
   const since = new Date(Date.now() - REPEAT_HOURS * 3600000); let sent = 0;
   for (const [user, n] of others) {
     const text = r.text(n).slice(0, 300);
     if (await Notification.exists({ user, text, createdAt: { $gte: since } })) continue;
     sent += await inbox.toUsers([user], { icon: r.icon, text, link: r.link });
   }
-  if (sent) await S.audit(req, 'Reminder', `Sent a ${b.kind} reminder to ${plural(sent, 'person').replace('persons', 'people')}`, ref || b.kind);
-  ok(res, { sent, message: sent ? `Reminder sent in the app to ${sent === 1 ? '1 person' : sent + ' people'}` : `Already reminded in the last ${REPEAT_HOURS} hours` });
-};
+  if (sent) await S.audit(req, 'Reminder', `Sent a ${kind} reminder to ${plural(sent, 'person').replace('persons', 'people')}`, ref || kind);
+  return { people: people.length, others: others.length, sent };
+}
+exports.send = send;
+exports.KINDS = KINDS;
 function ok(res, data) { return res.json({ success: true, ...data }); }

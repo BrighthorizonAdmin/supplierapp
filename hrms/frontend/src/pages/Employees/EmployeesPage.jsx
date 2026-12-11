@@ -18,7 +18,7 @@ import { BulkUpdateModal } from '../../components/modals/EmployeeChangeModals.js
 import { useStore } from '../../store/store.js';
 import { correctionsApi } from '../../api/services.js';
 import { act, submit } from '../../utils/act.js';
-import { DEPTS, EMP_FIELDS, ST_TONE } from '../../data/constants.js';
+import { DEPTS, EMP_FIELDS, ST_TONE, EMP_STATUS, EMP_TYPES } from '../../data/constants.js';
 import { inScope, isHR, canUseTemplates, empDocs, todayStatus } from '../../utils/hr.js';
 import { fmtDY } from '../../utils/format.js';
 import { downloadCSV } from '../../utils/csv.js';
@@ -32,19 +32,23 @@ export default function EmployeesPage() {
   const [dept, setDept] = useState('All');
   const [view, setView] = useState('table');
   const [q, setQ] = useState('');
+  const [office, setOffice] = useState(''), [status, setStatus] = useState(''), [etype, setEtype] = useState('');
   // the tab is in the address (#/hr-employees?tab=documents) so links and the Back button keep it
   const [sp, setSp] = useSearchParams();
   const tab = ['documents', 'resigned'].includes(sp.get('tab')) ? sp.get('tab') : 'list';
   const setTab = k => setSp(k === 'list' ? {} : { tab: k }, { replace: true });
   const resigned = db.exits.filter(x => inScope(x.name)).length;
   const all = db.emp.filter(e => inScope(e.name));
-  const list = all.filter(e => dept === 'All' || e.dep === dept);
+  const list = all.filter(e => (dept === 'All' || e.dep === dept) && (!office || e.loc === office) && (!status || e.st === status) && (!etype || e.type === etype));
+  const uniq = (base, k) => [...new Set([...base, ...all.map(e => e[k])])].filter(Boolean).sort();
+  const filters = [['Office', office, setOffice, uniq((db.offices || []).map(o => o.name || o), 'loc')], ['Status', status, setStatus, uniq(EMP_STATUS, 'st')], ['Type', etype, setEtype, uniq(EMP_TYPES, 'type')]];
+  const filtered = office || status || etype;
   const n = d => all.filter(e => e.dep === d).length;
   const active = all.filter(e => e.st !== 'Exited');
   const open = e => openEmployee(e.id);
   const text = e => [e.name, e.id, e.des, e.dep, e.mgr, e.loc, fmtDY(e.doj), e.st, todayStatus(e)].join(' ');
   const shown = list.filter(e => matches(q, text(e)));
-  const exportCsv = () => { downloadCSV('employees.csv', [['ID', 'Name', 'Role', 'Department', 'Location', 'Reports to', 'Joining date', 'Documents', 'Status', 'Today', 'Email'], ...all.map(e => [e.id, e.name, e.des, e.dep, e.loc, e.mgr, e.doj, empDocs(e).length, e.st, todayStatus(e) || '', e.email])]); toast('Downloaded employees.csv'); };
+  const exportCsv = () => { downloadCSV('employees.csv', [['ID', 'Name', 'Role', 'Department', 'Location', 'Reports to', 'Joining date', 'Documents', 'Status', 'Today', 'Email'], ...list.map(e => [e.id, e.name, e.des, e.dep, e.loc, e.mgr, e.doj, empDocs(e).length, e.st, todayStatus(e) || '', e.email])]); toast('Downloaded employees.csv'); };
 
   const rows = shown.map(e => { const t = todayStatus(e); return (
     <tr key={e.id} className={`hover:bg-ink/[.02] cursor-pointer ${e.st === 'Exited' ? 'opacity-50' : ''}`} onClick={() => open(e)}>
@@ -77,10 +81,12 @@ export default function EmployeesPage() {
         <div className="p-4 flex flex-wrap items-center gap-2 border-b border-line">
           <SearchBox placeholder="Search by name, ID or designation" id="empSearch" value={q} onChange={setQ} />
           <Seg uiKey="emp-dept" options={[[`All ${all.length}`, 'All'], ...[...new Set([...((db.masters && db.masters.departments) || DEPTS), ...all.map(e => e.dep)])].filter(n).map(d => [`${d} ${n(d)}`, d])]} value={dept} onChange={setDept} />
+          {filters.map(([label, v, set, opts]) => <select key={label} aria-label={`Filter by ${label.toLowerCase()}`} className="field !h-8 !w-auto text-[12.5px]" value={v} onChange={ev => set(ev.target.value)}><option value="">{label === 'Status' ? 'All statuses' : `All ${label.toLowerCase()}s`}</option>{opts.map(o => <option key={o} value={o}>{o === 'Exited' ? 'Resigned' : o}</option>)}</select>)}
+          {filtered ? <button type="button" className="btn btn-g !h-8 text-[12px]" onClick={() => { setOffice(''); setStatus(''); setEtype(''); }}><Icon name="x" />Clear</button> : null}
           <span className="flex-1" />
           <Seg uiKey="emp-view" options={[[<Icon key="l" name="list" className="w-4 h-4" />, 'table'], [<Icon key="g" name="layout-grid" className="w-4 h-4" />, 'cards']]} value={view} onChange={setView} />
         </div>
-        {!list.length ? <div className="p-10 text-center text-muted text-[12.5px]">No employees in this department yet.</div> : view === 'cards' ? cards
+        {!list.length ? <div className="p-10 text-center text-muted text-[12.5px]">{filtered ? 'No employees match these filters.' : 'No employees in this department yet.'}</div> : view === 'cards' ? cards
           : <Table cols={['Employee', EMP_FIELDS.des, EMP_FIELDS.dep, EMP_FIELDS.mgr, EMP_FIELDS.loc, EMP_FIELDS.doj, EMP_FIELDS.docs, EMP_FIELDS.st, 'Today', '']}>{rows}</Table>}
       </Card>
       {isHR() ? <CorrectionRequests db={db} /> : null}

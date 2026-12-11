@@ -13,6 +13,7 @@ const { uploadDoc } = require('../services/fileStore');
 // Express 4 does not pass rejected promises to the error handler by itself
 const a = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const HR = authorize('ADMIN', 'HR');
+const { moduleGate } = require('../middleware/moduleGate');
 
 const writeLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, limit: Number(process.env.RATE_LIMIT_MANAGER_WRITES) || 600, standardHeaders: 'draft-7', legacyHeaders: false,
@@ -24,6 +25,15 @@ const base = () => { const r = express.Router(); r.use(protect, sanitize, writeL
 const manager = base();
 manager.use(authorize('MANAGER', 'ADMIN', 'HR'));
 manager.get('/dashboard', a(TM.dashboard));
+/* performance of the reporting team (HR-037, HR-038): goals, reviews, history */
+const PF = require('../controllers/performanceController');
+manager.get('/performance/goals', a(PF.listGoals));
+manager.post('/performance/goals', a(PF.createGoal));
+manager.patch('/performance/goals/:goalId', a(PF.updateGoal));
+manager.delete('/performance/goals/:goalId', a(PF.removeGoal));
+manager.get('/performance/reviews', a(PF.listReviews));
+manager.put('/performance/reviews', a(PF.saveReview));
+manager.get('/performance/history/:employeeId', a(PF.history));
 manager.get('/org-chart', a(TM.orgChart));
 manager.get('/team', a(TM.list));
 manager.get('/team/export', a(TM.exportCsv));
@@ -103,4 +113,22 @@ const tasks = base();
 tasks.get('/mine', a(SS.myTasks));
 tasks.patch('/:taskId/status', a(SS.updateMyTask));
 
-module.exports = { manager, leaves, attendance, worklogs, tasks };
+/* /api/performance – own goals and self-review, review cycles, improvement plans, development actions (HR-037/038/039) */
+const performance = base();
+performance.use(moduleGate('performance', 'Performance'));
+performance.get('/mine', a(PF.myPerformance));
+performance.put('/self-review', a(PF.saveSelfReview));
+performance.post('/goals', a(PF.addOwnGoal));
+performance.patch('/goals/:goalId', a(PF.updateGoal));
+performance.delete('/goals/:goalId', a(PF.removeGoal));
+performance.get('/cycles', a(PF.cycles));
+performance.post('/cycles', HR, a(PF.startCycle));
+performance.get('/plans', a(PF.listPlans));
+performance.post('/plans', a(PF.addPlan));
+performance.post('/plans/:pipId/checkins', a(PF.checkin));
+performance.post('/plans/:pipId/outcome', a(PF.outcome));
+performance.get('/development', a(PF.listDev));
+performance.post('/development', a(PF.addDev));
+performance.patch('/development/:devId', a(PF.devStatus));
+
+module.exports = { performance, manager, leaves, attendance, worklogs, tasks };
