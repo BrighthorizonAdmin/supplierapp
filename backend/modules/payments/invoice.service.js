@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Invoice = require('./model/Invoice.model');
 const Dealer = require('../dealer/model/Dealer.model');
+const Quote = require('../quotes/model/Quote.model');
 const Product = require('../products/model/Product.model');
 const DispatchedUnit = require('../dispatchedUnits/model/DispatchedUnit.model');
 const Order = require('../orders/model/Order.model');
@@ -208,6 +209,15 @@ const getInvoiceById = async (id) => {
     .populate('orderId', 'orderNumber confirmedAt deliveryAddress dbeOrderId')
     .lean();
   if (!inv) throw new AppError('Invoice not found', 404);
+
+  if (inv.invoiceType === 'retail' && !inv.partyGST && inv.quoteNumber) {
+    const quoteNumbers = [inv.quoteNumber, `D-${inv.quoteNumber}`];
+    const quote = await Quote.findOne({
+      source: 'dealer',
+      quoteNumber: { $in: quoteNumbers },
+    }).select('partyGST').lean();
+    if (quote?.partyGST) inv.partyGST = quote.partyGST;
+  }
 
   // SHIP TO for invoices created before the order's delivery address was copied in:
   // take it from the order, or — for dealer-app orders whose supplier copy never
