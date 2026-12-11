@@ -81,3 +81,48 @@ The screen is the candidate page, `#/hr-recruit/candidates/:id`, in its **Notes*
 - Answer: `{ message: "Note added" }`, status 201.
 - The candidate list (`candsOut`) should then include `notes: [{ id, at, by, text }]`.
 - Store notes on `Candidate` as `notes: [{ at, by, byName, text }]`. Also add a `history` entry such as "Note added".
+
+## 4. Income tax (HR-084, HR-085)
+
+The screen is **Pay → Income tax** (`frontend/src/pages/Tax/TaxPage.jsx`). It already estimates tax in both regimes on its own. Until these endpoints exist, saving, uploading proofs and Form 16 show "needs the server update".
+
+### `GET /api/tax/mine` (any signed-in user)
+
+```json
+{ "success": true, "fy": "2026-27", "regime": "new",
+  "declarations": { "s80c": 150000, "s80d": 25000, "rent": 180000, "metro": false, "homeLoan": 0, "nps": 0 },
+  "proofs": { "s80c": { "status": "Submitted", "file": "ppf.pdf" } },
+  "window": { "open": true, "closesOn": "2027-01-31" },
+  "form16": ["2025-26"] }
+```
+
+- Proof `status` is one of `Not uploaded`, `Submitted`, `Verified` or `Rejected`.
+- `form16` lists the financial years whose Form 16 can be downloaded.
+
+### `PUT /api/tax/mine` with `{ regime, declarations }`
+
+- `regime` is `old` or `new`.
+- Amounts are whole rupees, 0 or more.
+- Refuse with 409 when the window is closed.
+- Recalculate the monthly TDS (HR-085) and record the change in the audit log.
+
+### `POST /api/tax/mine/proofs/:section` (multipart `file`; PDF, JPG or PNG, up to 5 MB)
+
+`section` is one of `s80c`, `s80d`, `rent`, `homeLoan` or `nps`. The proof's status becomes `Submitted`.
+
+### `GET /api/tax/mine/form16/:fy`
+
+Returns the PDF, or 404 when it hasn't been issued.
+
+### `GET /api/tax/employees` (HR, Admin)
+
+```json
+{ "items": [ { "employeeId": "BV-1021", "regime": "old", "declarations": {}, "proofs": {}, "taxable": 0, "tax": 0, "monthly": 0 } ],
+  "window": { "open": true, "closesOn": "2027-01-31" } }
+```
+
+### `PUT /api/tax/window` (HR, Admin) with `{ open, closesOn }`
+
+### `POST /api/tax/employees/:employeeId/proofs/:section` (HR, Admin) with `{ status: "Verified" | "Rejected" }`
+
+The rules the screen uses for its estimate are in `frontend/src/utils/tax.js` (Budget 2025 slabs, 87A rebate, 4% cess, no surcharge). The server's own figure replaces the estimate once it sends `tax` and `monthly`.

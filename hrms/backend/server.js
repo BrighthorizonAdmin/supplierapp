@@ -62,6 +62,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/protected', testRoutes);
 app.use('/api/employees', employeeRoutes.employees);
 app.use('/api/documents', employeeRoutes.documents);
+app.use('/api/audit-logs', employeeRoutes.auditLogs);
 app.use('/api/policies', employeeRoutes.policies);
 app.use('/api/corrections', employeeRoutes.corrections);
 app.use('/api/exits', employeeRoutes.exits);
