@@ -22,7 +22,7 @@ export const printHtml = (win, title, html) => {
 <title>${safeTitle}</title>
 <style>${css}*{box-sizing:border-box;}body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact;}
 .invoice-page+.invoice-page{break-before:page;page-break-before:always;margin-top:24px;}
-@media print{body{padding:0;}.invoice-page+.invoice-page{margin-top:0;}@page{margin:10mm;size:A4;}}</style>
+@media print{body{padding:0;}.invoice-page+.invoice-page{margin-top:0;}@page{margin:3mm;size:A4;}}</style>
 </head><body>${html}
 <script>window.onload=function(){setTimeout(function(){window.print();window.close();},300);};<\/script>
 </body></html>`);
