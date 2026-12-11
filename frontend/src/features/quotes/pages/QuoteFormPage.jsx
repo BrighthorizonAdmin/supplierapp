@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams } from 'react-router-dom';
 import { createQuote, updateQuote, fetchQuoteById } from '../quoteSlice';
 import { fetchDealers } from '../../dealer/dealerSlice';
+import QuotePartyModal from '../components/QuotePartyModal';
 import { fetchProducts } from '../../products/productSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
 import api from '../../../services/api';
@@ -455,11 +456,23 @@ export default function QuoteFormPage() {
   const [showValidFor,  setShowValidFor]  = useState(true);
   const [status,     setStatus]     = useState('draft');
   const [salesman,   setSalesman]   = useState('');
+  // Ship To: the billing address while shipSame is ticked, else shipName / shipAddress
+  const [shipSame,    setShipSame]    = useState(true);
+  const [shipName,    setShipName]    = useState('');
+  const [shipAddress, setShipAddress] = useState('');
 
   // ── Party ────────────────────────────────────────────────────────────────
   const [dealer,          setDealer]         = useState(null);
   const [dealerSearch,    setDealerSearch]   = useState('');
   const [showPartyDrop,   setShowPartyDrop]  = useState(false);
+  const [showCreateParty, setShowCreateParty] = useState(false);
+  // Parties saved with Create Party here or Add Party on Sales Invoice (not dealers).
+  // Shaped like a dealer for this form, and marked isCustomer.
+  const [customers,       setCustomers]      = useState([]);
+  const toQuoteParty = (c) => ({ ...c, businessName: c.name, isCustomer: true });
+  useEffect(() => {
+    api.get('/invoices/customers').then(({ data }) => setCustomers((data.data || []).map(toQuoteParty))).catch(() => {});
+  }, []);
   const partyRef       = useRef(null);
   const partySearchRef = useRef(null);
 
@@ -563,6 +576,9 @@ export default function QuoteFormPage() {
     setValidForDays(q.validForDays ?? 30);
     setStatus(q.status || 'draft');
     setSalesman(q.salesman || '');
+    setShipSame(!q.shippingAddress && !q.shippingName);
+    setShipName(q.shippingName || '');
+    setShipAddress(q.shippingAddress || '');
     setNotes(q.notes || '');
     setShowNotes(Boolean(q.notes));
     setTerms(q.termsAndConditions || '');
@@ -606,13 +622,13 @@ export default function QuoteFormPage() {
   };
 
   // ── Filtered dealers ─────────────────────────────────────────────────────
-  const filteredDealers = useMemo(() =>
-    (dealers || [])
-      .filter((d) => d?.status === 'active') // party list: active dealers only
-      .filter((d) => d?.businessName?.toLowerCase().includes((dealerSearch || '').toLowerCase()))
-      .slice(0, 50),
-    [dealers, dealerSearch]
-  );
+  const filteredDealers = useMemo(() => {
+    const q = (dealerSearch || '').trim().toLowerCase();
+    // party list: active dealers, then saved customers; by name or phone number
+    return [...(dealers || []).filter((d) => d?.status === 'active'), ...customers]
+      .filter((d) => !q || d?.businessName?.toLowerCase().includes(q) || String(d?.phone || '').includes(q))
+      .slice(0, 50);
+  }, [dealers, customers, dealerSearch]);
 
   // ── Select dealer ────────────────────────────────────────────────────────
   const selectDealer = useCallback((d) => {
@@ -815,6 +831,7 @@ export default function QuoteFormPage() {
     setAdditionalCharges([]); setShowOverallDiscount(false);
     setOverallDiscPct(0); setOverallDiscFlat(0); setOverallAfterTax(true);
     setAutoRoundOff(false); setSalesman(''); setStatus('draft');
+    setShipSame(true); setShipName(''); setShipAddress('');
     setQuoteNo(''); setQuoteDate(today); setExpiryDate(expiry30); setValidForDays(30);
     setBankName(settingsData.bankName    || '');
     setBankIFSC(settingsData.bankIFSC    || '');
@@ -830,7 +847,7 @@ export default function QuoteFormPage() {
     const validItems = items.filter((i) => i.productName?.trim()).map(calcItem);
 
     const payload = {
-      dealerId:   dealer?._id    || '',
+      dealerId:   dealer && !dealer.isCustomer ? dealer._id : null, // null clears a dealer link on edit
       partyName:  dealer?.businessName || '',
       partyPhone: dealer?.phone  || '',
       partyGST:   dealer?.gstNumber || dealer?.gstin || dealer?.partyGST || '',
@@ -838,6 +855,9 @@ export default function QuoteFormPage() {
         ? [dealer.address.street, dealer.address.city, dealer.address.state, dealer.address.pincode].filter(Boolean).join(', ')
         : '',
       salesman,
+      // Empty while shipping to the billing address
+      shippingName:    shipSame ? '' : shipName.trim(),
+      shippingAddress: shipSame ? '' : shipAddress.trim(),
       quoteDate,
       expiryDate:  expiryDate || undefined,
       validForDays,
@@ -968,7 +988,12 @@ export default function QuoteFormPage() {
                       ))}
                     </div>
                     <div className="border-t border-gray-100">
-                      <button className="w-full text-blue-500 text-sm font-semibold py-3 hover:bg-blue-50 transition-colors">
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => { setShowPartyDrop(false); setShowCreateParty(true); }}
+                        className="w-full text-blue-500 text-sm font-semibold py-3 hover:bg-blue-50 transition-colors"
+                      >
                         + Create Party
                       </button>
                     </div>
@@ -978,7 +1003,8 @@ export default function QuoteFormPage() {
             ) : (
               <div>
                 <p className="text-base font-bold text-gray-900">{dealer.businessName}</p>
-                {dealer.address?.city && (
+                {dealer.ownerName && <p className="text-sm text-gray-500 mt-0.5">{dealer.ownerName}</p>}
+                {(dealer.address?.city || dealer.address?.street) && (
                   <p className="text-sm text-gray-500 mt-0.5">
                     {[dealer.address.street, dealer.address.city, dealer.address.state, dealer.address.pincode]
                       .filter(Boolean).join(', ')}
@@ -999,6 +1025,41 @@ export default function QuoteFormPage() {
                 >
                   Change Party
                 </button>
+                )}
+                {!isDealerQuote && (
+                  <div className="mt-4 border-t border-gray-100 pt-3 max-w-md">
+                    <div className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Ship To</div>
+                    <label className="flex w-fit cursor-pointer items-center gap-2 text-sm text-gray-600">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 accent-blue-600"
+                        checked={shipSame}
+                        onChange={(e) => setShipSame(e.target.checked)}
+                      />
+                      Same as billing address
+                    </label>
+                    {!shipSame && (
+                      <div className="mt-2 space-y-2">
+                        <input
+                          className="input"
+                          aria-label="Ship to name"
+                          placeholder={`Ship to name (blank: ${dealer.businessName})`}
+                          maxLength={200}
+                          value={shipName}
+                          onChange={(e) => setShipName(e.target.value)}
+                        />
+                        <textarea
+                          className="input resize-y"
+                          rows={2}
+                          aria-label="Shipping address"
+                          placeholder="Shipping address"
+                          maxLength={500}
+                          value={shipAddress}
+                          onChange={(e) => setShipAddress(e.target.value)}
+                        />
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             )}
@@ -1586,6 +1647,18 @@ export default function QuoteFormPage() {
           existingItems={items}
           onAdd={addProductsToItems}
           onClose={() => setShowItemModal(false)}
+        />
+      )}
+      {showCreateParty && (
+        <QuotePartyModal
+          initialName={dealerSearch.trim()}
+          onClose={() => setShowCreateParty(false)}
+          onAdded={(party) => {
+            const added = toQuoteParty(party);
+            setCustomers((list) => [...list, added]);
+            selectDealer(added);
+            setShowCreateParty(false);
+          }}
         />
       )}
     </div>

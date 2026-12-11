@@ -151,7 +151,10 @@ export default function InvoiceFormPage() {
   const [paymentDays, setPaymentDays] = useState(30);
   const [dueDate,     setDueDate]     = useState(format(addDays(new Date(), 30), 'yyyy-MM-dd'));
   const [dealer,      setDealer]      = useState(null);
-  const [shipAddress, setShipAddress] = useState(null); // selected shipping address
+  // Ship To: the billing address while shipSame is ticked, else shipAddress (this invoice only)
+  const [shipSame,    setShipSame]    = useState(true);
+  const [shipAddress, setShipAddress] = useState(null); // a different shipping address
+  const [billAddress, setBillAddress] = useState(null); // a new customer's own (billing) address
   const [items,       setItems]       = useState([{ ...EMPTY_ITEM }]);
   const [warrantyPeriod, setWarrantyPeriod] = useState('');
   const [salesmanName, setSalesmanName] = useState('');
@@ -207,6 +210,7 @@ export default function InvoiceFormPage() {
 
   // ── Shipping address modal ────────────────────────────────────────────────
   const [shipForm, setShipForm] = useState(EMPTY_ADDRESS);
+  const [addrMode, setAddrMode] = useState('shipping'); // which address the popup edits: 'billing' | 'shipping'
 
   // ── Bank account modal state ──────────────────────────────────────────────
   const [bankForm, setBankForm] = useState({
@@ -234,7 +238,7 @@ export default function InvoiceFormPage() {
     // the dealer-change effect would rebuild Ship To from the dealer — keep the saved one
     keepSavedShipRef.current = true;
     setDealer(prev.dealer); setDealerSearch(prev.search); setShowDealerDrop(false);
-    setShipAddress(prev.shipAddress);
+    setShipAddress(prev.shipAddress); setShipSame(prev.shipSame); setBillAddress(prev.billAddress);
   };
   const dealerRef = useRef(null);
 
@@ -327,7 +331,7 @@ export default function InvoiceFormPage() {
         pincode: fromOrder.deliveryAddress.postalCode || '',
       };
       keepSavedShipRef.current = Boolean(fromOrder.dealerId && typeof fromOrder.dealerId === 'object');
-      setShipAddress(addr);
+      setShipAddress(addr); setShipSame(false);
     }
     // Payment terms
     if (fromOrder.paymentTerms) {
@@ -341,8 +345,8 @@ export default function InvoiceFormPage() {
     // Edit prefill sets dealer + saved shipping address together — don't let
     // this dealer-change reset clobber the saved address on that first pass.
     if (keepSavedShipRef.current) { keepSavedShipRef.current = false; return; }
-    const addr = addressOnFile(dealer);
-    setShipAddress(addr ? { label: partyLabel(dealer), ...addr } : null);
+    // A new party ships to its billing address until the box is unticked
+    setShipSame(true); setShipAddress(null); setBillAddress(null);
   }, [dealer]);
 
   // ── Prefill edit ──────────────────────────────────────────────────────────
@@ -387,6 +391,13 @@ export default function InvoiceFormPage() {
     if (inv.shippingAddress?.city || inv.shippingAddress?.street) {
       keepSavedShipRef.current = Boolean(d && typeof d === 'object'); // only when setDealer ran above
       setShipAddress(inv.shippingAddress);
+      // Ticked only when it is the dealer's own address; anything else stays as saved
+      const dealerAddr = d && typeof d === 'object' ? formatAddress(addressOnFile(d)) : '';
+      setShipSame(Boolean(dealerAddr) && formatAddress(inv.shippingAddress) === dealerAddr);
+    } else if (d && typeof d === 'object') {
+      setShipSame(true);
+    } else {
+      setShipSame(false); // no dealer on file: keep the invoice's own (empty) shipping address
     }
     // Line items — invoices auto-created from dealer-app orders have 0% on
     // every line while the tax sits at invoice level; recalculating with 0%
@@ -495,15 +506,35 @@ export default function InvoiceFormPage() {
   };
 
   // ── Shipping modal helpers ────────────────────────────────────────────────
-  const openShipModal = () => {
-    setShipForm({ ...EMPTY_ADDRESS, ...(shipAddress || addressOnFile(dealer) || {}) });
+  const openAddressModal = (mode) => {
+    const current = mode === 'billing' ? billAddress : (shipAddress || billingAddress);
+    setAddrMode(mode);
+    setShipForm({ ...EMPTY_ADDRESS, ...(current || {}) });
     setShowShipModal(true);
   };
   const saveShipAddress = () => {
     const addr = Object.fromEntries(Object.keys(EMPTY_ADDRESS).map((k) => [k, String(shipForm[k] || '').trim()]));
-    setShipAddress(formatAddress(addr) ? { label: partyLabel(dealer) || dealerSearch.trim(), ...addr } : null);
+    const value = formatAddress(addr) ? { label: partyLabel(dealer) || dealerSearch.trim(), ...addr } : null;
+    if (addrMode === 'billing') setBillAddress(value); else setShipAddress(value);
     setShowShipModal(false);
   };
+
+  // Party list: active dealers, plus customers saved from earlier invoices
+  const parties = [...(dealers||[]).filter((d)=>d?.status==='active'), ...customers];
+  const partyQuery = nameKey(dealerSearch);
+  const filteredDealers = parties.filter((d)=>!partyQuery||nameKey(partyLabel(d)).includes(partyQuery)||String(d?.phone||'').includes(partyQuery)||String(d?.dealerCode||'').toLowerCase().includes(partyQuery)).slice(0,8);
+  const exactParties = partyQuery ? parties.filter((d)=>nameKey(partyLabel(d))===partyQuery) : [];
+  // A typed name that is not on file: saved as a new customer together with the invoice
+  const isNewCustomer = !isEdit && !linkedOrderId && !dealer && Boolean(partyQuery) && exactParties.length===0;
+  // Only new customers' addresses are entered here (or a saved customer's, while none is on file)
+  const canEditBill = isNewCustomer || Boolean(dealer?.isCustomer && !addressOnFile(dealer));
+  // Billing address: the party's on file, else the one entered for a new customer
+  const billingAddress = (() => {
+    const onFile = addressOnFile(dealer);
+    if (onFile) return { label: partyLabel(dealer), ...onFile };
+    return canEditBill ? billAddress : null;
+  })();
+  const effectiveShip = shipSame ? billingAddress : shipAddress;
 
   // ── Summary ───────────────────────────────────────────────────────────────
   const calcedItems  = items.map(calcItem);
@@ -516,7 +547,7 @@ export default function InvoiceFormPage() {
   const sellerState = resolveStateCode({ gstins: [companySettings.companyGSTIN], texts: [companySettings.companyAddress] });
   const buyerState  = resolveStateCode({
     gstins: [dealer?.gstNumber, dealer?.gstin, keptParty?.partyGST],
-    texts:  [shipAddress?.state, dealer?.address?.state, keptParty?.partyAddress],
+    texts:  [effectiveShip?.state, dealer?.address?.state, keptParty?.partyAddress],
   });
   const interState  = isInterState(sellerState, buyerState);
 
@@ -564,7 +595,7 @@ export default function InvoiceFormPage() {
       invoiceNumber: settings.invoicePrefix
         ? `${invoicePrefix||''}-${invoiceSequence||1}`
         : (invoiceNo || undefined),
-      partyAddress: formatAddress(dealer ? addressOnFile(dealer) : shipAddress),
+      partyAddress: formatAddress(billingAddress),
       partyGST:     dealer?.gstNumber||dealer?.gstin||'',
       partyPhone:   dealer?.phone||'',
       invoiceDate,
@@ -601,12 +632,15 @@ export default function InvoiceFormPage() {
         openingBalance: toNum(bankAccount.openingBalance),
       } : undefined,
       // Shipping address
-      shippingAddress: shipAddress ? {
-        label:   shipAddress.label,
-        street:  shipAddress.street,
-        city:    shipAddress.city,
-        state:   shipAddress.state,
-        pincode: shipAddress.pincode,
+      // A new customer's own address (saved for their next invoices) and whether goods go there too
+      billingAddress: !dealer?._id && billAddress ? { ...billAddress } : undefined,
+      shipSameAsBilling: shipSame,
+      shippingAddress: effectiveShip ? {
+        label:   effectiveShip.label,
+        street:  effectiveShip.street,
+        city:    effectiveShip.city,
+        state:   effectiveShip.state,
+        pincode: effectiveShip.pincode,
       } : undefined,
       // Invoice prefix/sequence settings
       invoicePrefix:   settings.invoicePrefix ? invoicePrefix : undefined,
@@ -630,21 +664,12 @@ export default function InvoiceFormPage() {
         setNotes(''); setWarrantyPeriod(''); setSalesmanName(''); setInvoiceDisc(0); setAmtReceived(0); setMarkPaid(false);
         setShowDisc(false); setShowNotes(false); setInvoiceNo(''); setInvoiceDate(today);
         setAddlCharges(0); setShowAddlChg(false); setBankAccount(null); setErrors({});
-        setPayMode('Cash'); setRoundOff(false); setShipAddress(null); setSerialInputs({});
+        setPayMode('Cash'); setRoundOff(false); setShipAddress(null); setShipSame(true); setBillAddress(null); setSerialInputs({});
       } else { navigate('/invoices'); }
     }
   };
 
   // ── Filtered lists ────────────────────────────────────────────────────────
-  // Party list: active dealers, plus customers saved from earlier invoices
-  const parties = [...(dealers||[]).filter((d)=>d?.status==='active'), ...customers];
-  const partyQuery = nameKey(dealerSearch);
-  const filteredDealers = parties.filter((d)=>!partyQuery||nameKey(partyLabel(d)).includes(partyQuery)||String(d?.phone||'').includes(partyQuery)||String(d?.dealerCode||'').toLowerCase().includes(partyQuery)).slice(0,8);
-  const exactParties = partyQuery ? parties.filter((d)=>nameKey(partyLabel(d))===partyQuery) : [];
-  // A typed name that is not on file: saved as a new customer together with the invoice
-  const isNewCustomer = !isEdit && !linkedOrderId && !dealer && Boolean(partyQuery) && exactParties.length===0;
-  // Only new customers' addresses are entered here (or a saved customer's, while none is on file)
-  const canEditShip = isNewCustomer || Boolean(dealer?.isCustomer && !addressOnFile(dealer));
   const pickParty = (d) => {
     setDealer(d); setDealerSearch(partyLabel(d));
     if (d?.bankDetails) setBankAccount(d.bankDetails);
@@ -653,7 +678,7 @@ export default function InvoiceFormPage() {
   // Empty box or just focused: every product; typing narrows it down
   const getFilteredProds = (idx) => { const q=(prodQuery[idx]||'').toLowerCase().trim(); const list=(products||[]).filter((p)=>!q||p?.name?.toLowerCase().includes(q)||p?.productCode?.toLowerCase().includes(q)); return list.slice(0,100); };
 
-  const shipAddrDisplay = formatAddress(shipAddress);
+  const shipAddrDisplay = formatAddress(effectiveShip);
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  RENDER
@@ -700,7 +725,7 @@ export default function InvoiceFormPage() {
                     </button>
                   )}
                   {dealer && (
-                    <button onClick={()=>{prevPartyRef.current={dealer,search:dealerSearch,shipAddress};setDealer(null);setDealerSearch('');setTimeout(()=>setShowDealerDrop(true),50);}}
+                    <button onClick={()=>{prevPartyRef.current={dealer,search:dealerSearch,shipAddress,shipSame,billAddress};setDealer(null);setDealerSearch('');setTimeout(()=>setShowDealerDrop(true),50);}}
                       className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
                       Change Party
                     </button>
@@ -757,25 +782,45 @@ export default function InvoiceFormPage() {
                     )}
                   </div>
                 )}
+                {canEditBill && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {billAddress && <p className="text-sm text-gray-500">{formatAddress(billAddress)}</p>}
+                    <button onClick={()=>openAddressModal('billing')} className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
+                      {billAddress ? 'Edit Billing Address' : 'Add Billing Address'}
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Ship To */}
               <div className="p-5">
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Ship To</span>
-                  {canEditShip && (
-                    <button onClick={openShipModal} className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
-                      {shipAddrDisplay ? 'Edit Shipping Address' : 'Add Shipping Address'}
+                  {!shipSame && (
+                    <button onClick={()=>openAddressModal('shipping')} className="px-3 py-1 text-xs font-semibold text-blue-600 border border-blue-300 rounded-full hover:bg-blue-50">
+                      {shipAddress ? 'Edit Shipping Address' : 'Add Shipping Address'}
                     </button>
                   )}
                 </div>
+                <label className="mb-2 flex w-fit cursor-pointer items-center gap-2 text-sm text-gray-600">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-blue-600"
+                    checked={shipSame}
+                    onChange={(e)=>{
+                      setShipSame(e.target.checked);
+                      if (!e.target.checked && !shipAddress) openAddressModal('shipping');
+                    }}
+                  />
+                  Same as billing address
+                </label>
                 {dealer || shipAddrDisplay ? (
                   <div>
-                    <p className="font-bold text-gray-900 text-base">{(isNewCustomer ? dealerSearch.trim() : shipAddress?.label) || partyLabel(dealer)}</p>
+                    <p className="font-bold text-gray-900 text-base">{(isNewCustomer ? dealerSearch.trim() : effectiveShip?.label) || partyLabel(dealer)}</p>
                     {shipAddrDisplay && <p className="text-sm text-gray-500 mt-0.5">Address: {shipAddrDisplay}</p>}
                   </div>
                 ) : (
-                  <p className="text-sm text-gray-400 italic">{isNewCustomer ? 'No address added' : 'Same as billing address'}</p>
+                  <p className="text-sm text-gray-400 italic">{shipSame ? (isNewCustomer ? 'No billing address added' : 'Same as billing address') : 'No shipping address added'}</p>
                 )}
               </div>
             </div>
@@ -1404,11 +1449,15 @@ export default function InvoiceFormPage() {
       )}
 
       {/* ══════════════════════════════════════════════════════════════════════
-           MODAL 2 — Shipping Address (new customers)
+           MODAL 2 — Billing address (new customers) / shipping address
       ══════════════════════════════════════════════════════════════════════ */}
-      <Modal open={showShipModal} onClose={()=>setShowShipModal(false)} title="Shipping Address" size="md">
+      <Modal open={showShipModal} onClose={()=>setShowShipModal(false)} title={addrMode === 'billing' ? 'Billing Address' : 'Shipping Address'} size="md">
         <form onSubmit={(e)=>{e.preventDefault();saveShipAddress();}} className="space-y-3">
-          <p className="text-sm text-gray-500">Saved for <b className="text-gray-800">{partyLabel(dealer) || dealerSearch.trim()}</b> with this invoice, and used on their next invoices.</p>
+          <p className="text-sm text-gray-500">
+            {addrMode === 'billing'
+              ? <>Saved for <b className="text-gray-800">{partyLabel(dealer) || dealerSearch.trim()}</b> with this invoice, and used on their next invoices.</>
+              : <>Where the goods go, for this invoice only. {partyLabel(dealer) || dealerSearch.trim() || 'The party'}'s saved address is not changed.</>}
+          </p>
           <div>
             <label className="label" htmlFor="ship-street">Street</label>
             <input id="ship-street" autoFocus className="input" value={shipForm.street} onChange={(e)=>setShipForm((p)=>({...p,street:e.target.value}))}/>

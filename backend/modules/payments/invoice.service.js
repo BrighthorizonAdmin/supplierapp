@@ -280,6 +280,9 @@ const createInvoice = async (body, user) => {
     ...rest
   } = body;
   const dealerId = rawDealerId || undefined; // the form sends '' when the party is not a dealer
+  // Read below for customers; not stored on the invoice itself
+  const { billingAddress: _billing, shipSameAsBilling: _shipSame } = rest;
+  delete rest.billingAddress; delete rest.shipSameAsBilling;
   let shippingAddress = rawShippingAddress;
 
   // One invoice per order — an order's invoice must be edited, not duplicated
@@ -335,8 +338,13 @@ const createInvoice = async (body, user) => {
   if (isDirectCustomer) {
     partyName = String(partyName || '').trim();
     if (!partyName) throw new AppError('Please select or enter a party name', 400);
-    customerAddress = await invoiceCustomers.addressFor(partyName, shippingAddress);
-    shippingAddress = customerAddress ? { label: partyName, ...customerAddress } : undefined;
+    // Their own address: sent as billingAddress (older forms sent it as the shipping address)
+    const shipsElsewhere = _shipSame === false;
+    customerAddress = await invoiceCustomers.addressFor(partyName, _billing || (shipsElsewhere ? null : shippingAddress));
+    const hasShipAddress = ['street', 'city', 'state', 'pincode'].some((k) => String(shippingAddress?.[k] || '').trim());
+    if (!(shipsElsewhere && hasShipAddress)) {
+      shippingAddress = customerAddress ? { label: partyName, ...customerAddress } : undefined;
+    }
     partyAddress = customerAddress
       ? [customerAddress.street, customerAddress.city, customerAddress.state, customerAddress.pincode].filter(Boolean).join(', ')
       : partyAddress;

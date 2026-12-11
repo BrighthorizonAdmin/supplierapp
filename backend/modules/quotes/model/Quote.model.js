@@ -62,6 +62,8 @@ const quoteSchema = new mongoose.Schema(
     partyGST:      { type: String },
     placeOfSupply: { type: String },
     shippingName:  { type: String },
+    // Empty while the quote ships to the billing address (partyAddress)
+    shippingAddress: { type: String },
     salesman:      { type: String },
 
     // Dates

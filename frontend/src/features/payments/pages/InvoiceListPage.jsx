@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchInvoices, deleteInvoice, issueInvoice, updateInvoice, manageDeleteInvoice } from '../paymentSlice';
 import Table from '../../../components/ui/Table';
 import Pagination from '../../../components/ui/Pagination';
 import StatusBadge from '../../../components/ui/StatusBadge';
 import { format } from 'date-fns';
-import { Plus, Search, Eye, Trash2, Send, FileText } from 'lucide-react';
+import { Plus, Search, Eye, Trash2, Send, FileText, Download } from 'lucide-react';
+import { downloadInvoices } from '../printInvoices';
+
+// The list's filters live in the address (?type=b2b&page=2…), so opening an invoice and
+// coming back — with the browser or the invoice's Back button — keeps them.
+export const LIST_URL_KEY = 'invoiceListUrl';
+const FILTER_KEYS = ['search', 'dateFrom', 'dateTo', 'type', 'status'];
  
 // Inline-editable Date cell for the table — keeps its own draft value so typing/
 // picking a date doesn't feel laggy, and saves via the existing updateInvoice
@@ -43,12 +50,56 @@ const InvoiceListPage = () => {
   const currentUser  = useSelector((s) => s.auth.user);
   const isSuperAdmin = [].concat(currentUser?.role || []).includes('super-admin');
  
-  const [page,        setPage]        = useState(1);
-  const [status,      setStatus]      = useState('');
-  const [search,      setSearch]      = useState('');
-  const [dateFrom,    setDateFrom]    = useState('');
-  const [dateTo,      setDateTo]      = useState('');
-  const [invoiceType, setInvoiceType] = useState(''); // '' = all, 'b2b', 'retail'
+  const [params, setParams] = useSearchParams();
+  const page        = Math.max(1, Number(params.get('page')) || 1);
+  const status      = params.get('status')   || '';
+  const search      = params.get('search')   || '';
+  const dateFrom    = params.get('dateFrom') || '';
+  const dateTo      = params.get('dateTo')   || '';
+  const invoiceType = params.get('type')     || ''; // '' = all, 'b2b', 'retail', 'b2c'
+  // Changing a filter goes back to page 1; replace keeps Back from stepping through each keystroke
+  const setFilters = (changes) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    if (Object.keys(changes).some((k) => FILTER_KEYS.includes(k))) next.delete('page');
+    return next;
+  }, { replace: true });
+  const setPage = (p) => setFilters({ page: p > 1 ? String(p) : '' });
+  const setStatus      = (v) => setFilters({ status: v });
+  const setSearch      = (v) => setFilters({ search: v });
+  const setDateFrom    = (v) => setFilters({ dateFrom: v });
+  const setDateTo      = (v) => setFilters({ dateTo: v });
+  const setInvoiceType = (v) => setFilters({ type: v });
+  useEffect(() => {
+    try { sessionStorage.setItem(LIST_URL_KEY, `/invoices${params.toString() ? `?${params}` : ''}`); } catch (_) { /* ignore */ }
+  }, [params]);
+
+  // Ticked invoices, kept while moving between pages and filters
+  const [selected, setSelected] = useState(() => new Map()); // id -> invoice number
+  const [downloading, setDownloading] = useState(false);
+  const toggle = (row) => setSelected((prev) => {
+    const next = new Map(prev);
+    if (next.has(row._id)) next.delete(row._id); else next.set(row._id, row.invoiceNumber);
+    return next;
+  });
+  const pageIds = (invoices || []).map((r) => r._id);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
+  const togglePage = () => setSelected((prev) => {
+    const next = new Map(prev);
+    (invoices || []).forEach((r) => (allOnPage ? next.delete(r._id) : next.set(r._id, r.invoiceNumber)));
+    return next;
+  });
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      const { failed } = await downloadInvoices([...selected.keys()]);
+      if (failed.length) toast.error(`${failed.length} invoice${failed.length === 1 ? '' : 's'} could not be loaded`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setDownloading(false);
+    }
+  };
  
   useEffect(() => {
     dispatch(fetchInvoices({ page, limit: 20, status, search, dateFrom, dateTo, invoiceType }));
@@ -57,6 +108,27 @@ const InvoiceListPage = () => {
   const fmt = (n) => `₹${(n || 0).toLocaleString('en-IN')}`;
  
   const columns = [
+    {
+      key: 'select',
+      label: (
+        <input
+          type="checkbox"
+          className="h-4 w-4 cursor-pointer accent-blue-600"
+          checked={allOnPage}
+          onChange={togglePage}
+          aria-label="Select all invoices on this page"
+        />
+      ),
+      render: (_, row) => (
+        <input
+          type="checkbox"
+          className="h-4 w-4 cursor-pointer accent-blue-600"
+          checked={selected.has(row._id)}
+          onChange={() => toggle(row)}
+          aria-label={`Select invoice ${row.invoiceNumber}`}
+        />
+      ),
+    },
     {
       key: 'invoiceNumber',
       label: 'Invoice #',
@@ -220,7 +292,7 @@ const InvoiceListPage = () => {
             className="input pl-9 w-full"
             placeholder="Search invoice # or customer name..."
             value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+            onChange={(e) => setSearch(e.target.value)}
           />
         </div>
  
@@ -231,7 +303,7 @@ const InvoiceListPage = () => {
             className="input w-40"
             value={dateFrom}
             max={dateTo || undefined}
-            onChange={(e) => { setDateFrom(e.target.value); setPage(1); }}
+            onChange={(e) => setDateFrom(e.target.value)}
           />
           <span className="text-slate-400 text-sm">to</span>
           <input
@@ -239,11 +311,11 @@ const InvoiceListPage = () => {
             className="input w-40"
             value={dateTo}
             min={dateFrom || undefined}
-            onChange={(e) => { setDateTo(e.target.value); setPage(1); }}
+            onChange={(e) => setDateTo(e.target.value)}
           />
           {(dateFrom || dateTo) && (
             <button
-              onClick={() => { setDateFrom(''); setDateTo(''); setPage(1); }}
+              onClick={() => setFilters({ dateFrom: '', dateTo: '' })}
               className="text-xs text-slate-500 hover:text-slate-700 underline"
             >
               Clear
@@ -255,7 +327,7 @@ const InvoiceListPage = () => {
         <select
           className="input w-48"
           value={invoiceType}
-          onChange={(e) => { setInvoiceType(e.target.value); setPage(1); }}
+          onChange={(e) => setInvoiceType(e.target.value)}
         >
           <option value="">All Types</option>
           <option value="b2b">B2B (Supplier → Dealer)</option>
@@ -267,7 +339,7 @@ const InvoiceListPage = () => {
         <select
           className="input w-40"
           value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+          onChange={(e) => setStatus(e.target.value)}
         >
           <option value="">All Status</option>
           {['draft', 'issued', 'partial', 'paid', 'overdue', 'cancelled'].map((s) => (
@@ -278,10 +350,10 @@ const InvoiceListPage = () => {
         </select>
       </div>
  
-      {/* Summary chips */}
-      <div className="flex gap-3">
+      {/* Summary chips + download of the ticked invoices */}
+      <div className="flex flex-wrap items-center gap-3">
         <button
-          onClick={() => { setInvoiceType(''); setPage(1); }}
+          onClick={() => setInvoiceType('')}
           className={`px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
             invoiceType === ''
               ? 'bg-slate-800 text-white border-slate-800'
@@ -291,7 +363,7 @@ const InvoiceListPage = () => {
           All Invoices
         </button>
         <button
-          onClick={() => { setInvoiceType('retail'); setPage(1); }}
+          onClick={() => setInvoiceType('retail')}
           className={`px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
             invoiceType === 'retail'
               ? 'bg-green-700 text-white border-green-700'
@@ -301,7 +373,7 @@ const InvoiceListPage = () => {
         Retail Sales
         </button>
         <button
-          onClick={() => { setInvoiceType('b2b'); setPage(1); }}
+          onClick={() => setInvoiceType('b2b')}
           className={`px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
             invoiceType === 'b2b'
               ? 'bg-blue-700 text-white border-blue-700'
@@ -311,7 +383,7 @@ const InvoiceListPage = () => {
         B2B Invoices
         </button>
         <button
-          onClick={() => { setInvoiceType('b2c'); setPage(1); }}
+          onClick={() => setInvoiceType('b2c')}
           className={`px-3 py-1 rounded-full text-sm font-medium border transition-colors ${
             invoiceType === 'b2c'
               ? 'bg-purple-700 text-white border-purple-700'
@@ -320,6 +392,22 @@ const InvoiceListPage = () => {
         >
         B2C Invoices
         </button>
+        <div className="ml-auto flex items-center gap-3">
+          {selected.size > 0 && (
+            <button onClick={() => setSelected(new Map())} className="text-xs text-slate-500 underline hover:text-slate-700">
+              Clear selection
+            </button>
+          )}
+          <button
+            onClick={handleDownload}
+            disabled={selected.size === 0 || downloading}
+            title={selected.size === 0 ? 'Tick the invoices to download' : 'Download the ticked invoices as one PDF'}
+            className="btn-primary flex items-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Download size={15} />
+            {downloading ? 'Preparing…' : `Download${selected.size ? ` (${selected.size})` : ''}`}
+          </button>
+        </div>
       </div>
  
       {/* Table */}

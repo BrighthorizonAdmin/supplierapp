@@ -316,7 +316,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
             <div style={{ padding: '9px 14px', borderRight: '1px solid #d1d5db' }}>
               <div style={{ fontSize: '9px', fontWeight: '700', color: '#6b7280', letterSpacing: '0.6px', marginBottom: '4px' }}>SHIP TO</div>
               <div style={{ fontWeight: '700', fontSize: '12px', color: '#111827' }}>{q.shippingName || q.partyName || '—'}</div>
-              {q.partyAddress && <div style={{ fontSize: '10.5px', color: '#374151', whiteSpace: 'pre-line' }}>{q.partyAddress}</div>}
+              {(q.shippingAddress || q.partyAddress) && <div style={{ fontSize: '10.5px', color: '#374151', whiteSpace: 'pre-line' }}>{q.shippingAddress || q.partyAddress}</div>}
             </div>
             <div style={{ padding: '9px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div style={{ fontSize: '9px', fontWeight: '700', color: '#6b7280', letterSpacing: '0.6px', paddingTop: '2px' }}>Salesman</div>
