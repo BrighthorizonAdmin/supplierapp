@@ -3,10 +3,11 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useParams, useNavigate } from 'react-router-dom';
 import { fetchInvoiceById, issueInvoice, cancelInvoice, manageDeleteInvoice } from '../paymentSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
-import { Printer, ArrowLeft, Send, XCircle, Edit2, Trash2 } from 'lucide-react';
+import { Printer, ArrowLeft, Send, XCircle, Edit2, Trash2, Download } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../../../services/api';
 import InvoiceDocument from '../components/InvoiceDocument';
-import { printHtml } from '../printInvoices';
+import { printHtml, downloadInvoicePdf } from '../printInvoices';
 import { LIST_URL_KEY } from './InvoiceListPage';
 
 // Back to the invoice list as it was left: same filters and page
@@ -23,6 +24,7 @@ export default function InvoiceDetailPage() {
   const { selectedInvoice: inv, loading } = useSelector((s) => s.payment);
   const settingsData = useSelector((s) => s.settings?.data || {});
   const [returnInfo, setReturnInfo] = useState(null);
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     dispatch(fetchInvoiceById(id));
@@ -42,7 +44,18 @@ export default function InvoiceDetailPage() {
   }, [inv?.orderId]);
 
   const handlePrint = () => {
-    if (printRef.current) printHtml(window.open('', '_blank', 'width=900,height=750'), `Invoice ${inv?.invoiceNumber}`, printRef.current.outerHTML);
+    if (printRef.current) printHtml(window.open('', '_blank', 'width=1000,height=750'), `Invoice ${inv?.invoiceNumber}`, `<div class="invoice-page">${printRef.current.outerHTML}</div>`);
+  };
+
+  const handleDownload = async () => {
+    setDownloading(true);
+    try {
+      await downloadInvoicePdf({ inv, settings: settingsData, returnInfo });
+    } catch (err) {
+      toast.error(err.message || 'Could not create the PDF');
+    } finally {
+      setDownloading(false);
+    }
   };
 
 
@@ -89,6 +102,9 @@ export default function InvoiceDetailPage() {
               <XCircle size={14} /> Cancel
             </button>
           )}
+          <button onClick={handleDownload} disabled={downloading} className="btn-outline flex items-center gap-1.5 disabled:opacity-60">
+            <Download size={14} /> {downloading ? 'Preparing…' : 'Download PDF'}
+          </button>
           <button onClick={handlePrint} className="btn-primary flex items-center gap-1.5">
             <Printer size={14} /> Print / PDF
           </button>
