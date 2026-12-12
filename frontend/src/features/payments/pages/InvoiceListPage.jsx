@@ -401,7 +401,7 @@ const InvoiceListPage = () => {
           <button
             onClick={handleDownload}
             disabled={selected.size === 0 || downloading}
-            title={selected.size === 0 ? 'Tick the invoices to download' : 'Download the ticked invoices as one PDF'}
+            title={selected.size === 0 ? 'Tick the invoices to download' : 'One invoice downloads as a PDF; several download as a ZIP of PDFs'}
             className="btn-primary flex items-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Download size={15} />

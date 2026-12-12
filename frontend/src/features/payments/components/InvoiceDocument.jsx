@@ -26,7 +26,7 @@ function numberToWords(num) {
  * invoice list's Download print. `settingsData` is the company Settings; `returnInfo`
  * is the order's processed return, if any.
  */
-const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null }, ref) => {
+const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null, forPdf = false }, ref) => {
   const COMPANY = {
     name: settingsData.companyName || 'Your Company Name',
     address: settingsData.companyAddress || '',
@@ -154,148 +154,155 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
   const effectiveTotal = totalRefund > 0 ? netAfterReturn : (+inv.totalAmount || 0);
   const isPaid = (+inv.amountPaid || 0) > 0 && (+inv.amountPaid || 0) >= effectiveTotal;
 
+  const money = (n) => (+n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const BLUE = '#1a56a0';
+  const LINE = '1px solid #dcdfe6';
+  const label = { fontSize: '10px', color: '#555', letterSpacing: '0.6px', textTransform: 'uppercase', marginBottom: '6px' };
+  const sub = { fontSize: '11px', color: '#555', lineHeight: 1.45 };
+  const th = { padding: '8px 10px', textAlign: 'left', fontWeight: 'normal', fontSize: '11px', color: '#222', borderRight: LINE };
+  const td = { padding: '10px', verticalAlign: 'top', borderRight: LINE };
+  const sumLabel = { padding: '4px 0', color: '#555' };
+  const sumValue = { padding: '4px 0', textAlign: 'right', color: '#111' };
+
   return (
-  <div ref={ref} className="bg-white max-w-4xl mx-auto shadow-lg print:shadow-none print:max-w-full"
-    style={{ fontFamily: 'Arial, sans-serif', fontSize: '13px', border: '1px solid #ccc' }}>
+  <div ref={ref} className={forPdf ? 'bg-white' : 'bg-white mx-auto shadow-lg print:shadow-none'}
+    style={{ width: '100%', maxWidth: '900px', fontFamily: "Roboto, 'Segoe UI', Arial, sans-serif", fontSize: '12px', color: '#111', lineHeight: 1.35, padding: '6px 0 12px' }}>
 
     {/* Header */}
-    <div style={{ padding: '8px 0 0' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 24px 8px', borderBottom: '2px solid #1a56a0' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '16px', fontWeight: 'bold' }}>TAX INVOICE</span>
-          <span style={{ border: '1px solid #666', borderRadius: '4px', padding: '2px 8px', fontSize: '11px', fontWeight: 'bold' }}>ORIGINAL FOR RECIPIENT</span>
-        </div>
-        <div style={{ color: '#666', fontSize: '12px', fontStyle: 'italic' }}>One Stop For Billing Solutions</div>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 16px 6px', borderBottom: `2px solid ${BLUE}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <span style={{ fontSize: '14px', letterSpacing: '0.3px' }}>TAX INVOICE</span>
+        <span style={{ border: '1px solid #444', borderRadius: '3px', padding: '1px 6px', fontSize: '10px' }}>ORIGINAL FOR RECIPIENT</span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '16px', padding: '16px 24px 12px' }}>
-        <div style={{ width: '60px', height: '60px', background: '#1a56a0', borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-          <span style={{ color: 'white', fontWeight: 'bold', fontStyle: 'italic', fontSize: '32px' }}>{COMPANY.name?.charAt(0) || 'C'}</span>
+      <div style={{ color: '#555', fontSize: '12px', fontStyle: 'italic' }}>One Stop For Billing Solutions</div>
+    </div>
+    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px', padding: '16px 16px 14px', borderBottom: LINE }}>
+      <div style={{ width: '58px', height: '58px', background: BLUE, borderRadius: '6px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+        <span style={{ color: 'white', fontWeight: 'bold', fontStyle: 'italic', fontSize: '30px' }}>{COMPANY.name?.charAt(0) || 'C'}</span>
+      </div>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: '24px', fontWeight: 'bold', color: BLUE, lineHeight: 1.15 }}>{COMPANY.name}</div>
+        {COMPANY.address && <div style={{ ...sub, marginTop: '6px' }}>{COMPANY.address}</div>}
+        <div style={{ ...sub, marginTop: '6px' }}>Sales</div>
+        <div style={{ fontSize: '11px', marginTop: '8px', display: 'flex', flexWrap: 'wrap', columnGap: '18px' }}>
+          {COMPANY.mobile && <span>Mobile: <span style={{ color: '#444' }}>{COMPANY.mobile}</span></span>}
+          {COMPANY.gstin && <span>GSTIN: <span style={{ color: '#444' }}>{COMPANY.gstin}</span></span>}
+          {COMPANY.pan && <span>PAN Number: <span style={{ color: '#444' }}>{COMPANY.pan}</span></span>}
         </div>
-        <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: '22px', fontWeight: 'bold', color: '#1a56a0' }}>{COMPANY.name}</div>
-          {COMPANY.address && <div style={{ fontSize: '11px', color: '#444', marginTop: '3px' }}>{COMPANY.address}</div>}
-          <div style={{ fontSize: '11px', color: '#444', marginTop: '8px' }}>Sales</div>
-          <div style={{ fontSize: '11px', color: '#444', marginTop: '8px' }}>
-            {COMPANY.mobile && <span>Mobile: {COMPANY.mobile}</span>}
-            {COMPANY.gstin && <span style={{ margin: '0 12px' }}>GSTIN: {COMPANY.gstin}</span>}
-            {COMPANY.pan && <span>PAN Number: {COMPANY.pan}</span>}
+        {(COMPANY.email || COMPANY.website) && (
+          <div style={{ fontSize: '11px', marginTop: '3px', display: 'flex', flexWrap: 'wrap', columnGap: '18px' }}>
+            {COMPANY.email && <span>Email: <span style={{ color: '#444' }}>{COMPANY.email}</span></span>}
+            {COMPANY.website && <span>Website: <span style={{ color: '#444' }}>{COMPANY.website}</span></span>}
           </div>
-          <div style={{ fontSize: '11px', color: '#444', marginTop: '3px' }}>
-            {COMPANY.email && <span>Email: {COMPANY.email}</span>}
-          </div>
-        </div>
+        )}
       </div>
     </div>
 
     {/* Invoice metadata */}
-    <div style={{ display: 'flex', alignItems: 'center', borderBottom: '2px solid #1a56a0', background: '#f7f8fc', padding: '9px 16px', gap: '12px' }}>
-      <div style={{ flex: 1, minWidth: 0 }}><strong>Invoice No.:</strong> <span>{inv.invoiceNumber || '—'}</span></div>
-      <div style={{ flex: 1, minWidth: 0 }}><strong>Quote No.:</strong> <span>{inv.quoteNumber || '—'}</span></div>
-      <div style={{ flex: 1, minWidth: 0 }}><strong>Invoice Date:</strong> <span>{fmtDt(inv.invoiceDate)}</span></div>
-      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '16px', padding: '4px 12px', fontWeight: 'bold', fontSize: '12px', flexShrink: 0 }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
+    <div style={{ display: 'flex', alignItems: 'center', borderBottom: `2px solid ${BLUE}`, background: '#f4f6fb', padding: '8px 16px', gap: '12px' }}>
+      <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice No.:</span>&nbsp; {inv.invoiceNumber || '—'}</div>
+      {inv.orderId?.orderNumber && <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Order No.:</span>&nbsp; {inv.orderId.orderNumber}</div>}
+      <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Quote No.:</span>&nbsp; {inv.quoteNumber || '—'}</div>
+      <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice Date:</span>&nbsp; {fmtDt(inv.invoiceDate)}</div>
+      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '12px', padding: '2px 12px', fontSize: '11px', flexShrink: 0 }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
     </div>
 
     {/* Bill To / Ship To / Warranty / Salesman */}
-    <div style={{ display: 'flex', borderBottom: '1px solid #1a56a0' }}>
-      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRight: '1px solid #ccc' }}>
-        <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>BILL TO</div>
-        <div style={{ fontWeight: 'bold' }}>{custName || '—'}</div>
-        <div style={{ fontSize: '11px', color: '#444' }}>GSTIN: {billGST || '—'}</div>
-        <div style={{ fontSize: '11px', color: '#444' }}>Mobile: {custPhone || '—'}</div>
-        <div style={{ fontSize: '11px', color: '#444' }}>{billAddress || '—'}</div>
+    <div style={{ display: 'flex', borderBottom: `1px solid ${BLUE}` }}>
+      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px', borderRight: LINE }}>
+        <div style={label}>Bill To</div>
+        <div style={{ fontSize: '13px' }}>{custName || '—'}</div>
+        <div style={sub}>GSTIN: {billGST || '—'}</div>
+        <div style={sub}>Mobile: {custPhone || '—'}</div>
+        <div style={sub}>{billAddress || '—'}</div>
+        {inv.shippingAddress?.state && <div style={sub}>Place of Supply: {inv.shippingAddress.state}</div>}
       </div>
-      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRight: '1px solid #ccc' }}>
-        <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>SHIP TO</div>
-        {ship.label && <div style={{ fontSize: '12px', fontWeight: 'bold' }}>{ship.label}</div>}
-        {shipLines.map((l, i) => <div key={i} style={{ fontSize: '11px', color: '#444' }}>{l}</div>)}
-        {!ship.label && !shipLines.length && <div style={{ fontSize: '11px', color: '#444' }}>{billAddress || '—'}</div>}
+      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px', borderRight: LINE }}>
+        <div style={label}>Ship To</div>
+        {ship.label && <div style={{ fontSize: '13px' }}>{ship.label}</div>}
+        {shipLines.map((l, i) => <div key={i} style={ship.label ? sub : { fontSize: '13px' }}>{l}</div>)}
+        {!ship.label && !shipLines.length && <div style={{ fontSize: '13px' }}>{billAddress || '—'}</div>}
       </div>
-      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px', borderRight: '1px solid #ccc' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-          <span style={{ fontWeight: 'bold', fontSize: '11px' }}>WARRANTY PERIOD</span>
-          <span style={{ fontSize: '11px' }}>{inv.warrantyPeriod || '—'}</span>
-        </div>
+      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px', borderRight: LINE }}>
+        <div style={label}>Warranty Period</div>
+        <div style={{ fontSize: '13px' }}>{inv.warrantyPeriod || '—'}</div>
       </div>
-      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px' }}>
-        <div style={{ fontWeight: 'bold', fontSize: '11px', color: '#555', letterSpacing: '0.5px', marginBottom: '6px' }}>SALESMAN</div>
-        <div style={{ fontSize: '12px' }}>{inv.salesmanName || '—'}</div>
+      <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px' }}>
+        <div style={label}>Salesman</div>
+        <div style={{ fontSize: '13px' }}>{inv.salesmanName || '—'}</div>
       </div>
     </div>
 
     {/* Items Table */}
-    <div style={{ padding: '0 16px' }}>
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-        <thead>
-          <tr style={{ background: '#eef2fa', borderBottom: '2px solid #1a56a0' }}>
-            <th style={{ padding: '8px 8px', textAlign: 'left', fontWeight: 'bold', width: '38%' }}>ITEMS</th>
-            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '11%' }}>HSN</th>
-            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '9%' }}>QTY.</th>
-            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '12%' }}>RATE</th>
-            <th style={{ padding: '8px 6px', textAlign: 'left', fontWeight: 'bold', width: '13%' }}>TAX</th>
-            <th style={{ padding: '8px 8px', textAlign: 'left', fontWeight: 'bold', width: '17%' }}>AMOUNT</th>
-          </tr>
-        </thead>
-        <tbody>
-          {inv.lineItems?.length > 0 ? inv.lineItems.map((item, i) => {
-            const base = item.unitPrice * item.quantity;
-            const taxAmt = item.taxAmount != null
-              ? +item.taxAmount
-              : +(base * (item.taxRate || 0) / 100).toFixed(2);
-            // lineTotal includes tax; fall back to the computed taxable amount plus tax.
-            const lineTotal = item.lineTotal != null ? +item.lineTotal : base + taxAmt;
-            return (
-              <tr key={i} style={{ borderBottom: '1px solid #ddd' }}>
-                <td style={{ padding: '10px 8px', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>
-                  <div>{item.productName}</div>
-                  {item.productCode && <div style={{ fontSize: '11px', color: '#666' }}>SKU: {item.productCode}</div>}
-                  {item.description && <div style={{ fontSize: '11px', color: '#666' }}>{item.description}</div>}
-                  {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
-                      {item.serialNumbers.map((serial, serialIndex) => (
-                        <span key={serialIndex} style={{ fontSize: '10px', fontWeight: 'bold', color: '#1a56a0', background: '#f0f6ff', border: '1px solid #b8d2f3', borderRadius: '4px', padding: '2px 6px' }}>{serial}</span>
-                      ))}
-                    </div>
-                  )}
-                </td>
-                <td style={{ padding: '10px 6px', textAlign: 'center', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>{item.hsnCode || ''}</td>
-                <td style={{ padding: '10px 6px', textAlign: 'center', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>{item.quantity} {item.unit || 'PCS'}</td>
-                <td style={{ padding: '10px 6px', textAlign: 'right', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>
-                  {item.unitPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-                <td style={{ padding: '10px 6px', textAlign: 'right', verticalAlign: 'top', borderRight: '1px solid #e5e5e5' }}>
-                  <div>{taxAmt.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div>
-                  <div style={{ fontSize: '10px', color: '#666' }}>({item.taxRate || 0}%)</div>
-                </td>
-                <td style={{ padding: '10px 8px', textAlign: 'right', verticalAlign: 'top' }}>
-                  {lineTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
-              </tr>
-            );
-          }) : (
-            <tr><td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: '#999' }}>No items</td></tr>
-          )}
-        </tbody>
-        <tfoot>
-          <tr style={{ borderTop: '2px solid #ccc', borderBottom: '2px solid #1a56a0', background: '#f5f6fa' }}>
-            <td colSpan={2} style={{ padding: '8px', fontWeight: 'bold', borderRight: '1px solid #e5e5e5' }}>SUBTOTAL</td>
-            <td style={{ padding: '8px 6px', textAlign: 'center', fontWeight: 'bold', borderRight: '1px solid #e5e5e5' }}>
-              {inv.lineItems?.reduce((s, i) => s + i.quantity, 0) || 0}
-            </td>
-            <td style={{ borderRight: '1px solid #e5e5e5' }}></td>
-            <td style={{ padding: '8px 6px', textAlign: 'right', fontWeight: 'bold', borderRight: '1px solid #e5e5e5' }}>
-              ₹{gstRows.reduce((sum, row) => sum + row.amount, 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </td>
-            <td style={{ padding: '8px', textAlign: 'right', fontWeight: 'bold' }}>
-              ₹{(+inv.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </td>
-          </tr>
-        </tfoot>
-      </table>
-    </div>
+    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', tableLayout: 'fixed' }}>
+      <colgroup>
+        <col style={{ width: '38%' }} /><col style={{ width: '11%' }} /><col style={{ width: '9%' }} />
+        <col style={{ width: '12%' }} /><col style={{ width: '13%' }} /><col style={{ width: '17%' }} />
+      </colgroup>
+      <thead>
+        <tr style={{ background: '#f4f6fb', borderBottom: `2px solid ${BLUE}` }}>
+          <th style={th}>ITEMS</th>
+          <th style={th}>HSN</th>
+          <th style={th}>QTY.</th>
+          <th style={th}>RATE</th>
+          <th style={th}>TAX</th>
+          <th style={{ ...th, borderRight: 'none' }}>AMOUNT</th>
+        </tr>
+      </thead>
+      <tbody>
+        {inv.lineItems?.length > 0 ? inv.lineItems.map((item, i) => {
+          const base = item.unitPrice * item.quantity;
+          const taxAmt = item.taxAmount != null
+            ? +item.taxAmount
+            : +(base * (item.taxRate || 0) / 100).toFixed(2);
+          // lineTotal includes tax; fall back to the computed taxable amount plus tax.
+          const lineTotal = item.lineTotal != null ? +item.lineTotal : base + taxAmt;
+          return (
+            <tr key={i} style={{ borderBottom: LINE }}>
+              <td style={{ ...td, paddingBottom: '14px' }}>
+                <div style={{ fontSize: '12.5px' }}>{item.productName}</div>
+                {item.productCode && <div style={{ fontSize: '10.5px', color: '#777', marginTop: '1px' }}>SKU: {item.productCode}</div>}
+                {item.description && <div style={{ fontSize: '10.5px', color: '#777' }}>{item.description}</div>}
+                {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
+                    {item.serialNumbers.map((serial, serialIndex) => (
+                      <span key={serialIndex} style={{ fontFamily: "Consolas, 'Courier New', monospace", fontSize: '10px', fontWeight: 'bold', color: BLUE, background: '#eef4ff', border: '1px solid #c4d7f2', borderRadius: '3px', padding: '1px 5px', wordBreak: 'break-all' }}>{serial}</span>
+                    ))}
+                  </div>
+                )}
+              </td>
+              <td style={{ ...td, textAlign: 'center' }}>{item.hsnCode || ''}</td>
+              <td style={{ ...td, textAlign: 'center' }}>{item.quantity} {item.unit || 'PCS'}</td>
+              <td style={{ ...td, textAlign: 'right' }}>{money(item.unitPrice)}</td>
+              <td style={{ ...td, textAlign: 'right' }}>
+                <div>{money(taxAmt)}</div>
+                <div style={{ fontSize: '9.5px', color: '#888' }}>({item.taxRate || 0}%)</div>
+              </td>
+              <td style={{ ...td, textAlign: 'right', borderRight: 'none' }}>{money(lineTotal)}</td>
+            </tr>
+          );
+        }) : (
+          <tr><td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: '#999' }}>No items</td></tr>
+        )}
+      </tbody>
+      <tfoot>
+        <tr style={{ borderTop: '1px solid #bbb', borderBottom: `2px solid ${BLUE}`, background: '#f4f6fb' }}>
+          <td colSpan={2} style={{ ...td, padding: '8px 10px', borderRight: LINE }}>SUBTOTAL</td>
+          <td style={{ ...td, padding: '8px 10px', textAlign: 'center' }}>
+            {inv.lineItems?.reduce((s, i) => s + i.quantity, 0) || 0}
+          </td>
+          <td style={{ ...td, padding: '8px 10px' }}></td>
+          <td style={{ ...td, padding: '8px 10px', textAlign: 'right' }}>
+            ₹{money(gstRows.reduce((sum, row) => sum + row.amount, 0))}
+          </td>
+          <td style={{ ...td, padding: '8px 10px', textAlign: 'right', borderRight: 'none' }}>₹{money(inv.totalAmount)}</td>
+        </tr>
+      </tfoot>
+    </table>
 
     {/* Return Details — shown only when a processed return exists */}
     {returnInfo && returnInfo.items?.length > 0 && (
-      <div style={{ margin: '0 24px 8px', border: '1px solid #fca5a5', borderRadius: '4px', backgroundColor: '#fff5f5' }}>
+      <div style={{ margin: '10px 16px', border: '1px solid #fca5a5', borderRadius: '4px', backgroundColor: '#fff5f5' }}>
         <div style={{ background: '#fee2e2', padding: '6px 12px', fontWeight: 'bold', fontSize: '11px', color: '#991B1B', letterSpacing: '0.5px' }}>
           RETURN / REFUND DETAILS
         </div>
@@ -316,11 +323,9 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
                   {ri.sku && <div style={{ fontSize: '10px', color: '#888' }}>{ri.sku}</div>}
                 </td>
                 <td style={{ padding: '5px 12px', textAlign: 'center' }}>{ri.quantity} PCS</td>
-                <td style={{ padding: '5px 12px', textAlign: 'right' }}>
-                  ₹{(+(ri.unitPrice || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </td>
+                <td style={{ padding: '5px 12px', textAlign: 'right' }}>₹{money(ri.unitPrice)}</td>
                 <td style={{ padding: '5px 12px', textAlign: 'right', color: '#EF4444', fontWeight: '600' }}>
-                  -₹{(+(ri.lineRefundAmount || ((ri.unitPrice || 0) * (ri.quantity || 1) * (1 + derivedTaxRate))).toFixed(2)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  -₹{money((+(ri.lineRefundAmount || ((ri.unitPrice || 0) * (ri.quantity || 1) * (1 + derivedTaxRate)))).toFixed(2))}
                 </td>
               </tr>
             ))}
@@ -329,7 +334,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
             <tr style={{ borderTop: '2px solid #fca5a5', background: '#fee2e2' }}>
               <td colSpan={3} style={{ padding: '6px 12px', fontWeight: 'bold', color: '#991B1B' }}>Total Refund</td>
               <td style={{ padding: '6px 12px', textAlign: 'right', fontWeight: 'bold', color: '#EF4444' }}>
-                -₹{(+(returnInfo.totalRefundAmount || returnInfo.refundAmount || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                -₹{money(returnInfo.totalRefundAmount || returnInfo.refundAmount)}
               </td>
             </tr>
           </tfoot>
@@ -338,91 +343,66 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null 
     )}
 
     {/* Bank Details + Tax Summary */}
-    <div style={{ display: 'flex', borderTop: '1px solid #ccc', marginTop: '0' }}>
-      <div style={{ flex: 1.8, padding: '12px 16px', borderRight: '2px solid #1a56a0' }}>
-        <div style={{ fontWeight: 'bold', marginBottom: '6px', fontSize: '12px' }}>BANK DETAILS</div>
-        <table style={{ fontSize: '11px', width: '100%' }}>
+    <div style={{ display: 'flex', borderBottom: LINE }}>
+      <div style={{ flex: 1.8, padding: '12px 16px 16px', borderRight: `2px solid ${BLUE}` }}>
+        <div style={{ fontSize: '12px', marginBottom: '8px' }}>BANK DETAILS</div>
+        <table style={{ fontSize: '11px', borderCollapse: 'collapse' }}>
           <tbody>
-            <tr><td style={{ color: '#666', paddingRight: '8px', paddingBottom: '3px' }}>Name:</td><td style={{ fontWeight: 'bold' }}>{BANK.name}</td></tr>
-            <tr><td style={{ color: '#666', paddingRight: '8px', paddingBottom: '3px' }}>IFSC Code:</td><td>{BANK.ifsc}</td></tr>
-            <tr><td style={{ color: '#666', paddingRight: '8px', paddingBottom: '3px' }}>Account No:</td><td>{BANK.account}</td></tr>
-            <tr><td style={{ color: '#666', paddingRight: '8px' }}>Bank:</td><td>{BANK.bank}</td></tr>
+            <tr><td style={{ color: '#555', width: '115px', padding: '2px 0' }}>Name:</td><td>{BANK.name}</td></tr>
+            <tr><td style={{ color: '#555', padding: '2px 0' }}>IFSC Code:</td><td>{BANK.ifsc}</td></tr>
+            <tr><td style={{ color: '#555', padding: '2px 0' }}>Account No:</td><td>{BANK.account}</td></tr>
+            <tr><td style={{ color: '#555', padding: '2px 0' }}>Bank:</td><td>{BANK.bank}</td></tr>
           </tbody>
         </table>
       </div>
-      <div style={{ flex: 1, padding: '12px 16px' }}>
-        <table style={{ width: '100%', fontSize: '12px' }}>
+      <div style={{ flex: 1, padding: '10px 16px 14px' }}>
+        <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
           <tbody>
-            <tr>
-              <td style={{ paddingBottom: '4px', color: '#444' }}>Taxable Amount</td>
-              <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{taxableAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-            </tr>
+            <tr><td style={sumLabel}>Taxable Amount</td><td style={sumValue}>₹{money(taxableAmount)}</td></tr>
             {chargeRows.map((row, i) => (
-              <tr key={`charge-${i}`}>
-                <td style={{ paddingBottom: '4px', color: '#444' }}>{row.label}</td>
-                <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{row.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              </tr>
+              <tr key={`charge-${i}`}><td style={sumLabel}>{row.label}</td><td style={sumValue}>₹{money(row.amount)}</td></tr>
             ))}
             {gstRows.map((row) => (
-              <tr key={row.label}>
-                <td style={{ paddingBottom: '4px', color: '#444' }}>{row.label}</td>
-                <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{row.amount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              </tr>
+              <tr key={row.label}><td style={sumLabel}>{row.label}</td><td style={sumValue}>₹{money(row.amount)}</td></tr>
             ))}
             {inv.discountAmt > 0 && (
-              <tr>
-                <td style={{ paddingBottom: '4px', color: '#444' }}>Discount</td>
-                <td style={{ paddingBottom: '4px', textAlign: 'right', color: 'green' }}>- ₹{(+inv.discountAmt).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-              </tr>
+              <tr><td style={sumLabel}>Discount</td><td style={{ ...sumValue, color: 'green' }}>- ₹{money(inv.discountAmt)}</td></tr>
             )}
-            <tr style={{ borderTop: '2px solid #333', fontWeight: 'bold' }}>
-              <td style={{ paddingTop: '6px', paddingBottom: '4px' }}>Total Amount</td>
-              <td style={{ paddingTop: '6px', paddingBottom: '4px', textAlign: 'right' }}>₹{(+inv.totalAmount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            <tr style={{ borderTop: '2px solid #555' }}>
+              <td style={{ padding: '6px 0 4px', fontSize: '13.5px' }}>Total Amount</td>
+              <td style={{ padding: '6px 0 4px', fontSize: '13.5px', textAlign: 'right' }}>₹{money(inv.totalAmount)}</td>
             </tr>
             {returnInfo && totalRefund > 0 && (
               <>
-                <tr>
-                  <td style={{ paddingBottom: '4px', color: '#EF4444' }}>Return Deduction</td>
-                  <td style={{ paddingBottom: '4px', textAlign: 'right', color: '#EF4444' }}>
-                    - ₹{totalRefund.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </td>
-                </tr>
-                <tr style={{ borderTop: '2px solid #333', fontWeight: 'bold' }}>
-                  <td style={{ paddingTop: '6px', paddingBottom: '4px' }}>Net Amount</td>
-                  <td style={{ paddingTop: '6px', paddingBottom: '4px', textAlign: 'right' }}>
-                    ₹{netAfterReturn.toLocaleString('en-IN', { minimumFractionDigits: 0 })}
-                  </td>
+                <tr><td style={{ ...sumLabel, color: '#EF4444' }}>Return Deduction</td><td style={{ ...sumValue, color: '#EF4444' }}>- ₹{money(totalRefund)}</td></tr>
+                <tr style={{ borderTop: '2px solid #555' }}>
+                  <td style={{ padding: '6px 0 4px', fontSize: '13.5px' }}>Net Amount</td>
+                  <td style={{ padding: '6px 0 4px', fontSize: '13.5px', textAlign: 'right' }}>₹{money(netAfterReturn)}</td>
                 </tr>
               </>
             )}
-            <tr>
-              <td style={{ paddingBottom: '4px', color: '#444' }}>Received Amount</td>
-              <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{(+inv.amountPaid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-            </tr>
-            <tr>
-              <td style={{ paddingBottom: '4px', color: '#444' }}>Balance</td>
-              <td style={{ paddingBottom: '4px', textAlign: 'right' }}>₹{Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+            <tr style={{ borderTop: '1px solid #bbb' }}><td style={sumLabel}>Received Amount</td><td style={sumValue}>₹{money(inv.amountPaid)}</td></tr>
+            <tr style={{ borderTop: '1px solid #bbb' }}>
+              <td style={{ padding: '6px 0 4px' }}>Balance</td>
+              <td style={{ padding: '6px 0 4px', textAlign: 'right' }}>₹{money(Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)))}</td>
             </tr>
             {!isPaid && (!isB2C && inv.dueDate) ? (
-              <tr>
-                <td style={{ paddingBottom: '4px', color: '#444' }}>Due Date</td>
-                <td style={{ paddingBottom: '4px', textAlign: 'right' }}>{fmtDt(inv.dueDate)}</td>
-              </tr>
+              <tr><td style={sumLabel}>Due Date</td><td style={sumValue}>{fmtDt(inv.dueDate)}</td></tr>
             ) : null}
           </tbody>
         </table>
         <div style={{ marginTop: '10px', fontSize: '11px' }}>
-          <div style={{ color: '#666', fontStyle: 'italic' }}>Total Amount (in words)</div>
+          <div style={{ color: '#555', fontStyle: 'italic' }}>Total Amount (in words)</div>
           <div>{numberToWords(+inv.totalAmount || 0)}</div>
         </div>
       </div>
     </div>
 
     {/* Footer */}
-    <div style={{ borderTop: '1px solid #ccc', display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', padding: '12px 16px 16px' }}>
+    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 4px' }}>
       <div style={{ textAlign: 'right' }}>
-        <div style={{ fontSize: '11px', color: '#666' }}>AUTHORISED SIGNATORY FOR</div>
-        <div style={{ fontSize: '12px', fontWeight: 'bold', marginTop: '40px' }}>{SIGNATORY_NAME}</div>
+        <div style={{ fontSize: '10.5px', color: '#555', letterSpacing: '0.3px' }}>AUTHORISED SIGNATORY FOR</div>
+        <div style={{ fontSize: '12.5px', marginTop: '36px' }}>{SIGNATORY_NAME}</div>
       </div>
     </div>
 
