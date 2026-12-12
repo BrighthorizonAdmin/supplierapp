@@ -64,8 +64,8 @@ const saveBlob = (blob, fileName) => {
  * pages break between table rows / sections, never through one.
  */
 const renderInvoicePdf = async ({ inv, settings, returnInfo }) => {
-  const [{ renderToStaticMarkup }, { default: html2canvas }, { jsPDF }] = await Promise.all([
-    import('react-dom/server'), import('html2canvas'), import('jspdf'),
+  const [{ renderToStaticMarkup }, { toCanvas }, { jsPDF }] = await Promise.all([
+    import('react-dom/server'), import('html-to-image'), import('jspdf'),
   ]);
 
   const host = document.createElement('div');
@@ -75,16 +75,16 @@ const renderInvoicePdf = async ({ inv, settings, returnInfo }) => {
   try {
     if (document.fonts?.ready) await document.fonts.ready;
     const root = host.firstElementChild;
-    const canvas = await html2canvas(root, {
-      scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: DOC_WIDTH_PX + 200,
-      // Tailwind's preflight makes <img> display:block, which breaks html2canvas's
-      // baseline measurement (it uses an inline img) and draws every line of text
-      // a few px too low — out of its badges, chips and rows. Undo it in the clone.
-      onclone: (doc) => {
-        const style = doc.createElement('style');
-        style.textContent = 'img{display:inline-block !important;}';
-        doc.head.appendChild(style);
-      },
+    // html-to-image lets the browser itself draw the invoice (SVG foreignObject), so
+    // text sits exactly where it does on screen. html2canvas re-implemented text
+    // layout and drew every line a few px low, out of its badges and chips.
+    const canvas = await toCanvas(root, {
+      pixelRatio: 2,
+      backgroundColor: '#ffffff',
+      width: root.offsetWidth,
+      height: root.offsetHeight,
+      skipFonts: true, // system fonts only; avoids fetching cross-origin font CSS
+      cacheBust: true,
     });
 
     // Safe places to break a page: the bottom of each table row and each section
