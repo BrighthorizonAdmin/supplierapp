@@ -75,7 +75,17 @@ const renderInvoicePdf = async ({ inv, settings, returnInfo }) => {
   try {
     if (document.fonts?.ready) await document.fonts.ready;
     const root = host.firstElementChild;
-    const canvas = await html2canvas(root, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: DOC_WIDTH_PX + 200 });
+    const canvas = await html2canvas(root, {
+      scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: DOC_WIDTH_PX + 200,
+      // Tailwind's preflight makes <img> display:block, which breaks html2canvas's
+      // baseline measurement (it uses an inline img) and draws every line of text
+      // a few px too low — out of its badges, chips and rows. Undo it in the clone.
+      onclone: (doc) => {
+        const style = doc.createElement('style');
+        style.textContent = 'img{display:inline-block !important;}';
+        doc.head.appendChild(style);
+      },
+    });
 
     // Safe places to break a page: the bottom of each table row and each section
     const rootTop = root.getBoundingClientRect().top;
