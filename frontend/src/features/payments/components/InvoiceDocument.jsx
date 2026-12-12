@@ -172,7 +172,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 16px 6px', borderBottom: `2px solid ${BLUE}` }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
         <span style={{ fontSize: '14px', letterSpacing: '0.3px' }}>TAX INVOICE</span>
-        <span style={{ border: '1px solid #444', borderRadius: '3px', padding: '1px 6px', fontSize: '10px' }}>ORIGINAL FOR RECIPIENT</span>
+        <span style={{ border: '1px solid #444', borderRadius: '3px', display: 'inline-block', padding: '2px 6px', fontSize: '10px', lineHeight: '13px' }}>ORIGINAL FOR RECIPIENT</span>
       </div>
       <div style={{ color: '#555', fontSize: '12px', fontStyle: 'italic' }}>One Stop For Billing Solutions</div>
     </div>
@@ -204,7 +204,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
       {inv.orderId?.orderNumber && <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Order No.:</span>&nbsp; {inv.orderId.orderNumber}</div>}
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Quote No.:</span>&nbsp; {inv.quoteNumber || '—'}</div>
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice Date:</span>&nbsp; {fmtDt(inv.invoiceDate)}</div>
-      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '12px', padding: '2px 12px', fontSize: '11px', flexShrink: 0 }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
+      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '12px', display: 'inline-block', padding: '3px 12px', fontSize: '11px', lineHeight: '14px', flexShrink: 0 }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
     </div>
 
     {/* Bill To / Ship To / Warranty / Salesman */}
@@ -266,7 +266,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
                 {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
                     {item.serialNumbers.map((serial, serialIndex) => (
-                      <span key={serialIndex} style={{ fontFamily: "Consolas, 'Courier New', monospace", fontSize: '10px', fontWeight: 'bold', color: BLUE, background: '#eef4ff', border: '1px solid #c4d7f2', borderRadius: '3px', padding: '1px 5px', wordBreak: 'break-all' }}>{serial}</span>
+                      <span key={serialIndex} style={{ fontFamily: "Consolas, 'Courier New', monospace", fontSize: '10px', fontWeight: 'bold', color: BLUE, background: '#eef4ff', border: '1px solid #c4d7f2', borderRadius: '3px', display: 'inline-block', padding: '2px 5px', lineHeight: '13px', wordBreak: 'break-all' }}>{serial}</span>
                     ))}
                   </div>
                 )}
