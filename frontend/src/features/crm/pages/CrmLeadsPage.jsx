@@ -7,7 +7,7 @@ import { SchedDlg, ImportDlg, LostDlg, MergeDlg, BulkMsgDlg } from '../ui/LeadDi
 import { useCrm, NL0 } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { cfPass, cfValuesFor, ColMenu, FilterToggle } from '../ui/ColFilter';
 import { LST, LSTONE, NSRC, PRI, NCOLS, ODFILT, ODGRP, ODFAV, NFIELDS, NOPS, custLabel, fsections, glab, odList, odv, nval, ncity, nsp, nteam, nacts, nstate, ncreated } from '../store/leadModel';
 
@@ -33,8 +33,12 @@ const T6 = ['Call', 'Email', 'Meeting', 'Demo', 'Proposal', 'To-do'];
 const CrmLeadsPage = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('leads', 'write');
+  const canImp = acc.can('leads', 'import');
+  const canExp = !acc.granular || canImp; // old roles could always export
+  const canArc = acc.can('leads', 'archive');
+  const actOk = (l) => (l === 'Export' ? canExp : ['Archive', 'Unarchive', 'Merge'].includes(l) ? canArc : canWrite);
   const me = useSelector((s) => s.auth.user?.name) || '';
   const { leads, leadsLoaded, reloadLeads, putLead, putOpp, nl: st, patchNl } = useCrm();
   const [selIds, setSelIds] = useState([]);
@@ -153,8 +157,8 @@ const CrmLeadsPage = () => {
   };
   const bulk = async (a) => {
     setPop(null);
-    if (a === 'Export') { exportRows(selLeads); return; }
-    if (!canWrite) { toast('You do not have permission to change leads'); return; }
+    if (a === 'Export') { if (canExp) exportRows(selLeads); return; }
+    if (!actOk(a)) { toast('You do not have permission to change leads'); return; }
     if (a === 'Archive' || a === 'Unarchive') { await each((l) => crmApi.archive(l._id, a === 'Archive'), (k) => `${k} lead${k === 1 ? '' : 's'} ${a.toLowerCase()}d`); return; }
     if (a === 'Duplicate') { await each((l) => crmApi.duplicate(l._id), (k) => `${k} lead${k === 1 ? '' : 's'} duplicated`); return; }
     if (a === 'Mark Lost' || a === 'Mark as lost') { setDlg({ k: 'lost', leads: selLeads }); return; }
@@ -176,7 +180,7 @@ const CrmLeadsPage = () => {
       <span className="osel">{sel.length} selected<button type="button" className="oib" style={{ width: 22, height: 22, color: 'inherit' }} onClick={() => setSelIds([])} aria-label="Unselect all"><I n="x" /></button></span>
       <div className="rel" data-pop>
         <button type="button" className="obtn s" onClick={() => togglePop('acts')}><I n="settings" />Actions</button>
-        {pop === 'acts' && <div className="odrop" style={{ top: 34, left: 0, minWidth: 230 }}>{ACTS.map(([l, ic]) => <button type="button" key={l} className="omi" onClick={() => bulk(l)}>{ic ? <I n={ic} /> : <span style={{ width: 14, display: 'inline-block' }} />}{l}</button>)}</div>}
+        {pop === 'acts' && <div className="odrop" style={{ top: 34, left: 0, minWidth: 230 }}>{ACTS.filter(([l]) => actOk(l)).map(([l, ic]) => <button type="button" key={l} className="omi" onClick={() => bulk(l)}>{ic ? <I n={ic} /> : <span style={{ width: 14, display: 'inline-block' }} />}{l}</button>)}</div>}
       </div>
     </div>
   ) : searchBox;
@@ -378,8 +382,8 @@ const CrmLeadsPage = () => {
           <button type="button" className="btn s" onClick={() => togglePop('lg')}><I n="settings" />Actions</button>
           {pop === 'lg' && (
             <div className="odrop" style={{ top: 36, right: 0, minWidth: 220 }}>
-              {canWrite && <button type="button" className="omi" onClick={() => { setPop(null); setDlg({ k: 'import' }); }}><I n="upload" />Import records</button>}
-              <button type="button" className="omi" onClick={() => { setPop(null); exportAll(); }}><I n="download" />Export All</button>
+              {canImp && <button type="button" className="omi" onClick={() => { setPop(null); setDlg({ k: 'import' }); }}><I n="upload" />Import records</button>}
+              {canExp && <button type="button" className="omi" onClick={() => { setPop(null); exportAll(); }}><I n="download" />Export All</button>}
               <div className="osep" />
               <button type="button" className="omi" onClick={() => { setPop(null); navigate('/crm/masters'); }}><I n="database" />Masters</button>
             </div>

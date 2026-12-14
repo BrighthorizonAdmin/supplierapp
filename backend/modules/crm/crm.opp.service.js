@@ -9,6 +9,8 @@ const User = require('../auth/model/User.model');
 const { AppError } = require('../../middlewares/error.middleware');
 const { generateCode } = require('../../utils/autoCode');
 const { _h } = require('./crm.service');
+const { mine } = require('./crm.access');
+const auto = require('./crm.automation');
 
 const { OPP_STAGES, PROB } = CrmOpportunity;
 const { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf } = _h;
@@ -26,7 +28,7 @@ const withProb = (o) => ({ ...o, probability: PROB[o.stage] ?? 0 });
 
 /* visibility (mockup canSee): owner, tagged people and managers (crm:all) see an opportunity in full; others see a basic card */
 const rid = (v) => String((v && v._id) || v || '');
-const canSee = (o, u) => !u || u.all || rid(o.salesperson) === String(u.id) || (o.followers || []).some((f) => rid(f) === String(u.id));
+const canSee = (o, u) => !u || u.all || mine(u, o.salesperson) || (o.followers || []).some((f) => rid(f) === String(u.id));
 const mask = (ph) => (ph ? `${ph.slice(0, 4)}••••• •${ph.slice(-4)}` : '');
 const findFor = async (id, u) => {
   const o = await find(id);
@@ -177,13 +179,15 @@ const addTimeline = async (id, body, user) => {
   // attachments: file names shown as chips (mockup attRow)
   const att = (Array.isArray(body.attachments) ? body.attachments : []).slice(0, 10).map((f) => String(f).slice(0, 120));
   const attH = att.length ? `<div class="row wrap" style="gap:5px;margin-top:5px">${att.map((f) => `<span class="chip" style="background:var(--fill);color:var(--ink);padding-right:8px">${esc(f)}</span>`).join('')}</div>` : '';
-  if (kind === 'note') text = tx.replace(/@(\w+)/g, '<b style="color:var(--acc)">@$1</b>');
+  const ment = kind === 'note' ? await auto.mentionedUsers(t, body.mentions) : [];
+  if (kind === 'note') text = auto.markMentions(tx, ment);
   else if (kind === 'mail') text = `<b>${esc(body.subject || 'Your enquiry with Buvvas')}</b>${body.cc ? ` <span class="sm muted">· Cc ${esc(body.cc)}</span>` : ''}<div class="muted" style="margin-top:2px">${tx}</div>${attH}`;
   else if (kind === 'call') text = body.outcome ? `Outgoing call${body.duration ? ` · ${esc(body.duration)}` : ''} · outcome <b>${esc(body.outcome)}</b>${t ? `<br>${tx}` : ''}` : tx;
   else if (kind === 'wa') text = `${body.template ? `Template "${esc(body.template)}" · ` : ''}${tx}${attH}<div class="sm muted" style="margin-top:3px">Saved to the opportunity</div>`;
   else text = `${tx}<div class="sm muted" style="margin-top:3px">Saved to the opportunity</div>`;
   o.timeline.push({ kind, text, ...by(user) });
   await o.save();
+  if (ment.length) await auto.notifyMentions(ment, user, { type: 'CrmOpportunity', id: o._id, code: o.oppCode, name: o.name });
   return getOpp(id, user);
 };
 const saveActivity = async (id, data, user, activityId) => {

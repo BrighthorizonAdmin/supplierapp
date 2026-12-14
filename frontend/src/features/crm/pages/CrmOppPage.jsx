@@ -10,7 +10,7 @@ import { ActStatusCard } from '../ui/ActStatus';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { STG, STONE, SRCO, PRI, inr } from '../store/leadModel';
 
 const idOf = (v) => (v && typeof v === 'object' ? v._id : v || '');
@@ -21,8 +21,8 @@ const CrmOppPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('opps', 'write');
   const meName = useSelector((s) => s.auth.user?.name) || '';
   const { opps, putOpp, M, users, prospects } = useCrm();
   const [o, setO] = useState(null);

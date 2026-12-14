@@ -111,6 +111,7 @@ const crmLeadSchema = new mongoose.Schema(
     startedAt: { type: Date },
     notStartedAlertAt: { type: Date },
     converted: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmOpportunity' }, // set when converted / merged into an opportunity
+    extRef: { type: String, trim: true }, // where an automatic lead came from, e.g. "web:<website enquiry id>" (no duplicates)
 
     timeline: [timelineSchema],
     activities: [activitySchema],
@@ -121,6 +122,7 @@ const crmLeadSchema = new mongoose.Schema(
 );
 
 crmLeadSchema.index({ stage: 1, lost: 1, archived: 1 });
+crmLeadSchema.index({ extRef: 1 }, { sparse: true });
 crmLeadSchema.index({ salesperson: 1 });
 crmLeadSchema.index({ createdAt: -1 });
 

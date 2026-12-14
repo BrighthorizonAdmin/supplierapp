@@ -8,7 +8,7 @@ import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
 import { QSTAGES, QTONE, money, ActsCell, ActsDlg } from '../ui/QuoteParts';
 import { useColFilter, FilterToggle, FilterRow, NoMatchRow } from '../ui/ColFilter';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 
 const PER = 20;
 const stamp = (d) => (d ? `${fdate(iso(d))} ${ftime(d)}` : '');
@@ -28,8 +28,8 @@ const CrmQuotesPage = () => {
   const [actRec, setActRec] = useState(null);
   const cf = useColFilter('quotes');
   const myId = useSelector((s) => s.auth.user?._id || s.auth.user?.id) || '';
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('quotes', 'write');
 
   useEffect(() => {
     setRows(null);
@@ -139,7 +139,7 @@ const CrmQuotesPage = () => {
   return (
     <div className="fitroot">
       <Head icon="file-text" t="Quotations" sub={<>A quotation is raised from an opportunity. Draft → Quotation → Quotation Sent → <b>Sales Order</b>. Only a Sales Order can be invoiced.</>}
-        acts={<><Btn t="Invoices" ic="receipt" k="s" onClick={() => navigate('/crm/invoices')} /><Btn t="New" ic="plus" k="p" onClick={() => navigate(opp ? `/crm/quotes/new?opp=${opp}` : '/crm/quotes/new')} /></>} />
+        acts={<>{acc.can('invoices') && <Btn t="Invoices" ic="receipt" k="s" onClick={() => navigate('/crm/invoices')} />}{canWrite && <Btn t="New" ic="plus" k="p" onClick={() => navigate(opp ? `/crm/quotes/new?opp=${opp}` : '/crm/quotes/new')} />}</>} />
       <section className="card fitcard" style={{ overflow: 'visible' }}>{segRow}{tool}{view === 'list' ? table : kanban}</section>
       {actRec && <ActsDlg rec={actRec} canWrite={canWrite} onClose={() => setActRec(null)}
         onSave={(b) => actRun(async () => { const d = await crmApi.quoteActivity(actRec._id, b); toast(b.mode === 'plan' || !b.mode ? 'Activity scheduled' : 'Activity done'); return d; })}
