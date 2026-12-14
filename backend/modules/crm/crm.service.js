@@ -11,6 +11,8 @@ const User = require('../auth/model/User.model');
 const { DEFAULT_MASTERS } = require('./crm.defaults');
 const { AppError } = require('../../middlewares/error.middleware');
 const { generateCode } = require('../../utils/autoCode');
+const { leadVisible, leadFilter } = require('./crm.access');
+const auto = require('./crm.automation');
 
 const { CRM_STAGES } = CrmLead;
 const rx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -29,9 +31,10 @@ const LEAD_POPULATE = [
   { path: 'createdBy', select: 'name email' },
   { path: 'activities.assignedTo', select: 'name email' },
 ];
-const findLead = async (id) => {
+const findLead = async (id, user) => {
   const lead = isId(id) ? await CrmLead.findById(id) : null;
   if (!lead) throw new AppError('Lead not found', 404);
+  if (user && !leadVisible(lead, user)) throw new AppError('This lead belongs to another salesperson. Ask your manager for access.', 403);
   return lead;
 };
 const by = (user) => ({ by: user.id, byName: user.name || '', at: new Date() });
@@ -52,7 +55,7 @@ const getMasters = async () => {
     return getMasters();
   }
   const out = { lists: {}, salespersonTeams: {} };
-  docs.forEach((d) => { if (d.category === SP_TEAMS) out.salespersonTeams = d.map || {}; else out.lists[d.category] = d.values; });
+  docs.forEach((d) => { if (d.category === SP_TEAMS) out.salespersonTeams = d.map || {}; else if (!String(d.category).startsWith('_')) out.lists[d.category] = d.values; });
   return out;
 };
 
@@ -189,8 +192,8 @@ const markStarted = (lead, user) => {
 };
 
 // Lead list: everything the list, kanban, calendar, pivot, graph and activity views need (no timeline).
-const getLeads = async () => {
-  const rows = await CrmLead.find({})
+const getLeads = async (user) => {
+  const rows = await CrmLead.find(leadFilter(user))
     .select('-timeline -notes -software -sizing')
     .populate([{ path: 'prospect', select: 'name city state company', populate: { path: 'company', select: 'name city state' } },
       { path: 'salesperson', select: 'name' }, { path: 'activities.assignedTo', select: 'name' }])
@@ -198,10 +201,11 @@ const getLeads = async () => {
   return rows.map((l) => ({ ...l, activities: (l.activities || []).filter((a) => !a.done) }));
 };
 
-const getLeadById = async (id) => {
+const getLeadById = async (id, user) => {
   if (!isId(id)) throw new AppError('Lead not found', 404);
   const lead = await CrmLead.findById(id).populate(LEAD_POPULATE).lean();
   if (!lead) throw new AppError('Lead not found', 404);
+  if (user && !leadVisible(lead, user)) throw new AppError('This lead belongs to another salesperson. Ask your manager for access.', 403);
   lead.timeline = (lead.timeline || []).sort((a, b) => new Date(b.at) - new Date(a.at));
   lead.activities = (lead.activities || []).filter((a) => !a.done).sort((a, b) => new Date(a.due) - new Date(b.due));
   return lead;
@@ -210,6 +214,8 @@ const getLeadById = async (id) => {
 const createLead = async (data, user, { quiet } = {}) => {
   const { set } = pickLead(data);
   if (!set.name) throw new AppError('Lead Name is required', 400);
+  let rr = null;
+  if (!set.salesperson) { rr = await auto.nextSalesperson(set.salesTeam); if (rr) { set.salesperson = rr.id; if (!set.salesTeam) set.salesTeam = rr.team; } }
   if (set.salesperson && !set.salesTeam) set.salesTeam = await teamOf(set.salesperson);
   if (set.stage === 'Interested') { set.dealType = 'Prospect'; if ((set.probability ?? 0) < 40) set.probability = 40; }
   set.leadCode = await generateCode(CrmLead, 'LD', 'leadCode', 'yyyyMM');
@@ -219,14 +225,14 @@ const createLead = async (data, user, { quiet } = {}) => {
   const sp = await userName(set.salesperson);
   set.timeline = [{
     kind: 'sys', byName: 'System', at: new Date(),
-    text: `Lead created from <b>${esc(set.source || 'manual entry')}</b>${set.campaign ? ` (${esc(set.campaign)})` : ''}${sp ? `, assigned to <b>${esc(sp)}</b>` : ', not assigned yet'}`,
+    text: `Lead created from <b>${esc(set.source || 'manual entry')}</b>${set.campaign ? ` (${esc(set.campaign)})` : ''}${sp ? `, assigned to <b>${esc(sp)}</b>${rr ? ' automatically (round robin)' : ''}` : ', not assigned yet'}`,
   }];
   const lead = await CrmLead.create(set);
   return quiet ? lead : getLeadById(lead._id);
 };
 
 const updateLead = async (id, data, user) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   const { set, unset } = pickLead(data);
   const lines = [];
 
@@ -301,22 +307,24 @@ const addTimeline = async (id, body, user) => {
   if (!['note', 'call', 'wa', 'mail', 'sms'].includes(kind)) throw new AppError('Unknown entry type', 400);
   const t = String(body.text || '').trim().slice(0, 5000);
   if (!t) throw new AppError(kind === 'note' ? 'Write a note first' : 'Write a message first', 400);
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   const tx = esc(t).replace(/\n/g, '<br>');
   let text;
-  if (kind === 'note') text = tx.replace(/@(\w+)/g, '<b style="color:var(--acc)">@$1</b>');
+  const ment = kind === 'note' ? await auto.mentionedUsers(t, body.mentions) : [];
+  if (kind === 'note') text = auto.markMentions(tx, ment);
   else if (kind === 'mail') text = `<b>${esc(body.subject || 'Your enquiry with Buvvas')}</b><div class="muted" style="margin-top:2px">${tx}</div>`;
   else if (kind === 'call') text = body.outcome ? `Outgoing call${body.duration ? ` · ${esc(body.duration)}` : ''} · outcome <b>${esc(body.outcome)}</b>${t ? `<br>${tx}` : ''}` : tx;
   else text = `${tx}<div class="sm muted" style="margin-top:3px">Saved to the lead</div>`;
   lead.timeline.push({ kind, text, ...by(user) });
   markStarted(lead, user);
   await lead.save();
+  if (ment.length) await auto.notifyMentions(ment, user, { type: 'CrmLead', id: lead._id, code: lead.leadCode, name: lead.name });
   return getLeadById(id);
 };
 
 // Schedule Activity window: Schedule / Schedule & Mark as Done / Done & Schedule Next.
 const saveActivity = async (id, data, user, activityId) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   if (!data.type) throw new AppError('Choose the activity type', 400);
   const due = data.due ? new Date(data.due) : new Date();
   if (Number.isNaN(due.getTime())) throw new AppError('Invalid due date', 400);
@@ -335,7 +343,7 @@ const saveActivity = async (id, data, user, activityId) => {
 };
 
 const completeActivity = async (id, activityId, user) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   const a = lead.activities.id(activityId);
   if (!a) throw new AppError('Activity not found', 404);
   lead.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}`, ...by(user) });
@@ -345,7 +353,7 @@ const completeActivity = async (id, activityId, user) => {
 };
 
 const markLost = async (id, { reason, remarks, closingNote }, user) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   if (!reason) throw new AppError('Lost Reason is required', 400);
   lead.lost = true;
   lead.lostReason = String(reason).trim();
@@ -358,7 +366,7 @@ const markLost = async (id, { reason, remarks, closingNote }, user) => {
 };
 
 const restoreLead = async (id, user) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   lead.lost = false;
   lead.closedDate = undefined;
   lead.timeline.push({ kind: 'change', text: 'Restored from <b>Lost</b>', ...by(user) });
@@ -367,7 +375,7 @@ const restoreLead = async (id, user) => {
 };
 
 const setArchived = async (id, archived, user) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   lead.archived = !!archived;
   lead.timeline.push({ kind: 'change', text: archived ? 'Archived' : 'Unarchived', ...by(user) });
   await lead.save();
@@ -375,7 +383,7 @@ const setArchived = async (id, archived, user) => {
 };
 
 const duplicateLead = async (id, user) => {
-  const src = (await findLead(id)).toObject();
+  const src = (await findLead(id, user)).toObject();
   ['_id', 'leadCode', 'timeline', 'activities', 'createdAt', 'updatedAt', '__v', 'closedDate'].forEach((k) => delete src[k]);
   return createLead({ ...src, name: `${src.name} (copy)` }, user);
 };
@@ -398,10 +406,13 @@ const similarOf = async (lead) => {
     || (nm && String(x.name).trim().toLowerCase() === nm))
     .map((x) => ({ ...x, prospect: undefined, messages: (x.timeline || []).length, timeline: undefined }));
 };
-const getSimilar = async (id) => similarOf(await findLead(id));
+const getSimilar = async (id, user) => {
+  const out = await similarOf(await findLead(id, user));
+  return Array.isArray(out) ? out.filter((l) => leadVisible(l, user)) : out;
+};
 
 const mergeLeads = async (id, user) => {
-  const lead = await findLead(id);
+  const lead = await findLead(id, user);
   const others = (await similarOf(lead)).filter((x) => !x.lost && !x.archived);
   if (!others.length) throw new AppError('No similar open leads to merge', 400);
   await CrmLead.updateMany({ _id: { $in: others.map((o) => o._id) } }, {

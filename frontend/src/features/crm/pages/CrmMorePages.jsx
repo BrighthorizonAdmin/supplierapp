@@ -7,7 +7,7 @@ import { I, Pill, Person, Av, Btn, Head, Card, Seg, Note, Bar, Drawer, Kpi, fdat
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { SRCO, inr, lk } from '../store/leadModel';
 import { useColFilter, FilterToggle, FilterRow, NoMatchRow } from '../ui/ColFilter';
 
@@ -101,8 +101,8 @@ export const CrmTasksPage = () => {
   useCrmPage('Follow-ups', 'h');
   const nav = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = (acc.can('leads', 'write') || acc.can('opps', 'write'));
   const { reloadLeads, reloadOpps } = useCrm();
   const [d, load] = useInsights();
   const [f, setF] = useState('Open');
@@ -147,8 +147,8 @@ export const CrmInboxPage = () => {
   useCrmPage('Inbox', 'h');
   const nav = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = (acc.can('leads', 'write') || acc.can('opps', 'write'));
   const [d, load] = useInsights();
   const [ch, setCh] = useState('All');
   const [cur, setCur] = useState(null);
@@ -248,13 +248,13 @@ export const CrmCallsPage = () => {
 /* ───────── Team performance ───────── */
 export const CrmTeamPage = () => {
   useCrmPage('Team performance', 'h');
-  const { hasPermission } = usePermission();
-  const seeAll = hasPermission('crm:all');
+  const acc = useCrmAccess();
+  const seeAll = acc.scope === 'all';
   const myId = useSelector((s) => s.auth.user?._id) || '';
   const [d] = useInsights();
   const [open, setOpen] = useState(null);
   const cf = useColFilter('team');
-  const list = cf.apply(((d && d.people) || []).filter((p) => seeAll || p._id === myId).sort((a, b) => b.sold - a.sold || b.leads - a.leads), (p, k) => ({ name: p.name, won: p.sold, deals: p.orders, leads: p.leads, opps: p.opps, calls: p.calls, wa: p.wa, mails: p.mails, resp: p.resp == null ? '' : p.resp, late: p.fuLate }[k]));
+  const list = cf.apply(((d && d.people) || []).filter((p) => seeAll || p._id === myId || (d.ids || []).includes(String(p._id))).sort((a, b) => b.sold - a.sold || b.leads - a.leads), (p, k) => ({ name: p.name, won: p.sold, deals: p.orders, leads: p.leads, opps: p.opps, calls: p.calls, wa: p.wa, mails: p.mails, resp: p.resp == null ? '' : p.resp, late: p.fuLate }[k]));
   const score = (p) => {
     const f = [['Leads assigned', p.leads], ['Contacted', p.contacted], ['Opportunities', p.opps], ['Won', p.orders]];
     const top = Math.max(1, p.leads, p.opps);
@@ -262,7 +262,7 @@ export const CrmTeamPage = () => {
       <div className="grid g2">
         <div><h3 style={{ fontSize: 12, marginBottom: 8 }} className="muted">Funnel</h3><div className="grid" style={{ gap: 9 }}>{f.map(([l, n]) => <div key={l}><div className="row" style={{ justifyContent: 'space-between', marginBottom: 3 }}><span>{l}</span><b className="num">{n}</b></div><Bar p={(n / top) * 100} /></div>)}</div></div>
         <div><dl className="kv">
-          <dt>Won value</dt><dd>{lk(p.sold)}</dd><dt>Open pipeline</dt><dd>{lk(p.pipeline)}</dd><dt>Calls logged</dt><dd>{p.calls}</dd><dt>WhatsApp / emails / SMS</dt><dd>{p.wa} / {p.mails} / {p.sms}</dd>
+          <dt>Won value</dt><dd>{lk(p.sold)}</dd><dt>This month vs target</dt><dd>{p.target ? `${lk(p.soldMonth || 0)} of ${lk(p.target)} (${Math.round(((p.soldMonth || 0) / p.target) * 100)}%)` : 'No target set'}</dd><dt>Open pipeline</dt><dd>{lk(p.pipeline)}</dd><dt>Calls logged</dt><dd>{p.calls}</dd><dt>WhatsApp / emails / SMS</dt><dd>{p.wa} / {p.mails} / {p.sms}</dd>
           <dt>Notes</dt><dd>{p.notes}</dd><dt>Follow-ups done</dt><dd>{p.fuDone}</dd><dt>Follow-ups open / overdue</dt><dd>{p.fuOpen} / <span style={p.fuLate ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{p.fuLate}</span></dd>
           <dt>Average first response</dt><dd>{p.resp == null ? '—' : `${p.resp} min`}</dd>
         </dl></div>
@@ -276,12 +276,13 @@ export const CrmTeamPage = () => {
         <Card fl sub="Ranked by value won">
           {!d ? <Loading /> : list.length || cf.active ? (
             <div className="tw"><table className="tbl">
-              <thead><tr><th>#</th><th>Salesperson</th><th>Won</th><th className="r">Won deals</th><th className="r">Leads</th><th className="r">Opportunities</th><th className="r">Lead to opportunity</th><th className="r">Calls</th><th className="r">WhatsApp</th><th className="r">Emails</th><th>Response</th><th className="r">Overdue follow-ups</th></tr>
-              {cf.on && seeAll && <FilterRow cf={cf} lead={1} cols={[['name', 'Salesperson'], ['won', 'Won'], ['deals', 'Won deals'], ['leads', 'Leads'], ['opps', 'Opportunities'], null, ['calls', 'Calls'], ['wa', 'WhatsApp'], ['mails', 'Emails'], ['resp', 'Response'], ['late', 'Overdue follow-ups']]} />}</thead>
-              <tbody>{!list.length && <NoMatchRow span={12} onClear={cf.clear} />}{list.map((p, i) => { const pc = p.pipeline + p.sold ? Math.round((p.sold / (p.pipeline + p.sold)) * 100) : 0; return (
+              <thead><tr><th>#</th><th>Salesperson</th><th>Won</th><th>This month vs target</th><th className="r">Won deals</th><th className="r">Leads</th><th className="r">Opportunities</th><th className="r">Lead to opportunity</th><th className="r">Calls</th><th className="r">WhatsApp</th><th className="r">Emails</th><th>Response</th><th className="r">Overdue follow-ups</th></tr>
+              {cf.on && seeAll && <FilterRow cf={cf} lead={1} cols={[['name', 'Salesperson'], ['won', 'Won'], null, ['deals', 'Won deals'], ['leads', 'Leads'], ['opps', 'Opportunities'], null, ['calls', 'Calls'], ['wa', 'WhatsApp'], ['mails', 'Emails'], ['resp', 'Response'], ['late', 'Overdue follow-ups']]} />}</thead>
+              <tbody>{!list.length && <NoMatchRow span={13} onClear={cf.clear} />}{list.map((p, i) => { const pc = p.pipeline + p.sold ? Math.round((p.sold / (p.pipeline + p.sold)) * 100) : 0; return (
                 <tr key={p._id} className="click" onClick={() => setOpen(p)}>
                   <td>{i + 1}</td><td><Person n={p.name} /></td>
                   <td><div style={{ minWidth: 130 }}><div className="row" style={{ justifyContent: 'space-between' }}><b className="num">{lk(p.sold)}</b><span className="sm muted">{pc}%</span></div><Bar p={pc} tone={pc > 50 ? 'good' : 'warn'} /></div></td>
+                  <td>{p.target ? (() => { const tp = Math.round(((p.soldMonth || 0) / p.target) * 100); return <div style={{ minWidth: 140 }}><div className="row" style={{ justifyContent: 'space-between' }}><span className="num">{lk(p.soldMonth || 0)} / {lk(p.target)}</span><span className="sm muted">{tp}%</span></div><Bar p={Math.min(100, tp)} tone={tp >= 100 ? 'good' : 'warn'} /></div>; })() : <span className="muted sm">No target</span>}</td>
                   <td className="r num">{p.orders}</td><td className="r num">{p.leads}</td><td className="r num">{p.opps}</td><td className="r num">{p.leads ? `${Math.round((p.opps / p.leads) * 100)}%` : '—'}</td>
                   <td className="r num">{p.calls}</td><td className="r num">{p.wa}</td><td className="r num">{p.mails}</td><td>{p.resp == null ? '—' : `${p.resp} min`}</td>
                   <td className="r num"><span style={p.fuLate ? { color: 'var(--bad)', fontWeight: 600 } : undefined}>{p.fuLate}</span></td>
@@ -300,8 +301,8 @@ export const CrmTeamPage = () => {
 export const CrmActivityPage = () => {
   useCrmPage('Activity', 'h');
   const nav = useNavigate();
-  const { hasPermission } = usePermission();
-  const seeAll = hasPermission('crm:all');
+  const acc = useCrmAccess();
+  const seeAll = acc.scope === 'all';
   const me = useSelector((s) => s.auth.user?.name) || '';
   const [d] = useInsights();
   const [v, setV] = useState('Team live');
@@ -317,7 +318,7 @@ export const CrmActivityPage = () => {
       <div className="tw"><table className="tbl">
         <thead><tr><th>Employee</th><th>First activity</th><th>Last activity</th><th className="r">Calls</th><th className="r">Messages</th><th className="r">Changes</th></tr>
         {cf.on && <FilterRow cf={cf} cols={[['name', 'Employee'], ['first', 'First activity'], ['last', 'Last activity'], ['calls', 'Calls'], ['msgs', 'Messages'], ['ch', 'Changes']]} />}</thead>
-        <tbody>{cf.apply(people.filter((p) => seeAll || p.name === me), (p, k) => ({ name: p.name, first: p.today.first ? ftime(p.today.first) : 'No activity', last: p.today.last ? ftime(p.today.last) : '', calls: p.today.calls, msgs: p.today.msgs, ch: p.today.changes }[k])).map((p) => <tr key={p._id}><td><Person n={p.name} /></td><td>{p.today.first ? ftime(p.today.first) : <span className="muted">No activity</span>}</td><td>{p.today.last ? ftime(p.today.last) : '—'}</td><td className="r num">{p.today.calls}</td><td className="r num">{p.today.msgs}</td><td className="r num">{p.today.changes}</td></tr>)}</tbody>
+        <tbody>{cf.apply(people.filter((p) => seeAll || p.name === me || ((d && d.ids) || []).includes(String(p._id))), (p, k) => ({ name: p.name, first: p.today.first ? ftime(p.today.first) : 'No activity', last: p.today.last ? ftime(p.today.last) : '', calls: p.today.calls, msgs: p.today.msgs, ch: p.today.changes }[k])).map((p) => <tr key={p._id}><td><Person n={p.name} /></td><td>{p.today.first ? ftime(p.today.first) : <span className="muted">No activity</span>}</td><td>{p.today.last ? ftime(p.today.last) : '—'}</td><td className="r num">{p.today.calls}</td><td className="r num">{p.today.msgs}</td><td className="r num">{p.today.changes}</td></tr>)}</tbody>
       </table></div>
     </Card>
   );

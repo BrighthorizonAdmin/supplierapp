@@ -10,6 +10,10 @@ export const crmApi = {
   masters: () => api.get('/crm/masters').then(d),
   saveMaster: (category, values) => api.put(`/crm/masters/${encodeURIComponent(category)}`, { values }).then(d),
   setSalespersonTeam: (userId, team) => api.put(`/crm/masters/salesperson-team/${userId}`, { team }).then(d),
+  assignment: () => api.get('/crm/assignment').then(d),
+  setAssignment: (body) => api.put('/crm/assignment', body).then(d),
+  targets: (month) => api.get('/crm/targets', { params: { month } }).then(d),
+  setTarget: (month, userId, amount) => api.put(`/crm/targets/${month}/${userId}`, { amount }).then(d),
 
   prospects: (params) => api.get('/crm/prospects', { params }).then(d),
   createProspect: (body) => api.post('/crm/prospects', body).then(d),

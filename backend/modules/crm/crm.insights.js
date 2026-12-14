@@ -5,21 +5,24 @@
 const CrmLead = require('./model/CrmLead.model');
 const CrmOpportunity = require('./model/CrmOpportunity.model');
 const User = require('../auth/model/User.model');
+const { mine, leadVisible } = require('./crm.access');
+const { getTargets } = require('./crm.automation');
 
 const strip = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const day0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
 const insights = async (u) => {
-  const [leads, opps, users] = await Promise.all([
+  const [allLeads, opps, users] = await Promise.all([
     CrmLead.find({}).select('leadCode name source campaign stage priority salesperson activities timeline lost archived converted assignedAt startedAt receivedAt createdAt contactName phone')
       .populate('salesperson', 'name').populate('activities.assignedTo', 'name').sort({ createdAt: -1 }).limit(3000).lean(),
     CrmOpportunity.find({}).select('oppCode name source stage priority salesperson followers activities timeline expectedRevenue wonLostDate createdAt contactName phone')
       .populate('salesperson', 'name').populate('activities.assignedTo', 'name').sort({ createdAt: -1 }).limit(3000).lean(),
     User.find({ isActive: { $ne: false } }).select('name role').lean(),
   ]);
+  const leads = allLeads.filter((l) => leadVisible(l, u)); // new-style roles: own / team leads (+ unassigned)
   // same privacy as the opportunity list: non-managers only see their own opportunities' details
   const rid = (v) => String((v && v._id) || v || '');
-  const canSee = (o) => !u || u.all || rid(o.salesperson) === String(u.id) || (o.followers || []).some((f) => rid(f) === String(u.id));
+  const canSee = (o) => !u || u.all || mine(u, o.salesperson) || (o.followers || []).some((f) => rid(f) === String(u.id));
   const recs = [
     ...leads.map((l) => ({ kind: 'lead', id: l._id, code: l.leadCode, name: l.name, src: l.source, x: l })),
     ...opps.filter(canSee).map((o) => ({ kind: 'opp', id: o._id, code: o.oppCode, name: o.name, src: o.source, x: o })),
@@ -40,6 +43,7 @@ const insights = async (u) => {
 
   // per person
   const t0 = day0();
+  const tg = (await getTargets()).targets; // this month's sales target per salesperson (Masters → Targets)
   const people = users.map((p) => {
     const id = String(p._id);
     const myLeads = leads.filter((l) => rid(l.salesperson) === id);
@@ -52,7 +56,8 @@ const insights = async (u) => {
     const myTasks = tasks.filter((t) => t.owner === p.name);
     const dueDone = myTasks.filter((t) => t.done);
     return {
-      _id: id, name: p.name, role: p.role,
+      _id: id, name: p.name, role: p.role, target: tg[id] || 0,
+      soldMonth: won.filter((o) => o.wonLostDate && new Date(o.wonLostDate) >= new Date(t0.getFullYear(), t0.getMonth(), 1)).reduce((a, o) => a + (o.expectedRevenue || 0), 0),
       leads: myLeads.length, contacted: myLeads.filter((l) => l.startedAt).length, opps: myOpps.length, orders: won.length,
       sold: won.reduce((a, o) => a + (o.expectedRevenue || 0), 0), pipeline: open.reduce((a, o) => a + (o.expectedRevenue || 0), 0),
       calls: mine.filter((f) => f.kind === 'call').length, wa: mine.filter((f) => f.kind === 'wa').length, mails: mine.filter((f) => f.kind === 'mail').length,
@@ -76,6 +81,7 @@ const insights = async (u) => {
   const within4 = contacted.filter((l) => new Date(l.startedAt) - new Date(l.assignedAt) <= 4 * 60000).length;
 
   return {
+    scope: u ? u.scope : 'all', ids: u ? u.ids : [],
     kpi: {
       newToday: leads.filter((l) => new Date(l.createdAt) >= t0).length,
       newTodayBySource: Object.entries(leads.filter((l) => new Date(l.createdAt) >= t0).reduce((a, l) => { const s = l.source || 'Other'; a[s] = (a[s] || 0) + 1; return a; }, {})),

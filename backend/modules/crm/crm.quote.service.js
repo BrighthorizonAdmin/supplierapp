@@ -12,6 +12,7 @@ const CrmOpportunity = require('./model/CrmOpportunity.model');
 const CrmProspect = require('./model/CrmProspect.model');
 const User = require('../auth/model/User.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { mine } = require('./crm.access');
 const { generateCode } = require('../../utils/autoCode');
 const { _h } = require('./crm.service');
 
@@ -140,14 +141,15 @@ const billingOf = async (prospectId) => {
 // and the ones on opportunities they are tagged on
 const scope = async (u) => {
   if (!u || u.all) return {};
-  const opps = await CrmOpportunity.find({ $or: [{ salesperson: u.id }, { followers: u.id }] }).select('_id').lean();
-  return { $or: [{ salesperson: u.id }, { createdBy: u.id }, { followers: u.id }, { opportunity: { $in: opps.map((o) => o._id) } }] };
+  const ids = u.ids || [String(u.id)];
+  const opps = await CrmOpportunity.find({ $or: [{ salesperson: { $in: ids } }, { followers: u.id }] }).select('_id').lean();
+  return { $or: [{ salesperson: { $in: ids } }, { createdBy: { $in: ids } }, { followers: u.id }, { opportunity: { $in: opps.map((o) => o._id) } }] };
 };
 const canSeeDoc = async (d, u) => {
-  if (!u || u.all || rid(d.salesperson) === String(u.id) || rid(d.createdBy) === String(u.id)) return true;
+  if (!u || u.all || mine(u, d.salesperson) || mine(u, d.createdBy)) return true;
   if ((d.followers || []).some((f) => rid(f) === String(u.id))) return true;
   if (!d.opportunity) return false;
-  return !!(await CrmOpportunity.exists({ _id: rid(d.opportunity), $or: [{ salesperson: u.id }, { followers: u.id }] }));
+  return !!(await CrmOpportunity.exists({ _id: rid(d.opportunity), $or: [{ salesperson: { $in: u.ids || [String(u.id)] } }, { followers: u.id }] }));
 };
 
 const oppLog = async (oppId, text, u) => {
@@ -273,7 +275,7 @@ const quoteDefaults = async (oppId, u) => {
   if (!isId(oppId)) return out;
   const o = await CrmOpportunity.findById(oppId).lean();
   if (!o) throw new AppError('Opportunity not found', 404);
-  if (!(u.all || rid(o.salesperson) === String(u.id) || (o.followers || []).some((f) => rid(f) === String(u.id)))) throw new AppError('This lead belongs to another salesperson. Ask your manager for access.', 403);
+  if (!(u.all || mine(u, o.salesperson) || (o.followers || []).some((f) => rid(f) === String(u.id)))) throw new AppError('This lead belongs to another salesperson. Ask your manager for access.', 403);
   const b = (await billingOf(o.prospect)) || {};
   const pl = b.priceListName ? await CrmPriceList.findOne({ name: b.priceListName }).select('_id').lean() : null;
   let attentions = b.attentions || [];

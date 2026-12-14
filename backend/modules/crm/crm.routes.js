@@ -1,108 +1,127 @@
 const express = require('express');
 const c = require('./crm.controller');
 const { authenticate } = require('../../middlewares/auth.middleware');
-const { authorize } = require('../../middlewares/rbac.middleware');
+const { need, enter, who } = require('./crm.access');
 
 /**
  * Buvvas CRM routes, mounted at /api/crm.
- * Permissions: crm:read (view) and crm:write (create / edit). Super-admin passes automatically.
+ * Access (crm.access.js): old roles use crm:read (view) / crm:write (edit) for everything, as before;
+ * roles with per-screen permissions (crm.leads:write …) are checked screen by screen. Super-admin passes automatically.
  */
 const router = express.Router();
-router.use(authenticate);
+router.use(authenticate, enter);
+// who is asking + whose records they see (own / team / all), once per request
+router.use((req, res, next) => { who(req).then((u) => { req.crmUser = u; next(); }, next); });
 
-const R = authorize('crm:read');
-const W = authorize('crm:write');
+const R = (req, res, next) => next(); // any CRM user (dropdown data, users, masters)
+const W = need(['leads', 'opps', 'masters'], 'write'); // prospects: added from the lead / opportunity forms and Masters
+const LR = need('leads'); const LW = need('leads', 'write');
+const OR = need('opps'); const OW = need('opps', 'write');
+const QR = need('quotes'); const QW = need('quotes', 'write');
+const IR = need('invoices'); const IW = need('invoices', 'write');
+const PW = need('products', 'write');
+const MW = need('masters', 'write');
+const IMP = need('leads', 'import');
+const ARC = need('leads', 'archive');
 
 router.get('/users', R, c.listUsers);
 router.get('/insights', R, c.insights);
 
 router.get('/masters', R, c.getMasters);
-router.put('/masters/salesperson-team/:userId', W, c.setSalespersonTeam);
-router.put('/masters/:category', W, c.updateMaster);
+router.put('/masters/salesperson-team/:userId', MW, c.setSalespersonTeam);
+router.put('/masters/:category', MW, c.updateMaster);
+router.get('/assignment', R, c.getAssign);
+router.put('/assignment', MW, c.setAssign);
+router.get('/targets', R, c.getTargets);
+router.put('/targets/:month/:userId', MW, c.setTarget);
 
 router.get('/prospects', R, c.listProspects);
 router.post('/prospects', W, c.createProspect);
 router.put('/prospects/:id', W, c.updateProspect);
 
-router.get('/leads', R, c.getLeads);
-router.post('/leads', W, c.createLead);
-router.post('/leads/import', W, c.importLeads);
-router.get('/leads-next-code', R, c.nextLeadCode);
-router.post('/leads-merge', W, c.mergeSelected);
-router.get('/leads/:id', R, c.getLead);
-router.get('/leads/:id/similar', R, c.getSimilar);
-router.patch('/leads/:id', W, c.updateLead);
-router.post('/leads/:id/timeline', W, c.addTimeline);
-router.post('/leads/:id/activities', W, c.addActivity);
-router.put('/leads/:id/activities/:activityId', W, c.editActivity);
-router.patch('/leads/:id/activities/:activityId/done', W, c.completeActivity);
-router.patch('/leads/:id/lost', W, c.markLost);
-router.patch('/leads/:id/restore', W, c.restoreLead);
-router.patch('/leads/:id/archive', W, c.setArchived);
-router.post('/leads/:id/duplicate', W, c.duplicateLead);
-router.post('/leads/:id/merge', W, c.mergeLeads);
-router.get('/leads/:id/convert', R, c.convertCandidates);
-router.post('/leads/:id/convert', W, c.convertLead);
+router.get('/leads', LR, c.getLeads);
+router.post('/leads', LW, c.createLead);
+router.post('/leads/import', IMP, c.importLeads);
+router.get('/leads-next-code', LR, c.nextLeadCode);
+router.post('/leads-merge', ARC, c.mergeSelected);
+router.get('/leads/:id', LR, c.getLead);
+router.get('/leads/:id/similar', LR, c.getSimilar);
+router.patch('/leads/:id', LW, c.updateLead);
+router.post('/leads/:id/timeline', LW, c.addTimeline);
+router.post('/leads/:id/activities', LW, c.addActivity);
+router.put('/leads/:id/activities/:activityId', LW, c.editActivity);
+router.patch('/leads/:id/activities/:activityId/done', LW, c.completeActivity);
+router.patch('/leads/:id/lost', LW, c.markLost);
+router.patch('/leads/:id/restore', LW, c.restoreLead);
+router.patch('/leads/:id/archive', ARC, c.setArchived);
+router.post('/leads/:id/duplicate', LW, c.duplicateLead);
+router.post('/leads/:id/merge', ARC, c.mergeLeads);
+router.get('/leads/:id/convert', LR, OW, c.convertCandidates);
+router.post('/leads/:id/convert', LW, OW, c.convertLead);
 
-router.get('/opps', R, c.listOpps);
-router.post('/opps', W, c.createOpp);
-router.get('/opps-duplicate', R, c.oppDupCheck);
-router.post('/opps/:id/access', R, c.oppAccess);
-router.post('/opps/:id/snooze', W, c.oppSnooze);
-router.get('/opps/:id', R, c.getOpp);
-router.patch('/opps/:id', W, c.updateOpp);
-router.patch('/opps/:id/lost', W, c.oppLost);
-router.patch('/opps/:id/restore', W, c.oppRestore);
-router.post('/opps/:id/tag', W, c.oppTag);
-router.post('/opps/:id/timeline', W, c.oppTimeline);
-router.post('/opps/:id/activities', W, c.oppAddActivity);
-router.put('/opps/:id/activities/:activityId', W, c.oppEditActivity);
-router.patch('/opps/:id/activities/:activityId/done', W, c.oppDoneActivity);
+router.get('/opps', OR, c.listOpps);
+router.post('/opps', OW, c.createOpp);
+router.get('/opps-duplicate', OR, c.oppDupCheck);
+router.post('/opps/:id/access', OR, c.oppAccess);
+router.post('/opps/:id/snooze', OW, c.oppSnooze);
+router.get('/opps/:id', OR, c.getOpp);
+router.patch('/opps/:id', OW, c.updateOpp);
+router.patch('/opps/:id/lost', OW, c.oppLost);
+router.patch('/opps/:id/restore', OW, c.oppRestore);
+router.post('/opps/:id/tag', OW, c.oppTag);
+router.post('/opps/:id/timeline', OW, c.oppTimeline);
+router.post('/opps/:id/activities', OW, c.oppAddActivity);
+router.put('/opps/:id/activities/:activityId', OW, c.oppEditActivity);
+router.patch('/opps/:id/activities/:activityId/done', OW, c.oppDoneActivity);
 
 // quotation masters (CRM's own products, price lists and templates)
 router.get('/products', R, c.listProducts);
-router.post('/products', W, c.createProduct);
-router.put('/products/:id', W, c.updateProduct);
-router.delete('/products/:id', W, c.removeProduct);
+router.post('/products', PW, c.createProduct);
+router.put('/products/:id', PW, c.updateProduct);
+router.delete('/products/:id', PW, c.removeProduct);
 router.get('/pricelists', R, c.listPriceLists);
-router.post('/pricelists', W, c.createPriceList);
-router.put('/pricelists/:id', W, c.updatePriceList);
-router.delete('/pricelists/:id', W, c.removePriceList);
+router.post('/pricelists', PW, c.createPriceList);
+router.put('/pricelists/:id', PW, c.updatePriceList);
+router.delete('/pricelists/:id', PW, c.removePriceList);
 router.get('/quote-templates', R, c.listTemplates);
-router.post('/quote-templates', W, c.createTemplate);
-router.put('/quote-templates/:id', W, c.updateTemplate);
-router.delete('/quote-templates/:id', W, c.removeTemplate);
+router.post('/quote-templates', PW, c.createTemplate);
+router.put('/quote-templates/:id', PW, c.updateTemplate);
+router.delete('/quote-templates/:id', PW, c.removeTemplate);
 
 // quotations (Draft > Quotation > Quotation Sent > Sales Order) and invoices (only from a Sales Order)
-router.get('/quotes', R, c.listQuotes);
-router.get('/quotes-defaults', R, c.quoteDefaults);
-router.post('/quotes', W, c.createQuote);
-router.get('/quotes/:id', R, c.getQuote);
-router.patch('/quotes/:id', W, c.updateQuote);
-router.patch('/quotes/:id/stage', W, c.quoteStage);
-router.patch('/quotes/:id/cancel', W, c.cancelQuote);
-router.patch('/quotes/:id/draft', W, c.draftQuote);
-router.post('/quotes/:id/send', W, c.sendQuote);
-router.post('/quotes/:id/timeline', W, c.quoteNote);
-router.post('/quotes/:id/invoice', W, c.createInvoice);
-router.post('/quotes/:id/activities', W, c.quoteActivity);
-router.put('/quotes/:id/activities/:aid', W, c.quoteActivity);
-router.patch('/quotes/:id/activities/:aid/done', W, c.quoteActivityDone);
-router.post('/quotes/:id/followers', W, c.quoteFollower);
-router.delete('/quotes/:id/followers', W, c.quoteFollower);
-router.get('/invoices', R, c.listInvoices);
-router.get('/invoices/:id', R, c.getInvoice);
-router.patch('/invoices/:id', W, c.updateInvoice);
-router.patch('/invoices/:id/:action(post|pay|cancel|draft)', W, c.invoiceStatus);
-router.post('/invoices/:id/send', W, c.sendInvoice);
-router.post('/invoices/:id/timeline', W, c.invoiceNote);
-router.post('/invoices/:id/activities', W, c.invoiceActivity);
-router.put('/invoices/:id/activities/:aid', W, c.invoiceActivity);
-router.patch('/invoices/:id/activities/:aid/done', W, c.invoiceActivityDone);
-router.post('/invoices/:id/followers', W, c.invoiceFollower);
-router.delete('/invoices/:id/followers', W, c.invoiceFollower);
+router.get('/quotes', QR, c.listQuotes);
+router.get('/quotes-defaults', QR, c.quoteDefaults);
+router.post('/quotes', QW, c.createQuote);
+router.get('/quotes/:id', QR, c.getQuote);
+router.patch('/quotes/:id', QW, c.updateQuote);
+router.patch('/quotes/:id/stage', QW, c.quoteStage);
+router.patch('/quotes/:id/cancel', QW, c.cancelQuote);
+router.patch('/quotes/:id/draft', QW, c.draftQuote);
+router.post('/quotes/:id/send', QW, c.sendQuote);
+router.post('/quotes/:id/timeline', QW, c.quoteNote);
+router.post('/quotes/:id/invoice', IW, c.createInvoice);
+router.post('/quotes/:id/activities', QW, c.quoteActivity);
+router.put('/quotes/:id/activities/:aid', QW, c.quoteActivity);
+router.patch('/quotes/:id/activities/:aid/done', QW, c.quoteActivityDone);
+router.post('/quotes/:id/followers', QW, c.quoteFollower);
+router.delete('/quotes/:id/followers', QW, c.quoteFollower);
+router.get('/invoices', IR, c.listInvoices);
+router.get('/invoices/:id', IR, c.getInvoice);
+router.patch('/invoices/:id', IW, c.updateInvoice);
+router.patch('/invoices/:id/:action(post|pay|cancel|draft)', IW, c.invoiceStatus);
+router.post('/invoices/:id/send', IW, c.sendInvoice);
+router.post('/invoices/:id/timeline', IW, c.invoiceNote);
+router.post('/invoices/:id/activities', IW, c.invoiceActivity);
+router.put('/invoices/:id/activities/:aid', IW, c.invoiceActivity);
+router.patch('/invoices/:id/activities/:aid/done', IW, c.invoiceActivityDone);
+router.post('/invoices/:id/followers', IW, c.invoiceFollower);
+router.delete('/invoices/:id/followers', IW, c.invoiceFollower);
 
 // start the 'lead not started in 4 minutes' alert when the CRM routes load
 require('./crm.watch').startWatcher();
+// add the 3 ready-made CRM roles if they are missing (never changes existing roles)
+require('./crm.access').ensureRoles();
+// follow-up reminders and website enquiries → leads, every minute
+require('./crm.automation').startAutomation();
 
 module.exports = router;

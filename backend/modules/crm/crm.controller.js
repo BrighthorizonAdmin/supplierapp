@@ -2,15 +2,13 @@ const svc = require('./crm.service');
 const opp = require('./crm.opp.service');
 const qt = require('./crm.quote.service');
 const { insights } = require('./crm.insights');
+const auto = require('./crm.automation');
 const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/response');
 
-// who is asking; 'all' = may see every opportunity in full (super-admin, crm:all, crm:*, *)
-const me = (req) => {
-  const roles = [].concat(req.user.role || []);
-  const p = req.user.permissions || [];
-  return { id: req.user.id, name: req.user.name, all: roles.includes('super-admin') || p.includes('*') || p.includes('crm:all') || p.includes('crm:*') };
-};
+// who is asking (crm.access.who, set by the CRM routes): all = sees everything (super-admin, crm:all, crm:*, *),
+// ids = whose records count as "mine" (self, or self + sales team with crm:team)
+const me = (req) => req.crmUser || { id: req.user.id, name: req.user.name, all: false, ids: [String(req.user.id)] };
 const h = (fn, msg, code) => asyncHandler(async (req, res) => success(res, await fn(req), typeof msg === 'function' ? msg(req) : msg, code));
 
 module.exports = {
@@ -18,6 +16,11 @@ module.exports = {
   listUsers: h(() => svc.listUsers(), 'Users fetched'),
   getMasters: h(() => svc.getMasters(), 'Masters fetched'),
   updateMaster: h((req) => svc.updateMaster(req.params.category, req.body.values, req.user.id), 'Master list saved'),
+  // automation settings: round robin on/off, monthly sales targets
+  getAssign: h(() => auto.getAssign().then(({ enabled }) => ({ enabled })), 'Lead assignment'),
+  setAssign: h((req) => auto.setAssign(req.body, req.user.id), 'Lead assignment saved'),
+  getTargets: h((req) => auto.getTargets(req.query.month), 'Targets fetched'),
+  setTarget: h((req) => auto.setTarget(req.params.month, req.params.userId, req.body.amount, req.user.id), 'Target saved'),
   setSalespersonTeam: h((req) => svc.setSalespersonTeam(req.params.userId, req.body.team, req.user.id), 'Sales team saved'),
 
   // prospects
@@ -26,9 +29,9 @@ module.exports = {
   updateProspect: h((req) => svc.updateProspect(req.params.id, req.body), 'Prospect updated'),
 
   // leads
-  getLeads: h(() => svc.getLeads(), 'Leads fetched'),
+  getLeads: h((req) => svc.getLeads(me(req)), 'Leads fetched'),
   nextLeadCode: h(() => svc.nextLeadCode(), 'Next lead number'),
-  getLead: h((req) => svc.getLeadById(req.params.id), 'Lead fetched'),
+  getLead: h((req) => svc.getLeadById(req.params.id, me(req)), 'Lead fetched'),
   createLead: h((req) => svc.createLead(req.body, me(req)), 'Lead saved', 201),
   updateLead: h((req) => svc.updateLead(req.params.id, req.body, me(req)), 'Lead saved'),
   addTimeline: h((req) => svc.addTimeline(req.params.id, req.body, me(req)), 'Saved to the lead'),
@@ -39,7 +42,7 @@ module.exports = {
   restoreLead: h((req) => svc.restoreLead(req.params.id, me(req)), 'Lead restored'),
   setArchived: h((req) => svc.setArchived(req.params.id, req.body.archived, me(req)), (req) => (req.body.archived ? 'Lead archived' : 'Lead unarchived')),
   duplicateLead: h((req) => svc.duplicateLead(req.params.id, me(req)), 'Lead duplicated', 201),
-  getSimilar: h((req) => svc.getSimilar(req.params.id), 'Similar leads fetched'),
+  getSimilar: h((req) => svc.getSimilar(req.params.id, me(req)), 'Similar leads fetched'),
   mergeLeads: h((req) => svc.mergeLeads(req.params.id, me(req)), 'Leads merged'),
   importLeads: h((req) => svc.importLeads(req.body.rows, me(req)), 'Leads imported'),
   mergeSelected: h((req) => svc.mergeSelected(req.body, me(req)), 'Leads merged'),

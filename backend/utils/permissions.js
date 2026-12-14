@@ -88,6 +88,23 @@ const ALL_PERMISSIONS = [
   { key: 'crm:read',            label: 'View CRM',                 group: 'CRM' },
   { key: 'crm:write',           label: 'Manage CRM',               group: 'CRM' },
   { key: 'crm:all',             label: 'See all opportunities in full (manager)', group: 'CRM' },
+
+  // Buvvas CRM — per screen. A role with any of these is checked screen by screen
+  // (crm:read is still needed to open the CRM). Roles without them keep the old crm:read / crm:write meaning.
+  { key: 'crm:team',            label: 'See my sales team\'s records (team lead)', group: 'CRM' },
+  { key: 'crm.leads:read',      label: 'View Leads',                      group: 'CRM' },
+  { key: 'crm.leads:write',     label: 'Create / Edit Leads',             group: 'CRM' },
+  { key: 'crm.leads:import',    label: 'Import / Export Leads',           group: 'CRM' },
+  { key: 'crm.leads:archive',   label: 'Archive / Merge Leads',           group: 'CRM' },
+  { key: 'crm.opps:read',       label: 'View Opportunities & Pipeline',   group: 'CRM' },
+  { key: 'crm.opps:write',      label: 'Manage Opportunities & Pipeline', group: 'CRM' },
+  { key: 'crm.quotes:read',     label: 'View CRM Quotations',             group: 'CRM' },
+  { key: 'crm.quotes:write',    label: 'Manage CRM Quotations',           group: 'CRM' },
+  { key: 'crm.invoices:read',   label: 'View CRM Invoices',               group: 'CRM' },
+  { key: 'crm.invoices:write',  label: 'Manage CRM Invoices',             group: 'CRM' },
+  { key: 'crm.products:write',  label: 'Manage CRM Products, Price Lists & Templates', group: 'CRM' },
+  { key: 'crm.masters:write',   label: 'Manage CRM Masters',              group: 'CRM' },
+  { key: 'crm.reports:read',    label: 'View CRM Dashboard & Team Reports', group: 'CRM' },
 ];
 
 /**

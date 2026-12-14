@@ -207,7 +207,12 @@ const InvoiceListPage = () => {
           onClick={() => navigate('/invoices/new')}
           className="btn-primary flex items-center gap-2"
         >
-          <Plus size={16} /> New Invoice
+          <Plus s
+          
+          
+          
+          
+          ize={16} /> New Invoice
         </button>
       </div>
  

@@ -9,7 +9,7 @@ import { Lin, Lsel, Lrow, Feed } from '../ui/LeadParts';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { QSTAGES, QTONE, ITONE, PTONE, TERMS, UOMS, GSTT, GRADES, money, lineAmt, calc, priceFor, DocPreview, SendDrawer, sortTl, ActsDlg, FollowersDlg } from '../ui/QuoteParts';
 
 const Sec = ({ ic, t, c, children }) => <section className="sec" style={{ '--ch': `var(${c})` }}><h4><span className="sico"><I n={ic} /></span>{t}</h4>{children}</section>;
@@ -24,8 +24,8 @@ const CrmQuotePage = () => {
   const oppParam = sp.get('opp') || '';
   const navigate = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('quotes', 'write');
   const meName = useSelector((s) => s.auth.user?.name) || '';
   const { users, prospects, M } = useCrm();
   const [q, setQ] = useState(null);
@@ -69,7 +69,7 @@ const CrmQuotePage = () => {
   const liveInv = (q.invoices || []).filter((i) => i.status !== 'Cancelled');
   const activeInv = liveInv[0];
   const balance = q.balance ?? t.total;
-  const canInvoice = q.stage === 'Sales Order' && balance > 0.009 && (q.multiInvoice !== false || !liveInv.length);
+  const canInvoice = acc.can('invoices', 'write') && q.stage === 'Sales Order' && balance > 0.009 && (q.multiInvoice !== false || !liveInv.length);
 
   /* ── saving ── */
   const save = async (patch) => {

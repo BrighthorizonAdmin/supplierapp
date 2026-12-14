@@ -1,5 +1,5 @@
 // Buvvas CRM — parts shared by the Lead and Opportunity screens (mockup lin/lsel/lm2o/lrow/lsec/lchips, ldComm, ldTimeline).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { I, Av, Btn, Card, Note, Html, fdate, ftime, iso, TODAY } from './kit';
 import { TPLM } from './LeadDialogs';
 
@@ -12,6 +12,44 @@ export const TPLWA = {
 export const LKL = { mail: ['mail', 'Email'], note: ['sticky-note', 'Internal note'], call: ['phone-outgoing', 'Call'], wa: ['message-circle', 'WhatsApp'], sms: ['message-square', 'SMS'] };
 export const LKC = { call: '--ch-call', wa: '--ch-wa', mail: '--ch-mail', sms: '--ch-sms', note: '--ch-note', change: '--muted', sys: '--muted' };
 export const LKI = { change: 'git-commit-horizontal', sys: 'bot' };
+
+// people named in a note as "@Full Name" → their ids (sent with the note so they get a bell notification)
+export const mentionIds = (text, users) => (users || []).filter((u) => u.name && String(text || '').includes(`@${u.name}`)).map((u) => u._id);
+
+// note box with @mention: typing "@" + letters opens a list of teammates; picking one inserts "@Full Name "
+export const MentionNote = ({ value, onChange, users, ...rest }) => {
+  const ref = useRef(null);
+  const [q, setQ] = useState(null); // text typed after "@", null = list closed
+  const [hi, setHi] = useState(0);
+  const list = q === null ? [] : (users || []).filter((u) => u.name && u.name.toLowerCase().split(/\s+/).concat(u.name.toLowerCase()).some((w) => w.startsWith(q.toLowerCase()))).slice(0, 6);
+  const look = (v, pos) => { const m = v.slice(0, pos).match(/(^|\s)@([^\s@]{0,30})$/); setQ(m ? m[2] : null); setHi(0); };
+  const pick = (u) => {
+    const el = ref.current; const pos = el ? el.selectionStart : value.length;
+    const before = value.slice(0, pos).replace(/@([^\s@]{0,30})$/, `@${u.name} `);
+    const v = before + value.slice(pos);
+    onChange(v); setQ(null);
+    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(before.length, before.length); } });
+  };
+  return (
+    <div style={{ position: 'relative' }}>
+      <textarea ref={ref} {...rest} value={value}
+        onChange={(e) => { onChange(e.target.value); look(e.target.value, e.target.selectionStart); }}
+        onKeyDown={(e) => {
+          if (!list.length) return;
+          if (e.key === 'ArrowDown') { e.preventDefault(); setHi((h) => (h + 1) % list.length); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setHi((h) => (h - 1 + list.length) % list.length); }
+          else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(list[hi]); }
+          else if (e.key === 'Escape') setQ(null);
+        }}
+        onBlur={() => setTimeout(() => setQ(null), 150)} />
+      {list.length > 0 && (
+        <div className="odrop" role="listbox" aria-label="Mention a teammate" style={{ top: '100%', left: 8, minWidth: 220, zIndex: 20 }}>
+          {list.map((u, i) => <button type="button" key={u._id} role="option" aria-selected={i === hi} className="omi" style={i === hi ? { background: 'var(--fill)' } : undefined} onMouseDown={(e) => { e.preventDefault(); pick(u); }}><Av n={u.name} />{u.name}</button>)}
+        </div>
+      )}
+    </div>
+  );
+};
 export const LFM = { Calls: ['call'], Messages: ['wa', 'mail', 'sms'], Notes: ['note'], Changes: ['change', 'sys'] };
 export const LCH = { Call: ['phone', '--ch-call'], WhatsApp: ['message-circle', '--ch-wa'], Email: ['mail', '--ch-mail'], SMS: ['message-square', '--ch-sms'], Note: ['sticky-note', '--ch-note'], Activity: ['calendar-plus', '--ch-act'] };
 export const AICON = { Call: 'phone', Email: 'mail', Meeting: 'users', Demo: 'presentation', 'To-do': 'list-checks', Proposal: 'file-text' };
@@ -124,8 +162,8 @@ export const Comm = ({ n, cm, setCm, ro, acts, M, users, meName, onCall, onLog, 
       <div className="row" style={{ marginTop: 8 }}><span className="sm muted sp">Sent from the company sender ID to {n.phone || n.mobile || 'the lead'}.</span>{!ro && <Btn t="Send SMS" ic="send" k="p" onClick={() => send('sms', sms, {}, setSms)} />}</div>
     </>,
     Note: <>
-      <div style={{ borderRadius: 10, background: 'color-mix(in srgb,var(--warn) 9%,transparent)', boxShadow: '0 0 0 1px color-mix(in srgb,var(--warn) 25%,transparent)' }}><textarea className="lf-in" style={{ height: 'auto', padding: '10px 12px', resize: 'vertical' }} rows={4} placeholder="Internal note. Type @ to mention a teammate…" aria-label="Internal note" value={nt} onChange={(e) => setNt(e.target.value)} /></div>
-      <div className="row" style={{ marginTop: 8 }}><span className="sm muted sp row"><I n="lock" />Team only. Never sent to the customer.</span>{!ro && <Btn t="Log note" ic="sticky-note" k="p" onClick={() => send('note', nt, {}, setNt)} />}</div>
+      <div style={{ borderRadius: 10, background: 'color-mix(in srgb,var(--warn) 9%,transparent)', boxShadow: '0 0 0 1px color-mix(in srgb,var(--warn) 25%,transparent)' }}><MentionNote users={users} className="lf-in" style={{ height: 'auto', padding: '10px 12px', resize: 'vertical' }} rows={4} placeholder="Internal note. Type @ to mention a teammate…" aria-label="Internal note" value={nt} onChange={setNt} /></div>
+      <div className="row" style={{ marginTop: 8 }}><span className="sm muted sp row"><I n="lock" />Team only. Never sent to the customer. People you @mention get a notification.</span>{!ro && <Btn t="Log note" ic="sticky-note" k="p" onClick={() => send('note', nt, { mentions: mentionIds(nt, users) }, setNt)} />}</div>
     </>,
     Activity: (
       <div className="grid g2" style={{ gap: 8 }}>
@@ -198,8 +236,8 @@ export const OppComm = ({ n, cm, setCm, ro, acts, users, meName, onCall, onLog, 
       <div className="row" style={{ marginTop: 8 }}><span className="sm muted sp">Use when the customer is not on WhatsApp. Sent from the company sender ID.</span>{!ro && <Btn t="Send SMS" ic="send" k="p" onClick={() => send({ kind: 'sms', text: sms }, 'SMS saved to the opportunity', () => setSms(''))} />}</div>
     </>,
     Note: <>
-      <div style={{ borderRadius: 10, background: 'color-mix(in srgb,var(--warn) 9%,transparent)', boxShadow: '0 0 0 1px color-mix(in srgb,var(--warn) 25%,transparent)' }}><textarea className="lf-in" style={{ height: 'auto', padding: '10px 12px', resize: 'vertical' }} rows={4} placeholder="Internal note. Type @ to mention a teammate…" aria-label="Internal note" value={nt} onChange={(e) => setNt(e.target.value)} /></div>
-      <div className="row" style={{ marginTop: 8 }}><span className="sm muted sp row"><I n="lock" />Team only. Never sent to the customer.</span>{!ro && <Btn t="Log note" ic="sticky-note" k="p" onClick={() => send({ kind: 'note', text: nt }, 'Note logged', () => setNt(''))} />}</div>
+      <div style={{ borderRadius: 10, background: 'color-mix(in srgb,var(--warn) 9%,transparent)', boxShadow: '0 0 0 1px color-mix(in srgb,var(--warn) 25%,transparent)' }}><MentionNote users={users} className="lf-in" style={{ height: 'auto', padding: '10px 12px', resize: 'vertical' }} rows={4} placeholder="Internal note. Type @ to mention a teammate…" aria-label="Internal note" value={nt} onChange={setNt} /></div>
+      <div className="row" style={{ marginTop: 8 }}><span className="sm muted sp row"><I n="lock" />Team only. Never sent to the customer. People you @mention get a notification.</span>{!ro && <Btn t="Log note" ic="sticky-note" k="p" onClick={() => send({ kind: 'note', text: nt, mentions: mentionIds(nt, users) }, 'Note logged', () => setNt(''))} />}</div>
     </>,
     Activity: (
       <div className="grid g2" style={{ gap: 8 }}>

@@ -6,7 +6,7 @@ import { useSelector } from 'react-redux';
 import { I, Pill, Person, Btn, Head, Seg, fdate, iso, MON3, useToast, usePop } from '../ui/kit';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { useColFilter, FilterToggle, FilterRow, NoMatchRow } from '../ui/ColFilter';
 import { ITONE, PTONE, money, overdue, dueRel, amountDue, ActsCell, ActsDlg } from '../ui/QuoteParts';
 
@@ -39,8 +39,8 @@ const CrmInvoicesPage = () => {
   const [sp, setSp] = useSearchParams();
   const quote = sp.get('quote') || '';
   const myId = useSelector((s) => s.auth.user?._id || s.auth.user?.id) || '';
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('invoices', 'write');
   const [rows, setRows] = useState(null);
   const [f, setF] = useState('All');
   const [q, setQ] = useState('');

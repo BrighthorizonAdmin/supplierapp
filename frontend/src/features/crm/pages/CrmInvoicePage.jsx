@@ -6,7 +6,7 @@ import { I, Pill, Av, Btn, Card, Note, Dlg, OB, Ofr, fdate, iso, useToast } from
 import { Lin, Lsel, Lrow, Feed } from '../ui/LeadParts';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { ITONE, PTONE, TERMS, money, lineAmt, calc, overdue, amountDue, DocPreview, SendDrawer, sortTl, ActsDlg, FollowersDlg } from '../ui/QuoteParts';
 
 const Sec = ({ ic, t, c, children }) => <section className="sec" style={{ '--ch': `var(${c})` }}><h4><span className="sico"><I n={ic} /></span>{t}</h4>{children}</section>;
@@ -16,8 +16,8 @@ const CrmInvoicePage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('invoices', 'write');
   const meName = useSelector((s) => s.auth.user?.name) || '';
   const [v, setV] = useState(null);
   const [dlg, setDlg] = useState(null);

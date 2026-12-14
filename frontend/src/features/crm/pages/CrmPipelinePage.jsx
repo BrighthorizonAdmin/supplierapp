@@ -11,7 +11,7 @@ import { AST, AST_KEYS, actState, ActDot } from '../ui/ActStatus';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { WonDlg } from './CrmOppPage';
 import { STG, inr, lk } from '../store/leadModel';
 
@@ -23,8 +23,8 @@ const CrmPipelinePage = () => {
   const navigate = useNavigate();
   const { opps, putOpp, reloadOpps } = useCrm();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('opps', 'write');
   const [add, setAdd] = useState(false);
   const [flt, setFlt] = useState({}); // stage -> status filter
   const [drag, setDrag] = useState(null); // id of the card being dragged

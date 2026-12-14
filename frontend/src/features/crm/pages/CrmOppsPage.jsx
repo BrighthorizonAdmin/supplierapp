@@ -4,7 +4,7 @@ import { useColFilter, FilterToggle, FilterRow, NoMatchRow } from '../ui/ColFilt
 import { useNavigate } from 'react-router-dom';
 import { I, Pill, Person, Btn, Head, Seg, Drawer, Note, fdate, iso, useToast } from '../ui/kit';
 import { useSelector } from 'react-redux';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
@@ -17,8 +17,8 @@ const CrmOppsPage = () => {
   const navigate = useNavigate();
   const toast = useToast();
   const { opps, oppsLoaded, putOpp } = useCrm();
-  const { hasPermission } = usePermission();
-  const seeAll = hasPermission('crm:all');
+  const acc = useCrmAccess();
+  const seeAll = acc.scope === 'all';
   // requirement doc: the list opens on "My Activities" (salespeople); managers start on everything
   const [myAct, setMyAct] = useState(!seeAll);
   const meName = useSelector((s) => s.auth.user?.name) || '';
@@ -116,8 +116,8 @@ const CrmOppsPage = () => {
   return (
     <div className="fitroot">
       <Head icon="target" t="Opportunities" sub={<>Qualified leads. A lead lands here when it reaches <b>Interested</b> and someone clicks <b>Convert to Opportunity</b>.</>}
-        acts={<><Btn t="Pipeline view" ic="columns-3" k="s" onClick={() => navigate('/crm/pipeline')} /><Btn t="New" ic="plus" k="p" onClick={() => { navigate('/crm/leads/new'); toast('An opportunity starts as a lead: fill the lead, move it to Interested, then click Convert to Opportunity'); }} /></>} />
-      {!seeAll && <><Note tone="info" ic="eye-off">You are viewing as <b>{meName}</b>. Opportunities owned by others show only the name, last four digits of the phone, salesperson and stage.</Note><div className="mt" /></>}
+        acts={<><Btn t="Pipeline view" ic="columns-3" k="s" onClick={() => navigate('/crm/pipeline')} />{acc.can('leads', 'write') && <Btn t="New" ic="plus" k="p" onClick={() => { navigate('/crm/leads/new'); toast('An opportunity starts as a lead: fill the lead, move it to Interested, then click Convert to Opportunity'); }} />}</>} />
+      {!seeAll && <><Note tone="info" ic="eye-off">You are viewing as <b>{meName}</b>. Opportunities owned by {acc.scope === 'team' ? 'people outside your sales team' : 'others'} show only the name, last four digits of the phone, salesperson and stage.</Note><div className="mt" /></>}
       <section className="card fitcard" style={{ overflow: 'visible' }}>{segRow}{tool}<div className="oplist" style={{ display: 'contents' }}>{table}</div></section>
       {msg && <OppMsg ids={msg.ids} em={msg.em} opps={opps} onClose={() => setMsg(null)} toast={toast} onDone={(o) => putOpp(o)} clear={() => setSel([])} />}
     </div>
