@@ -217,7 +217,7 @@ const DealerDetailPage = () => {
   }
  
   return (
-    <div className="space-y-5 h-[calc(100vh-80px)] overflow-hidden flex flex-col relative">
+    <div className="space-y-5 h-[calc(var(--app-vh,100vh)-80px)] overflow-hidden flex flex-col relative">
       {/* ── Breadcrumb ── */}
       <div className="flex items-center gap-2 text-sm text-slate-500">
         <button onClick={() => navigate('/dealers')} className="hover:text-primary-600 transition-colors">

@@ -655,7 +655,7 @@ export default function DeliveryChallanFormPage() {
   };
 
   return (
-    <div className="bg-gray-50 flex flex-col overflow-hidden" style={{ height: 'calc(100vh - 148px)' }}>
+    <div className="bg-gray-50 flex flex-col overflow-hidden" style={{ height: 'calc(var(--app-vh, 100vh) - 148px)' }}>
 
       {/* Top bar */}
       <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between flex-shrink-0 shadow-sm">

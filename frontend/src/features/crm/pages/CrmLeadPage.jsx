@@ -10,7 +10,7 @@ import { Lin, Lsel, Lm2o, Lrow, Lsec, Lchips, Feed, Comm, CallEnd, NotesArea, AI
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
-import { usePermission } from '../../../routes/ProtectedRoute';
+import { useCrmAccess } from '../crmAccess';
 import { LST, PRI, odList } from '../store/leadModel';
 
 const idOf = (v) => (v && typeof v === 'object' ? v._id : v || '');
@@ -19,8 +19,8 @@ const CrmLeadPage = () => {
   const isNew = id === 'new';
   const navigate = useNavigate();
   const toast = useToast();
-  const { hasPermission } = usePermission();
-  const canWrite = hasPermission('crm:write');
+  const acc = useCrmAccess();
+  const canWrite = acc.can('leads', 'write');
   const authUser = useSelector((s) => s.auth.user);
   const meName = authUser?.name || '';
   const { leads, nl, putLead, reloadLeads, putOpp, M, users, prospects, setProspects, masters } = useCrm();
@@ -160,7 +160,7 @@ const CrmLeadPage = () => {
                 <button type="button" className="muted" style={{ display: 'inline-flex' }} onClick={() => togglePop('rg')} aria-label="Actions" title="Actions"><I n="settings" /></button>
                 {pop === 'rg' && (
                   <div className="odrop" style={{ top: 26, left: 0, minWidth: 220 }}>
-                    {[[n.archived ? 'Unarchive' : 'Archive', 'archive'], ['Duplicate', 'copy'], ['Merge Leads', 'merge'], ['Add Properties', 'settings-2']].map(([l, ic]) => <button type="button" key={l} className="omi" onClick={() => gear(l)}><I n={ic} />{l}</button>)}
+                    {[[n.archived ? 'Unarchive' : 'Archive', 'archive'], ['Duplicate', 'copy'], ['Merge Leads', 'merge'], ['Add Properties', 'settings-2']].filter(([l]) => !/rchive|Merge/.test(l) || acc.can('leads', 'archive')).map(([l, ic]) => <button type="button" key={l} className="omi" onClick={() => gear(l)}><I n={ic} />{l}</button>)}
                     <div className="osep" />
                     {[['Mark Lost', 'circle-x'], ['Send SMS Text Message', 'message-square'], ['Send email', 'mail']].map(([l, ic]) => <button type="button" key={l} className="omi" onClick={() => gear(l)}><I n={ic} />{l}</button>)}
                   </div>
@@ -182,7 +182,7 @@ const CrmLeadPage = () => {
   /* ── main card ── */
   const acts1 = n.lost
     ? canWrite && <Btn t="Restore" ic="rotate-ccw" k="p" onClick={() => run(() => crmApi.restore(n._id), 'Lead restored')} />
-    : canWrite && <><Btn t="Convert to Opportunity" ic="arrow-right-left" k="p" onClick={convert} /><Btn t="Lost" ic="circle-x" k="s" onClick={() => (n.draft ? toast('Save the lead first') : setDlg({ k: 'lost' }))} /></>;
+    : canWrite && <>{acc.can('opps', 'write') && <Btn t="Convert to Opportunity" ic="arrow-right-left" k="p" onClick={convert} />}<Btn t="Lost" ic="circle-x" k="s" onClick={() => (n.draft ? toast('Save the lead first') : setDlg({ k: 'lost' }))} /></>;
   const ap = (v, p) => (v ? <span>{v}</span> : <span className="muted">{p}</span>);
   const addrH = (
     <div style={{ display: 'grid', gap: 3, width: '100%', minWidth: 0 }}>

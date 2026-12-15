@@ -55,3 +55,14 @@
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* Supplier app shown at 80% size on desktop (same as the CRM). Screen only: printing,
+   PDFs, login pages and phones stay at 100%. 100vh shrinks with the zoom, so full-height
+   boxes use 125vh (125 x 0.8 = the full window). */
+@media screen and (min-width: 861px) {
+  .app80 { zoom: 0.8; --app-vh: 125vh; }
+  .app80.h-screen, .app80 .h-screen { height: 125vh; }
+  .app80 .min-h-screen { min-height: 125vh; }
+  .app80 .max-h-\[90vh\] { max-height: 112.5vh; }
+  .app80 .max-h-\[85vh\] { max-height: 106.25vh; }
+}

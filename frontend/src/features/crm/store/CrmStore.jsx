@@ -2,15 +2,16 @@
 // Kept inside the CRM module; nothing outside the CRM reads or writes it.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { crmApi } from '../crmApi';
+import { useCrmAccess } from '../crmAccess';
 
 const Ctx = createContext(null);
 export const useCrm = () => useContext(Ctx);
 
 // UI state that the mockup keeps between screens (S.nl / S.od): filters, grouping, view, page...
-const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
+export const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
   // list columns (requirement doc: Lead, Email, City, Country, Salesperson, Sales Team; more can be shown)
   order: ['name', 'email', 'city', 'country', 'sp', 'team', 'product', 'source', 'stage', 'next', 'received', 'created', 'contact', 'phone', 'campaign', 'priority', 'prob'],
-  vis: { name: 1, email: 1, city: 1, country: 1, sp: 1, team: 1 }, cf: {}, cfOn: false };
+  vis: { name: 1, email: 1, city: 1, country: 1, sp: 1, team: 1 }, cf: {}, cfOn: true, cust: [] };
 
 export const CrmStore = ({ children }) => {
   const [leads, setLeads] = useState([]);
@@ -21,9 +22,12 @@ export const CrmStore = ({ children }) => {
   const [users, setUsers] = useState([]);
   const [prospects, setProspects] = useState([]);
   const [nl, setNl] = useState(NL0);
+  const acc = useCrmAccess();
+  const canLeads = acc.can('leads');
+  const canOpps = acc.can('opps');
 
-  const reloadLeads = useCallback(() => crmApi.leads().then((d) => { setLeads(d); setLeadsLoaded(true); return d; }).catch(() => setLeadsLoaded(true)), []);
-  const reloadOpps = useCallback(() => crmApi.opps().then((d) => { setOpps(d); setOppsLoaded(true); return d; }).catch(() => setOppsLoaded(true)), []);
+  const reloadLeads = useCallback(() => (canLeads ? crmApi.leads() : Promise.resolve([])).then((d) => { setLeads(d); setLeadsLoaded(true); return d; }).catch(() => setLeadsLoaded(true)), [canLeads]);
+  const reloadOpps = useCallback(() => (canOpps ? crmApi.opps() : Promise.resolve([])).then((d) => { setOpps(d); setOppsLoaded(true); return d; }).catch(() => setOppsLoaded(true)), [canOpps]);
   const reloadMasters = useCallback(() => crmApi.masters().then(setMasters).catch(() => {}), []);
   const reloadProspects = useCallback(() => crmApi.prospects().then(setProspects).catch(() => {}), []);
 

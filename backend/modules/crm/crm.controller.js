@@ -1,15 +1,14 @@
 const svc = require('./crm.service');
 const opp = require('./crm.opp.service');
+const qt = require('./crm.quote.service');
 const { insights } = require('./crm.insights');
+const auto = require('./crm.automation');
 const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/response');
 
-// who is asking; 'all' = may see every opportunity in full (super-admin, crm:all, crm:*, *)
-const me = (req) => {
-  const roles = [].concat(req.user.role || []);
-  const p = req.user.permissions || [];
-  return { id: req.user.id, name: req.user.name, all: roles.includes('super-admin') || p.includes('*') || p.includes('crm:all') || p.includes('crm:*') };
-};
+// who is asking (crm.access.who, set by the CRM routes): all = sees everything (super-admin, crm:all, crm:*, *),
+// ids = whose records count as "mine" (self, or self + sales team with crm:team)
+const me = (req) => req.crmUser || { id: req.user.id, name: req.user.name, all: false, ids: [String(req.user.id)] };
 const h = (fn, msg, code) => asyncHandler(async (req, res) => success(res, await fn(req), typeof msg === 'function' ? msg(req) : msg, code));
 
 module.exports = {
@@ -17,6 +16,11 @@ module.exports = {
   listUsers: h(() => svc.listUsers(), 'Users fetched'),
   getMasters: h(() => svc.getMasters(), 'Masters fetched'),
   updateMaster: h((req) => svc.updateMaster(req.params.category, req.body.values, req.user.id), 'Master list saved'),
+  // automation settings: round robin on/off, monthly sales targets
+  getAssign: h(() => auto.getAssign().then(({ enabled }) => ({ enabled })), 'Lead assignment'),
+  setAssign: h((req) => auto.setAssign(req.body, req.user.id), 'Lead assignment saved'),
+  getTargets: h((req) => auto.getTargets(req.query.month), 'Targets fetched'),
+  setTarget: h((req) => auto.setTarget(req.params.month, req.params.userId, req.body.amount, req.user.id), 'Target saved'),
   setSalespersonTeam: h((req) => svc.setSalespersonTeam(req.params.userId, req.body.team, req.user.id), 'Sales team saved'),
 
   // prospects
@@ -25,9 +29,9 @@ module.exports = {
   updateProspect: h((req) => svc.updateProspect(req.params.id, req.body), 'Prospect updated'),
 
   // leads
-  getLeads: h(() => svc.getLeads(), 'Leads fetched'),
+  getLeads: h((req) => svc.getLeads(me(req)), 'Leads fetched'),
   nextLeadCode: h(() => svc.nextLeadCode(), 'Next lead number'),
-  getLead: h((req) => svc.getLeadById(req.params.id), 'Lead fetched'),
+  getLead: h((req) => svc.getLeadById(req.params.id, me(req)), 'Lead fetched'),
   createLead: h((req) => svc.createLead(req.body, me(req)), 'Lead saved', 201),
   updateLead: h((req) => svc.updateLead(req.params.id, req.body, me(req)), 'Lead saved'),
   addTimeline: h((req) => svc.addTimeline(req.params.id, req.body, me(req)), 'Saved to the lead'),
@@ -38,7 +42,7 @@ module.exports = {
   restoreLead: h((req) => svc.restoreLead(req.params.id, me(req)), 'Lead restored'),
   setArchived: h((req) => svc.setArchived(req.params.id, req.body.archived, me(req)), (req) => (req.body.archived ? 'Lead archived' : 'Lead unarchived')),
   duplicateLead: h((req) => svc.duplicateLead(req.params.id, me(req)), 'Lead duplicated', 201),
-  getSimilar: h((req) => svc.getSimilar(req.params.id), 'Similar leads fetched'),
+  getSimilar: h((req) => svc.getSimilar(req.params.id, me(req)), 'Similar leads fetched'),
   mergeLeads: h((req) => svc.mergeLeads(req.params.id, me(req)), 'Leads merged'),
   importLeads: h((req) => svc.importLeads(req.body.rows, me(req)), 'Leads imported'),
   mergeSelected: h((req) => svc.mergeSelected(req.body, me(req)), 'Leads merged'),
@@ -61,4 +65,45 @@ module.exports = {
   oppAddActivity: h((req) => opp.saveActivity(req.params.id, req.body, me(req)), 'Activity saved'),
   oppEditActivity: h((req) => opp.saveActivity(req.params.id, req.body, me(req), req.params.activityId), 'Activity saved'),
   oppDoneActivity: h((req) => opp.completeActivity(req.params.id, req.params.activityId, me(req)), 'Activity marked done'),
+
+  // quotation masters: products, price lists, quotation templates
+  listProducts: h(() => qt.listProducts(), 'Products fetched'),
+  createProduct: h((req) => qt.createProduct(req.body, me(req)), 'Product saved', 201),
+  updateProduct: h((req) => qt.updateProduct(req.params.id, req.body), 'Product saved'),
+  removeProduct: h((req) => qt.removeProduct(req.params.id), 'Product removed'),
+  listPriceLists: h(() => qt.listPriceLists(), 'Price lists fetched'),
+  createPriceList: h((req) => qt.createPriceList(req.body, me(req)), 'Price list saved', 201),
+  updatePriceList: h((req) => qt.updatePriceList(req.params.id, req.body), 'Price list saved'),
+  removePriceList: h((req) => qt.removePriceList(req.params.id), 'Price list removed'),
+  listTemplates: h(() => qt.listTemplates(), 'Templates fetched'),
+  createTemplate: h((req) => qt.createTemplate(req.body, me(req)), 'Template saved', 201),
+  updateTemplate: h((req) => qt.updateTemplate(req.params.id, req.body), 'Template saved'),
+  removeTemplate: h((req) => qt.removeTemplate(req.params.id), 'Template removed'),
+
+  // quotations
+  listQuotes: h((req) => qt.listQuotes(me(req), req.query), 'Quotations fetched'),
+  quoteDefaults: h((req) => qt.quoteDefaults(req.query.opp, me(req)), 'New quotation'),
+  getQuote: h((req) => qt.getQuote(req.params.id, me(req)), 'Quotation fetched'),
+  createQuote: h((req) => qt.createQuote(req.body, me(req)), 'Quotation saved', 201),
+  updateQuote: h((req) => qt.updateQuote(req.params.id, req.body, me(req)), 'Quotation saved'),
+  quoteStage: h((req) => qt.setStage(req.params.id, req.body.stage, me(req), req.body.remark), 'Stage saved'),
+  cancelQuote: h((req) => qt.cancelQuote(req.params.id, me(req)), 'Quotation cancelled'),
+  draftQuote: h((req) => qt.draftQuote(req.params.id, me(req)), 'Set to draft'),
+  sendQuote: h((req) => qt.sendQuote(req.params.id, req.body, me(req)), 'Saved to the quotation'),
+  quoteNote: h((req) => qt.quoteNote(req.params.id, req.body, me(req)), 'Note saved'),
+  createInvoice: h((req) => qt.createInvoice(req.params.id, me(req), req.body || {}), 'Invoice created', 201),
+  quoteActivity: h((req) => qt.quoteActivity(req.params.id, req.body, me(req), req.params.aid), 'Activity saved'),
+  quoteActivityDone: h((req) => qt.quoteActivityDone(req.params.id, req.params.aid, me(req)), 'Activity done'),
+  quoteFollower: h((req) => qt.quoteFollower(req.params.id, req.body.userId, req.method !== 'DELETE', me(req)), 'Followers saved'),
+
+  // invoices
+  listInvoices: h((req) => qt.listInvoices(me(req), req.query), 'Invoices fetched'),
+  getInvoice: h((req) => qt.getInvoice(req.params.id, me(req)), 'Invoice fetched'),
+  updateInvoice: h((req) => qt.updateInvoice(req.params.id, req.body, me(req)), 'Invoice saved'),
+  invoiceStatus: h((req) => qt.invoiceStatus(req.params.id, req.params.action, req.body, me(req)), 'Invoice saved'),
+  sendInvoice: h((req) => qt.sendInvoice(req.params.id, req.body, me(req)), 'Saved to the invoice'),
+  invoiceNote: h((req) => qt.invoiceNote(req.params.id, req.body, me(req)), 'Note saved'),
+  invoiceActivity: h((req) => qt.invoiceActivity(req.params.id, req.body, me(req), req.params.aid), 'Activity saved'),
+  invoiceActivityDone: h((req) => qt.invoiceActivityDone(req.params.id, req.params.aid, me(req)), 'Activity done'),
+  invoiceFollower: h((req) => qt.invoiceFollower(req.params.id, req.body.userId, req.method !== 'DELETE', me(req)), 'Followers saved'),
 };

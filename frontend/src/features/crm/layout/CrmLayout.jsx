@@ -5,13 +5,14 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Av, ToastHost, Drawer, roleLabel } from '../ui/kit';
 import { CrmStore, useCrm } from '../store/CrmStore';
+import { useCrmAccess, canOpenPage } from '../crmAccess';
 import '../crm-mockup.css';
 import '../crm-layout.css';
 
 // CRM menu, exactly as the mockup's WS.crm.nav
 export const CRM_NAV = [
   ['Overview', [['dashboard', 'Dashboard', 'layout-dashboard']]],
-  ['Sell', [['leads', 'Leads', 'user-plus'], ['opps', 'Opportunities', 'target'], ['pipeline', 'Pipeline', 'columns-3'], ['tasks', 'Follow-ups', 'list-checks'], ['inbox', 'Inbox', 'inbox'], ['calls', 'Calls and quality', 'phone']]],
+  ['Sell', [['leads', 'Leads', 'user-plus'], ['opps', 'Opportunities', 'target'], ['pipeline', 'Pipeline', 'columns-3'], ['quotes', 'Quotations', 'file-text'], ['invoices', 'Invoices', 'receipt'], ['tasks', 'Follow-ups', 'list-checks'], ['inbox', 'Inbox', 'inbox'], ['calls', 'Calls and quality', 'phone']]],
   ['Team', [['team', 'Team performance', 'trophy'], ['activity', 'Activity', 'activity'], ['mobile', 'Field mobile app', 'smartphone']]],
   ['Setup', [['masters', 'Masters', 'database'], ['sources', 'Lead sources', 'plug']]],
 ];
@@ -111,6 +112,7 @@ const Shell = ({ page }) => {
   useEffect(() => { setMenu(false); }, [location.pathname]);
 
   const seg = location.pathname.split('/')[2] || 'dashboard';
+  const acc = useCrmAccess();
   const cnt = useMemo(() => ({ leads: leads.filter((n) => !n.archived && !n.lost && !n.converted && n.stage === 'Raw').length, opps: opps.filter((o) => o.stage !== 'Lost' && o.stage !== 'Won').length }), [leads, opps]);
 
   // the mockup's fitLayout(): only on desktop-sized windows
@@ -131,7 +133,7 @@ const Shell = ({ page }) => {
           <WsSwitch />
           <nav className="nav">
             <div>
-              {CRM_NAV.map(([s, items]) => (
+              {CRM_NAV.map(([s, all]) => [s, all.filter(([id]) => canOpenPage(acc, id))]).filter(([, items]) => items.length).map(([s, items]) => (
                 <div key={s} style={{ display: 'contents' }}>
                   <h4>{s}</h4>
                   {items.map(([id, t, ic]) => (
@@ -154,7 +156,12 @@ const Shell = ({ page }) => {
             <div className="seg"><button type="button" className="on">{role || 'User'}</button></div>
             <button type="button" className="ib" onClick={() => navigate('/notifications/all')} aria-label="Notifications"><I n="bell" />{unread ? <span className="dot">{unread}</span> : null}</button>
           </div>
-          <main id="main"><div className="pg"><Outlet /></div></main>
+          <main id="main"><div className="pg">{canOpenPage(acc, seg) ? <Outlet /> : (
+            <div className="card" style={{ maxWidth: 520, margin: '40px auto', padding: 24, textAlign: 'center' }}>
+              <I n="lock" /><h3 style={{ margin: '10px 0 6px' }}>No access</h3>
+              <p className="sm muted">Your role does not include this CRM screen. Ask your admin to add it in Role Management.</p>
+            </div>
+          )}</div></main>
         </div>
       </div>
       </ToastHost>
