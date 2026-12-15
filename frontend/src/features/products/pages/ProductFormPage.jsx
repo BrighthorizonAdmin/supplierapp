@@ -16,6 +16,7 @@ import ProductDatasheetField from '../components/ProductDatasheetField';
 import ProductSpecsEditor from '../components/ProductSpecsEditor';
 import { getProductImageUrl } from '../../../utils/productImage';
 import { STOCK_STATUS_META, getStockStatus } from '../../../utils/stockLevels';
+import { productListUrl } from './ProductListPage';
 
 const toPreviewUrl = (image) => getProductImageUrl(image);
 
@@ -655,7 +656,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
       if (uploadRes.error) return;
     }
 
-    navigate('/products');
+    navigate(productListUrl());
   };
 
   // Jump to the tab holding the first invalid field.
@@ -679,7 +680,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
 
   return (
-    <Modal isOpen={true} onClose={() => navigate('/products')} title={isEdit ? 'Edit Product' : 'Add New Product'} size="xl">
+    <Modal isOpen={true} onClose={() => navigate(productListUrl())} title={isEdit ? 'Edit Product' : 'Add New Product'} size="xl">
       <form onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-5">
         {/* ── Tabs ── */}
         <div className="-mt-1 flex gap-1 overflow-x-auto rounded-xl border border-slate-200 bg-slate-50 p-1" role="tablist">
@@ -1164,7 +1165,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
 
         {/* ── Actions ── */}
         <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
-          <button type="button" onClick={() => navigate('/products')} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm">Cancel</button>
+          <button type="button" onClick={() => navigate(productListUrl())} className="btn-secondary inline-flex items-center justify-center gap-2 text-sm">Cancel</button>
           <button type="submit" disabled={loading} className="btn-primary inline-flex items-center justify-center gap-2 text-sm">
             {loading ? 'Saving...' : isEdit ? 'Update Product' : 'Add Product'}
           </button>
