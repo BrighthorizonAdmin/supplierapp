@@ -313,7 +313,7 @@ const DealerOnboardingPage = () => {
   const activeTabLabel = STATUS_TABS.find((t) => t.value === activeTab)?.label || 'Applications';
 
   return (
-    <div className="-m-6 flex flex-col" style={{ height: 'calc(100vh - 4rem)' }}>
+    <div className="-m-6 flex flex-col" style={{ height: 'calc(var(--app-vh, 100vh) - 4rem)' }}>
 
       {/* Page header: title + pill tabs */}
       <div className="flex items-center justify-between px-6 py-4 bg-white border-b border-slate-200 flex-shrink-0">

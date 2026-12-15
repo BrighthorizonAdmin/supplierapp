@@ -22,7 +22,7 @@ const MainLayout = () => {
   }, [canReadDashboard, hasKpis, dispatch]);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-slate-50 print:block print:h-auto print:overflow-visible">
+    <div className="app80 flex h-screen overflow-hidden bg-slate-50 print:block print:h-auto print:overflow-visible">
       <div className="print:hidden">
         <Sidebar />
       </div>
