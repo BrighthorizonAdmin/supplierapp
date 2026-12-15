@@ -5,12 +5,15 @@ const Warehouse = require('./model/Warehouse.model');
 const Product = require('../products/model/Product.model');
 const DispatchedUnit = require('../dispatchedUnits/model/DispatchedUnit.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const auditService = require('../audit/audit.service');
 const { emitToRole } = require('../../websocket/socket');
 const { LOW_STOCK_ALERT } = require('../../websocket/events');
 const logger = require('../../utils/logger');
-const { withTransaction } = require('../../utils/transaction');
+const {
+  LOW_STOCK_THRESHOLD, lowStockExpr, outOfStockExpr, inStockExpr, stockStatusExpr,
+} = require('../../utils/stockLevels');
 
 const pushStockAlertToDealers = async (productId, quantityAvailable, reorderLevel) => {
   const dealerApiUrl = process.env.DEALER_API_URL;
@@ -63,18 +66,18 @@ const adjustStock = async (productId, warehouseId, quantity, type = 'add', userI
   if (!inv) throw new AppError('Insufficient stock for this operation', 400);
 
   // Low-stock / out-of-stock check — only relevant when stock is reduced
-  if (type === 'remove' && inv.quantityAvailable <= inv.reorderLevel) {
+  if (type === 'remove' && inv.quantityAvailable <= LOW_STOCK_THRESHOLD) {
     try {
       emitToRole('inventory-manager', LOW_STOCK_ALERT, {
         productId,
         warehouseId,
         quantityAvailable: inv.quantityAvailable,
-        reorderLevel: inv.reorderLevel,
+        reorderLevel: LOW_STOCK_THRESHOLD,
       });
     } catch {}
 
     // Push alert to dealer app (non-blocking, deduped on dealer side per 24 h)
-    pushStockAlertToDealers(productId, inv.quantityAvailable, inv.reorderLevel);
+    pushStockAlertToDealers(productId, inv.quantityAvailable, LOW_STOCK_THRESHOLD);
   }
 
   await auditService.log('inventory', inv._id, 'update', userId, {
@@ -185,15 +188,14 @@ const getInventory = async (query = {}) => {
       },
     },
 
-    // Compute isLowStock from product-level stock fields
+    // Stock status from the product's live stock (see utils/stockLevels.js):
+    // 0 = out of stock, 1–15 = low stock, more = in stock.
     {
       $addFields: {
-        isLowStock: {
-          $and: [
-            { $gt: ['$currentStockQty', 0] },
-            { $lte: ['$currentStockQty', { $multiply: ['$openingStockQty', 0.25] }] },
-          ],
-        },
+        isLowStock: lowStockExpr('$currentStockQty'),
+        isOutOfStock: outOfStockExpr('$currentStockQty'),
+        stockStatus: stockStatusExpr('$currentStockQty'),
+        lowStockThreshold: LOW_STOCK_THRESHOLD,
       },
     },
 
@@ -227,28 +229,28 @@ const getInventory = async (query = {}) => {
       }
 
       // Stock Status column — match against the derived label strings
-      if ('out of stock'.includes(sl))              orClauses.push({ quantityOnHand: { $lte: 0 } });
-      if ('low stock'.includes(sl))                 orClauses.push({ isLowStock: true,  quantityOnHand: { $gt: 0 } });
+      if ('out of stock'.includes(sl))              orClauses.push({ stockStatus: 'out-of-stock' });
+      if ('low stock'.includes(sl))                 orClauses.push({ stockStatus: 'low-stock' });
       if ('in stock'.includes(sl) || 'in-stock'.includes(sl))
-                                                    orClauses.push({ isLowStock: false, quantityOnHand: { $gt: 0 } });
+                                                    orClauses.push({ stockStatus: 'in-stock' });
 
       // Forecast & Demand column — match against the derived label strings
-      if ('replenishment'.includes(sl))             orClauses.push({ quantityOnHand: { $lte: 0 } });
+      if ('replenishment'.includes(sl))             orClauses.push({ stockStatus: 'out-of-stock' });
       if ('projected'.includes(sl) || 'spike'.includes(sl))
-                                                    orClauses.push({ isLowStock: true,  quantityOnHand: { $gt: 0 } });
+                                                    orClauses.push({ stockStatus: 'low-stock' });
       if ('stable'.includes(sl) || 'demand'.includes(sl))
-                                                    orClauses.push({ isLowStock: false, quantityOnHand: { $gt: 0 } });
+                                                    orClauses.push({ stockStatus: 'in-stock' });
 
       return [{ $match: { $or: orClauses } }];
     })() : []),
 
     // Stock status filter (runs after virtual fields are computed)
     ...(query.status === 'low-stock' || query.lowStock === 'true'
-      ? [{ $match: { quantityOnHand: { $gt: 0 }, isLowStock: true } }]
+      ? [{ $match: { stockStatus: 'low-stock' } }]
       : query.status === 'out-of-stock'
-      ? [{ $match: { quantityOnHand: { $not: { $gt: 0 } } } }]
-      : query.status === 'high-stock'
-      ? [{ $match: { isLowStock: false, currentStockQty: { $gt: 0 } } }]
+      ? [{ $match: { stockStatus: 'out-of-stock' } }]
+      : query.status === 'high-stock' || query.status === 'in-stock'
+      ? [{ $match: { stockStatus: 'in-stock' } }]
       : []),
   ];
 
@@ -266,45 +268,18 @@ const getInventoryStats = async () => {
   const ninetyDaysAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
 
   //  Out of Stock : currentStockQty <= 0
-  //  Low Stock    : currentStockQty > 0  AND  currentStockQty <= openingStockQty * 0.25
-  //  In Stock     : currentStockQty > openingStockQty * 0.25
+  //  Low Stock    : 1 – 15 pieces (LOW_STOCK_THRESHOLD)
+  //  In Stock     : more than 15 pieces
   const [distResult, totalCatalogSKUs, fastMovingCount, slowMovingCount] = await Promise.all([
     Product.aggregate([
       { $match: { isActive: true } },
       {
         $group: {
           _id: null,
-          inStock: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $gt: ['$currentStockQty', 0] },
-                    { $gt: ['$currentStockQty', { $multiply: ['$openingStockQty', 0.25] }] },
-                  ],
-                },
-                1, 0,
-              ],
-            },
-          },
-          lowStock: {
-            $sum: {
-              $cond: [
-                {
-                  $and: [
-                    { $gt:  ['$currentStockQty', 0] },
-                    { $gt:  ['$openingStockQty', 0] },
-                    { $lte: ['$currentStockQty', { $multiply: ['$openingStockQty', 0.25] }] },
-                  ],
-                },
-                1, 0,
-              ],
-            },
-          },
-          outOfStock: {
-            $sum: { $cond: [{ $lte: ['$currentStockQty', 0] }, 1, 0] },
-          },
-          totalCurrentStock: { $sum: '$currentStockQty' },
+          inStock: { $sum: { $cond: [inStockExpr('$currentStockQty'), 1, 0] } },
+          lowStock: { $sum: { $cond: [lowStockExpr('$currentStockQty'), 1, 0] } },
+          outOfStock: { $sum: { $cond: [outOfStockExpr('$currentStockQty'), 1, 0] } },
+          totalCurrentStock: { $sum: { $max: [0, '$currentStockQty'] } },
         },
       },
     ]),
@@ -320,6 +295,7 @@ const getInventoryStats = async () => {
 
   return {
     totalOnHand,
+    lowStockThreshold: LOW_STOCK_THRESHOLD,
     totalSKUs:       totalCatalogSKUs,
     inStockCount:    dist.inStock,
     lowStockCount:   dist.lowStock,
@@ -445,9 +421,7 @@ const editStockWithSerials = async (
       // Increase stock for restored serials
       const restoredCount = softDeletedSerials.length;
       await adjustStock(productId, warehouseId, restoredCount, 'add', userId);
-      await Product.findByIdAndUpdate(productId, {
-        $inc: { currentStockQty: restoredCount, openingStockQty: restoredCount },
-      });
+      await changeStock(productId, restoredCount, { opening: restoredCount });
 
       await auditService.log('inventory', productId, 'serial-restore', userId, {
         after: { restoredSerials: softDeletedSerials, restoredCount },
@@ -473,9 +447,7 @@ const editStockWithSerials = async (
 
   if (effectiveStockQty > 0) {
     inv = await adjustStock(productId, warehouseId, effectiveStockQty, 'add', userId);
-    await Product.findByIdAndUpdate(productId, {
-      $inc: { currentStockQty: effectiveStockQty, openingStockQty: effectiveStockQty },
-    });
+    await changeStock(productId, effectiveStockQty, { opening: effectiveStockQty });
   }
 
   // Insert only brand-new serial numbers
@@ -512,7 +484,7 @@ const updateOpeningStock = async (productId, warehouseId, newOpeningQty, reason,
   if (!product) throw new AppError('Product not found', 404);
 
   const oldOpening = product.openingStockQty || 0;
-  const oldCurrent = product.currentStockQty || 0;
+  const oldCurrent = Math.max(0, product.currentStockQty || 0);
   const delta = newOpeningQty - oldOpening;
 
   // Update openingStockQty and currentStockQty on Product (findByIdAndUpdate bypasses pre-save guard)
@@ -537,72 +509,6 @@ const updateOpeningStock = async (productId, warehouseId, newOpeningQty, reason,
   });
 
   return { productId, oldOpeningQty: oldOpening, newOpeningQty, delta };
-};
-
-const setStockQuantity = async (productId, warehouseId, newQuantity, userId) => {
-  return withTransaction(async (session) => {
-    const productQuery = Product.findById(productId).select('currentStockQty');
-    if (session) productQuery.session(session);
-    const product = await productQuery.lean();
-    if (!product) throw new AppError('Product not found', 404);
-
-    const serialCountQuery = DispatchedUnit.countDocuments({
-      productId,
-      status: 'in_stock',
-      isDeleted: { $ne: true },
-    });
-    if (session) serialCountQuery.session(session);
-    const serialCount = await serialCountQuery;
-    if (newQuantity < serialCount) {
-      throw new AppError(`Stock quantity cannot be lower than the ${serialCount} registered in-stock serial numbers`, 400);
-    }
-
-    const oldQuantity = product.currentStockQty || 0;
-    const delta = newQuantity - oldQuantity;
-
-    if (warehouseId && delta !== 0) {
-      const filter = { productId, warehouseId };
-      if (delta < 0) {
-        filter.$expr = {
-          $gte: [{ $add: ['$quantityOnHand', delta] }, '$quantityAllocated'],
-        };
-      }
-
-      const inventory = await Inventory.findOneAndUpdate(
-        filter,
-        {
-          $inc: { quantityOnHand: delta },
-          ...(delta > 0 ? { lastRestockedAt: new Date(), lastRestockedBy: userId } : {}),
-        },
-        {
-          new: true,
-          upsert: delta > 0,
-          setDefaultsOnInsert: true,
-          ...(session ? { session } : {}),
-        }
-      );
-      if (!inventory) {
-        throw new AppError('Stock quantity cannot be lower than the allocated quantity in this warehouse', 400);
-      }
-    }
-
-    if (delta !== 0) {
-      const updatedProduct = await Product.findByIdAndUpdate(
-        productId,
-        { currentStockQty: newQuantity },
-        { new: true, runValidators: true, ...(session ? { session } : {}) }
-      );
-      if (!updatedProduct) throw new AppError('Product not found', 404);
-
-      await auditService.log('inventory', productId, 'update', userId, {
-        before: { currentStockQty: oldQuantity },
-        after: { currentStockQty: newQuantity },
-        reason: 'Stock quantity manually adjusted',
-      });
-    }
-
-    return { productId, oldQuantity, newQuantity, delta };
-  });
 };
 
 const softDeleteSerialNumbers = async (serialIds, reason, userId) => {
@@ -634,7 +540,7 @@ const softDeleteSerialNumbers = async (serialIds, reason, userId) => {
 
   for (const [productId, count] of Object.entries(countByProduct)) {
     // Decrease Product.currentStockQty
-    await Product.findByIdAndUpdate(productId, { $inc: { currentStockQty: -count } });
+    await changeStock(productId, -count);
 
     // Decrease quantityOnHand on the Inventory record with the most stock for this product
     const inv = await Inventory.findOne({ productId, quantityOnHand: { $gte: count } })
@@ -677,7 +583,7 @@ const restoreSerialNumbers = async (serialIds, userId) => {
   }
 
   for (const [productId, count] of Object.entries(countByProduct)) {
-    await Product.findByIdAndUpdate(productId, { $inc: { currentStockQty: count } });
+    await changeStock(productId, count);
 
     // Increase quantityOnHand on the Inventory record with the least stock for this product
     const inv = await Inventory.findOne({ productId }).sort({ quantityOnHand: 1 });
@@ -717,5 +623,5 @@ module.exports = {
   adjustStock, allocateStock, releaseAllocation, getInventory, getInventoryStats,
   getInventoryById, upsertInventory, getOrCreateInventory,
   createWarehouse, getWarehouses, updateWarehouse, editStockWithSerials, updateOpeningStock,
-  setStockQuantity, softDeleteSerialNumbers, restoreSerialNumbers, getDeletedSerialNumbers,
+  softDeleteSerialNumbers, restoreSerialNumbers, getDeletedSerialNumbers,
 };

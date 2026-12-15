@@ -115,7 +115,7 @@ const getQuoteById = async (id) => {
 const createQuote = async (body, user) => {
   const {
     lineItems = [],
-    dealerId,
+    dealerId: rawDealerId,
     totalAmount: clientTotal,
     additionalCharges,
     overallDiscount,
@@ -125,6 +125,7 @@ const createQuote = async (body, user) => {
     ...rest
   } = body;
 
+  const dealerId = rawDealerId || undefined; // '' or none: a party that is not a dealer
   await assertItemDiscountsWithinLimits(lineItems, user, dealerId);
   const { items, subtotal, taxAmount } = calcTotals(lineItems);
 
@@ -249,6 +250,8 @@ const updateQuote = async (id, body, user) => {
     }
   }
 
+  if (rest.dealerId === '' || rest.dealerId === null) rest.dealerId = undefined; // changed to a party that is not a dealer
+
   if (lineItems) {
     await assertItemDiscountsWithinLimits(lineItems, user, rest.dealerId || quote.dealerId);
     const { items, subtotal, taxAmount } = calcTotals(lineItems);
@@ -270,7 +273,7 @@ const updateQuote = async (id, body, user) => {
 
   // A dealer quote's customer, dealer link and number belong to the dealer — never changed from here
   if (isDealerQuote) {
-    ['dealerId', 'dealerBusinessName', 'partyName', 'partyPhone', 'partyAddress', 'partyGST',
+    ['dealerId', 'dealerBusinessName', 'partyName', 'partyPhone', 'partyAddress', 'partyGST', 'shippingName', 'shippingAddress',
       'quoteNumber', 'source', 'dbeQuoteId', 'bankDetails'].forEach((k) => delete rest[k]);
   }
   Object.assign(quote, rest);

@@ -51,3 +51,9 @@
 .crmx .ldrow .ocpc{flex:1 1 520px;max-width:none;min-width:320px}
 .crmx .ldrow .ocpc .osb{max-width:none;width:100%}
 .crmx .osb .ofac{white-space:nowrap}
+
+/* While the CRM is open the browser window itself never scrolls (CrmLayout adds the class) */
+html.bv-lock, html.bv-lock body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+@media print { html.bv-lock, html.bv-lock body { height: auto; overflow: visible; } }
+.crmx * { scrollbar-width: none; }
+.crmx *::-webkit-scrollbar { display: none; }

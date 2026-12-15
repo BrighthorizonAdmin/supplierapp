@@ -102,4 +102,11 @@ const sendDealerApprovalSMS = async ({ phone, businessName, password }) => {
   console.log(`[SMS] MSG91 sent to ${mobile}:`, result);
 };
 
-module.exports = { generateRandomPassword, sendDealerApprovalEmail, sendDealerApprovalSMS };
+// General-purpose email (used for website visitor notifications).
+const sendEmail = async ({ to, subject, html }) => {
+  const fromName = process.env.SMTP_FROM_NAME || 'BUVVAS';
+  const fromEmail = process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER;
+  return transporter.sendMail({ from: `"${fromName}" <${fromEmail}>`, to, subject, html });
+};
+
+module.exports = { generateRandomPassword, sendDealerApprovalEmail, sendDealerApprovalSMS, sendEmail };

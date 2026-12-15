@@ -4,18 +4,20 @@ import { useNavigate } from 'react-router-dom';
 import {
   Users, ShoppingCart, DollarSign, Package, RotateCcw,
   AlertTriangle, TrendingUp, AlertCircle, ArrowRight,
-  ChevronRight, FileText, UserCheck, ShieldAlert,
+  ChevronRight, FileText, UserCheck, ShieldAlert, Plus, FilePen, Trash2,
+  BadgeCheck, CheckCircle2, XCircle, Ban, Undo2, CircleDot,
 } from 'lucide-react';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
 import {
-  fetchKPIs, fetchSalesChart, fetchTopDealers, fetchRecentOrders, setChartPeriod,
+  fetchKPIs, fetchSalesChart, fetchTopDealers, fetchRecentOrders, fetchRecentActivity, setChartPeriod,
 } from '../dashboardSlice';
 import KPICard from '../../../components/ui/KPICard';
 import StatusBadge from '../../../components/ui/StatusBadge';
-import { format } from 'date-fns';
+import { format, formatDistanceToNowStrict } from 'date-fns';
 import { usePermission } from '../../../routes/ProtectedRoute';
+import { LOW_STOCK_THRESHOLD } from '../../../utils/stockLevels';
 
 const CHART_PERIODS = [
   { value: 'week',  label: 'Last 7 days' },
@@ -33,11 +35,12 @@ const ORDER_STATUS_CLASS = {
   draft:      'badge-solid-gray',
 };
 
-// Format a rupee amount: ₹1.2M / ₹45K / ₹500
+// ₹1.42 Cr / ₹39.4 L / ₹45K / ₹500 — Indian number units, as used across the business.
 const fmtMoney = (v) => {
   const n = Number(v) || 0;
-  if (n >= 1_000_000) return `₹${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000)     return `₹${(n / 1_000).toFixed(0)}K`;
+  if (n >= 1_00_00_000) return `₹${(n / 1_00_00_000).toFixed(2)} Cr`;
+  if (n >= 1_00_000) return `₹${(n / 1_00_000).toFixed(1)} L`;
+  if (n >= 1_000) return `₹${(n / 1_000).toFixed(0)}K`;
   return `₹${n.toLocaleString('en-IN')}`;
 };
 
@@ -52,10 +55,36 @@ const Trend = ({ value, label }) => {
   );
 };
 
+// Activity feed wording for audit log entries.
+const ACTION_VERBS = {
+  create: 'created', update: 'updated', delete: 'deleted', approve: 'approved', reject: 'rejected',
+  suspend: 'suspended', confirm: 'confirmed', cancel: 'cancelled', allocate: 'allocated stock for',
+  refund: 'refunded', logCall: 'logged a call on', requestDocuments: 'requested documents for',
+  advancePipeline: 'moved forward', request_update: 'requested an update on',
+  password_change: 'changed the password of', password_reset: 'reset the password of',
+  'serial-soft-delete': 'removed a serial from', 'serial-restore': 'restored a serial on',
+};
+const ENTITY_LABELS = {
+  dealer: 'dealer', order: 'order', payment: 'payment', return: 'return', product: 'product',
+  inventory: 'inventory item', user: 'user', invoice: 'invoice', warehouse: 'warehouse',
+  retailOrder: 'retail order', marketingLead: 'marketing lead', flashSale: 'flash sale',
+};
+const ACTION_ICONS = {
+  create: { icon: Plus, tone: 'bg-blue-100 text-blue-600' },
+  update: { icon: FilePen, tone: 'bg-amber-50 text-amber-600' },
+  delete: { icon: Trash2, tone: 'bg-red-50 text-red-600' },
+  approve: { icon: BadgeCheck, tone: 'bg-emerald-50 text-emerald-600' },
+  confirm: { icon: CheckCircle2, tone: 'bg-emerald-50 text-emerald-600' },
+  reject: { icon: XCircle, tone: 'bg-red-50 text-red-600' },
+  cancel: { icon: Ban, tone: 'bg-red-50 text-red-600' },
+  suspend: { icon: Ban, tone: 'bg-red-50 text-red-600' },
+  refund: { icon: Undo2, tone: 'bg-violet-50 text-violet-600' },
+};
+
 const DashboardPage = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
-  const { kpis, salesChart, topDealers, recentOrders, loading, chartPeriod } = useSelector(
+  const { kpis, salesChart, topDealers, recentOrders, activity, chartPeriod } = useSelector(
     (s) => s.dashboard
   );
   const { hasPermission } = usePermission();
@@ -64,10 +93,13 @@ const DashboardPage = () => {
     dispatch(fetchKPIs());
     dispatch(fetchSalesChart(chartPeriod));
     dispatch(fetchTopDealers());
+    dispatch(fetchRecentActivity(25));
     if (hasPermission('orders:read')) {
       dispatch(fetchRecentOrders());
     }
   }, [dispatch, chartPeriod]);
+
+  const feed = (activity || []).filter((entry) => !['login', 'logout'].includes(entry.action)).slice(0, 7);
 
   return (
     <div className="space-y-6 pb-6">
@@ -265,6 +297,40 @@ const DashboardPage = () => {
               </table>
             </div>
           </div>
+
+          {/* Live team activity */}
+          <div className="card overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+              <h2 className="text-base font-bold text-slate-800">Live Team Activity</h2>
+              {hasPermission('audit:read') && (
+                <button onClick={() => navigate('/audit')} className="text-xs font-semibold text-blue-600 hover:text-blue-700 flex items-center gap-1">
+                  Analytics <ChevronRight size={14} />
+                </button>
+              )}
+            </div>
+            {feed.length === 0 ? (
+              <p className="text-center py-8 text-slate-400 text-sm">No recent activity</p>
+            ) : (
+              <ul className="divide-y divide-slate-50">
+                {feed.map((entry) => {
+                  const { icon: Icon, tone } = ACTION_ICONS[entry.action] || { icon: CircleDot, tone: 'bg-slate-100 text-slate-500' };
+                  return (
+                    <li key={entry._id} className="flex items-center gap-3 px-5 py-3">
+                      <span className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${tone}`}><Icon size={15} /></span>
+                      <p className="flex-1 min-w-0 text-sm text-slate-600">
+                        <span className="font-semibold text-slate-800">{entry.performedBy?.name || 'System'}</span>{' '}
+                        {ACTION_VERBS[entry.action] || entry.action} {ENTITY_LABELS[entry.entity] || entry.entity}
+                        {entry.entityId ? ` #${String(entry.entityId).slice(-6).toUpperCase()}` : ''}
+                      </p>
+                      <span className="text-xs text-slate-400 whitespace-nowrap">
+                        {entry.createdAt ? `${formatDistanceToNowStrict(new Date(entry.createdAt))} ago` : ''}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
         </div>
 
         {/* Right column (1/3) */}
@@ -286,7 +352,7 @@ const DashboardPage = () => {
                     <p className="text-xs text-red-500 mt-0.5">{kpis.outOfStockAlerts} product{kpis.outOfStockAlerts > 1 ? 's' : ''} with zero stock</p>
                   </div>
                   <button
-                    onClick={() => navigate('/inventory')}
+                    onClick={() => navigate('/inventory?status=out-of-stock')}
                     className="text-xs font-bold text-red-700 hover:text-red-800 whitespace-nowrap underline underline-offset-2"
                   >
                     Restock
@@ -294,15 +360,15 @@ const DashboardPage = () => {
                 </div>
               ) : null}
 
-              {/* Low stock (above zero but below 50% of opening stock) */}
+              {/* Low stock */}
               {(kpis?.lowStockAlerts ?? 0) > 0 ? (
                 <div className="flex items-center gap-3 px-5 py-3.5 bg-amber-50/70">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-semibold text-amber-800 truncate">Low Stock Warning</p>
-                    <p className="text-xs text-amber-600 mt-0.5">{kpis.lowStockAlerts} item{kpis.lowStockAlerts > 1 ? 's' : ''} below 50% of opening stock</p>
+                    <p className="text-xs text-amber-600 mt-0.5">{kpis.lowStockAlerts} item{kpis.lowStockAlerts > 1 ? 's' : ''} with {LOW_STOCK_THRESHOLD} pieces or fewer</p>
                   </div>
                   <button
-                    onClick={() => navigate('/inventory')}
+                    onClick={() => navigate('/inventory?status=low-stock')}
                     className="text-xs font-bold text-amber-700 hover:text-amber-800 whitespace-nowrap underline underline-offset-2"
                   >
                     Restock
@@ -378,6 +444,23 @@ const DashboardPage = () => {
               <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Pending Actions</p>
             </div>
             <div className="p-4 space-y-3">
+
+              {/* New invoice */}
+              {hasPermission('invoices:write') && (
+                <button
+                  onClick={() => navigate('/invoices/new')}
+                  className="w-full flex items-center gap-3 p-3.5 rounded-xl border border-slate-100 hover:border-green-200 hover:bg-green-50/40 transition-all text-left group"
+                >
+                  <div className="w-9 h-9 rounded-xl bg-green-100 flex items-center justify-center flex-shrink-0 group-hover:bg-green-200 transition-colors">
+                    <Plus size={16} className="text-green-600" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-slate-700">New Invoice</p>
+                    <p className="text-xs text-slate-400 mt-0.5">Create a sales invoice</p>
+                  </div>
+                  <ArrowRight size={15} className="text-slate-300 group-hover:text-green-500 flex-shrink-0 transition-colors" />
+                </button>
+              )}
 
               {/* Review KYC */}
               <button

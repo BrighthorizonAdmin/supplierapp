@@ -1,12 +1,16 @@
 const mongoose = require('mongoose');
 const Invoice = require('./model/Invoice.model');
 const Dealer = require('../dealer/model/Dealer.model');
+const Quote = require('../quotes/model/Quote.model');
 const Product = require('../products/model/Product.model');
 const DispatchedUnit = require('../dispatchedUnits/model/DispatchedUnit.model');
 const Order = require('../orders/model/Order.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const invoiceHistory = require('./invoiceHistory.service');
+const invoiceCustomers = require('./invoiceCustomer.service');
+const logger = require('../../utils/logger');
 
 // Converts "12 months" / "1 year" / "2 years" → number of months
 const parseWarrantyMonths = (period = '') => {
@@ -206,6 +210,15 @@ const getInvoiceById = async (id) => {
     .lean();
   if (!inv) throw new AppError('Invoice not found', 404);
 
+  if (inv.invoiceType === 'retail' && !inv.partyGST && inv.quoteNumber) {
+    const quoteNumbers = [inv.quoteNumber, `D-${inv.quoteNumber}`];
+    const quote = await Quote.findOne({
+      source: 'dealer',
+      quoteNumber: { $in: quoteNumbers },
+    }).select('partyGST').lean();
+    if (quote?.partyGST) inv.partyGST = quote.partyGST;
+  }
+
   // SHIP TO for invoices created before the order's delivery address was copied in:
   // take it from the order, or — for dealer-app orders whose supplier copy never
   // stored it — from the dealer-app order itself (same shared `orders` collection).
@@ -269,13 +282,18 @@ const createInvoice = async (body, user) => {
     lineItems = [], invoiceDiscount = 0,
     additionalCharges = 0, additionalLabel,
     roundOff = false,
-    dealerId,
+    dealerId: rawDealerId,
     bankDetails, paymentMode, paymentReceivedIn,
-    shippingAddress,
+    shippingAddress: rawShippingAddress,
     invoicePrefix, invoiceSequence,
     stockDeductedAt: _stockDeductedAt, // set only by the stock logic, never from the request
     ...rest
   } = body;
+  const dealerId = rawDealerId || undefined; // the form sends '' when the party is not a dealer
+  // Read below for customers; not stored on the invoice itself
+  const { billingAddress: _billing, shipSameAsBilling: _shipSame } = rest;
+  delete rest.billingAddress; delete rest.shipSameAsBilling;
+  let shippingAddress = rawShippingAddress;
 
   // One invoice per order — an order's invoice must be edited, not duplicated
   if (rest.orderId) {
@@ -322,6 +340,24 @@ const createInvoice = async (body, user) => {
       partyAddress = [dealer.address?.street, dealer.address?.city, dealer.address?.state, dealer.address?.pincode]
         .filter(Boolean).join(', ');
     }
+  }
+
+  // Not a dealer and not a website order: a customer typed in "Bill To"
+  const isDirectCustomer = !dealerId && !rest.orderId;
+  let customerAddress = null;
+  if (isDirectCustomer) {
+    partyName = String(partyName || '').trim();
+    if (!partyName) throw new AppError('Please select or enter a party name', 400);
+    // Their own address: sent as billingAddress (older forms sent it as the shipping address)
+    const shipsElsewhere = _shipSame === false;
+    customerAddress = await invoiceCustomers.addressFor(partyName, _billing || (shipsElsewhere ? null : shippingAddress));
+    const hasShipAddress = ['street', 'city', 'state', 'pincode'].some((k) => String(shippingAddress?.[k] || '').trim());
+    if (!(shipsElsewhere && hasShipAddress)) {
+      shippingAddress = customerAddress ? { label: partyName, ...customerAddress } : undefined;
+    }
+    partyAddress = customerAddress
+      ? [customerAddress.street, customerAddress.city, customerAddress.state, customerAddress.pincode].filter(Boolean).join(', ')
+      : partyAddress;
   }
 
   // Auto-derive warrantyPeriod from the first product if not supplied
@@ -391,6 +427,12 @@ const createInvoice = async (body, user) => {
 
   // Direct invoice (no order): it takes the stock itself, as a confirmed order does
   await deductInvoiceStock(invoice);
+
+  // The invoice is already saved — failing to add the customer to the list must not fail it
+  if (isDirectCustomer) {
+    await invoiceCustomers.remember(partyName, customerAddress)
+      .catch((err) => logger.error(`Could not save invoice customer: ${err.message}`));
+  }
 
   return invoice;
 };
@@ -771,7 +813,7 @@ const releaseSerials = async (invoice, serials) => {
   const joined = new Map();
   fresh.forEach((u) => { if (u.productId) joined.set(String(u.productId), (joined.get(String(u.productId)) || 0) + 1); });
   for (const [pid, n] of joined) {
-    await Product.findByIdAndUpdate(pid, { $inc: { currentStockQty: n, openingStockQty: n } });
+    await changeStock(pid, n, { opening: n });
   }
 };
 
@@ -799,11 +841,7 @@ const qtyByProduct = (lineItems = []) => {
 const adjustProductStock = async (deltaByProduct) => {
   for (const [pid, delta] of deltaByProduct) {
     if (!delta) continue;
-    await Product.findByIdAndUpdate(
-      pid,
-      [{ $set: { currentStockQty: { $max: [0, { $add: ['$currentStockQty', delta] }] } } }],
-      { updatePipeline: true }
-    );
+    await changeStock(pid, delta);
   }
 };
 

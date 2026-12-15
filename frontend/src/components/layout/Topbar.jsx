@@ -1,6 +1,6 @@
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { Bell, LogOut, Mail, Shield, Hash, CheckCheck } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Bell, LogOut, Mail, Shield, Hash, CheckCheck, KeyRound, Search } from 'lucide-react';
 import { logout } from '../../features/auth/authSlice';
 import {
   fetchNotifications,
@@ -10,6 +10,7 @@ import {
 } from '../../features/notifications/notificationSlice';
 import toast from 'react-hot-toast';
 import { useState, useRef, useEffect } from 'react';
+import CommandPalette from './CommandPalette';
  
 const ROLE_LABELS = {
   'super-admin': 'Super Admin',
@@ -55,19 +56,7 @@ function timeAgo(dateStr) {
   return `${Math.floor(hrs / 24)}d ago`;
 }
  
-// UI only: page name shown in the breadcrumb on the left of the top bar
-const CRUMB = {
-  dashboard: 'Dashboard', 'marketing-leads': 'Marketing Leads', onboarding: 'Onboarding', dealers: 'Dealer Management',
-  products: 'Product Catalog', 'flash-sales': 'Flash Sale', 'hsn-codes': 'HSN Codes', inventory: 'Inventory', orders: 'Orders',
-  finance: 'Finances', payments: 'Payments & Credits', invoices: 'Sales Invoice', quotes: 'Quotes', 'delivery-challan': 'Delivery Challan',
-  'invoice-history': 'Invoice History', returns: 'Returns', exchanges: 'Exchanges', warranty: 'Warranty', audit: 'Analytics',
-  notifications: 'Settings', rolemanagement: 'Role Permissions', usermanagement: 'User Management', support: 'Support Tickets',
-  'website-enquiries': 'Website Enquiries', blog: 'Blog', seo: 'SEO Manager', 'product-reviews': 'Product Reviews', changePassword: 'Change Password',
-};
-
 const Topbar = () => {
-  const location = useLocation();
-  const crumb = CRUMB[location.pathname.split('/')[1]] || '';
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { user } = useSelector((s) => s.auth);
@@ -75,6 +64,7 @@ const Topbar = () => {
  
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
  
   const dropdownRef = useRef(null);
   const notifRef = useRef(null);
@@ -106,8 +96,18 @@ const Topbar = () => {
         setNotifOpen(false);
       }
     };
+    const handleShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleShortcut);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleShortcut);
+    };
   }, []);
  
   useEffect(() => {
@@ -124,19 +124,27 @@ const Topbar = () => {
   const userId = user?._id ? user._id.slice(-6).toUpperCase() : '885857';
  
   return (
-    <header className="bv-top justify-between">
-      <div className="bv-crumb"><span>Supplier / </span><b>{crumb}</b></div>
+    <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-6 flex-shrink-0 shadow-sm">
+      {/* Page search (Ctrl K) */}
+      <button
+        onClick={() => setSearchOpen(true)}
+        className="flex w-64 items-center gap-2 rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-400 transition-colors hover:border-slate-300"
+      >
+        <Search size={15} />
+        <span className="flex-1 text-left">Search pages…</span>
+        <kbd className="rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-500">Ctrl K</kbd>
+      </button>
  
       <div className="flex items-center gap-3">
         {/* Notification bell */}
         <div className="relative" ref={notifRef}>
           <button
             onClick={handleBellClick}
-            className="bv-tbtn"
+            className="relative p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors"
           >
-            <Bell size={16} />
+            <Bell size={20} />
             {unreadCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 bg-red-500 text-white text-[10px] rounded-full min-w-[16px] h-4 px-[4px] flex items-center justify-center leading-none font-semibold">
+              <span className="absolute top-1 right-1 bg-red-500 text-white text-[10px] rounded-full min-w-[16px] h-4 px-[4px] flex items-center justify-center leading-none font-semibold">
                 {unreadCount > 9 ? '9+' : unreadCount}
               </span>
             )}
@@ -226,7 +234,7 @@ const Topbar = () => {
         </div>
  
         {/* Supplier View button */}
-        <button className="bv-btn s" style={{ color: 'var(--bv-acc)' }}>
+        <button className="px-4 py-1.5 border border-blue-600 text-blue-600 text-sm font-semibold rounded-lg hover:bg-blue-50 transition-colors whitespace-nowrap">
           Supplier View
         </button>
  
@@ -236,17 +244,16 @@ const Topbar = () => {
         {/* User info + avatar */}
         <div className="relative flex items-center gap-3" ref={dropdownRef}>
           <div className="text-right hidden sm:block">
-            <p className="text-[13px] font-semibold leading-tight" style={{ color: 'var(--bv-ink)' }}>
+            <p className="text-sm font-semibold text-slate-800 leading-tight">
               {user?.name || 'Supplier User'}
             </p>
-            <p className="text-[11px] leading-tight" style={{ color: 'var(--bv-muted)' }}>
+            <p className="text-xs text-slate-400 leading-tight">
               ID: #{userId} &bull; {roleLabel.toUpperCase()}
             </p>
           </div>
           <button
             onClick={() => { setDropdownOpen((o) => !o); setNotifOpen(false); }}
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[11.5px] font-semibold text-white hover:brightness-110 transition flex-shrink-0"
-            style={{ background: 'var(--bv-acc)' }}
+            className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center text-sm font-bold text-white hover:bg-blue-700 transition-colors flex-shrink-0"
           >
             {initials}
           </button>
@@ -255,7 +262,7 @@ const Topbar = () => {
           {dropdownOpen && (
             <div className="absolute right-0 top-12 w-64 bg-white rounded-xl shadow-lg border border-slate-200 z-50 overflow-hidden">
               {/* Header */}
-              <div className="px-4 py-3 flex items-center gap-3" style={{ background: 'var(--bv-acc)' }}>
+              <div className="bg-blue-600 px-4 py-3 flex items-center gap-3">
                 <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center text-sm font-bold text-white flex-shrink-0">
                   {initials}
                 </div>
@@ -281,6 +288,14 @@ const Topbar = () => {
                 </div>
               </div>
  
+              <button
+                onClick={() => { setDropdownOpen(false); navigate('/changePassword'); }}
+                className="w-full flex items-center gap-2 px-4 py-3 text-sm text-slate-700 border-b border-slate-100 hover:bg-slate-50 transition-colors"
+              >
+                <KeyRound size={14} />
+                Change password
+              </button>
+
               {/* Logout */}
               <button
                 onClick={handleLogout}
@@ -293,6 +308,7 @@ const Topbar = () => {
           )}
         </div>
       </div>
+      {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
     </header>
   );
 };

@@ -1,5 +1,6 @@
 const invoiceService = require('./invoice.service');
 const invoiceHistory = require('./invoiceHistory.service');
+const invoiceCustomers = require('./invoiceCustomer.service');
 const asyncHandler   = require('../../utils/asyncHandler');
 const { success, paginated } = require('../../utils/response');
 
@@ -41,6 +42,9 @@ const getInvoiceHistory = asyncHandler(async (req, res) => {
   return paginated(res, data, pagination, 'Invoice history fetched');
 });
 
+const getInvoiceCustomers = asyncHandler(async (req, res) => success(res, await invoiceCustomers.list(), 'Customers fetched'));
+const createInvoiceCustomer = asyncHandler(async (req, res) => success(res, await invoiceCustomers.create(req.body), 'Party added', 201));
+
 const manageEditInvoice = asyncHandler(async (req, res) => {
   const inv = await invoiceService.manageEditInvoice(req.params.id, req.body, req.user);
   return success(res, inv, 'Invoice updated');
@@ -52,5 +56,5 @@ const manageDeleteInvoice = asyncHandler(async (req, res) => {
 
 module.exports = {
   getInvoices, getInvoiceById, createInvoice, updateInvoice, issueInvoice, cancelInvoice, deleteInvoice, saveSerialNumbers,
-  manageEditInvoice, manageDeleteInvoice, getInvoiceHistory,
+  manageEditInvoice, manageDeleteInvoice, getInvoiceHistory, getInvoiceCustomers, createInvoiceCustomer,
 };

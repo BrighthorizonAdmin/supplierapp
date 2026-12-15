@@ -15,8 +15,8 @@ const Footer = () => {
   const roleLabel = ROLE_LABELS[user?.role] || user?.role || 'Admin';
 
   return (
-    <footer className="bv-foot">
-      <span>
+    <footer className="h-9 bg-white border-t border-slate-100 flex items-center px-6 flex-shrink-0">
+      <span className="text-xs text-slate-400">
         Role - based access &nbsp;•&nbsp; {roleLabel}'s View
       </span>
     </footer>

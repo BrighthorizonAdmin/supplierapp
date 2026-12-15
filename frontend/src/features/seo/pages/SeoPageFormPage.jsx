@@ -489,9 +489,20 @@ const getSeoPageDefaults = (routePath = '/') => {
     pageSections: getPageSectionPresets(routeKey),
     homeContent: createDefaultHomeContent(),
     contentHtml: '',
+    categoryBlog: { ...EMPTY_CATEGORY_BLOG },
     status: 'draft',
   };
 };
+
+// Category blog: an article for one product category, shown on the website below
+// that category's products (/products/<category>).
+const EMPTY_CATEGORY_BLOG = {
+  title: '', author: '', excerpt: '', coverImageUrl: '', coverImageAlt: '', contentHtml: '', publishedAt: null,
+};
+const isCategoryRoutePath = (path) => /^\/products\/[^/]+$/.test(String(path || '').trim().toLowerCase().replace(/\/+$/, ''));
+const formatBlogDate = (value) => (value
+  ? new Date(value).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+  : '');
 
 const QUILL_MODULES = {
   toolbar: [
@@ -546,6 +557,8 @@ const SeoPageFormPage = () => {
   const previousRoutePath = useRef(routePath);
   const previousPageType = useRef(pageType);
   const isHomeRoute = pageType === 'home' && routePath === '/';
+  const isCategoryPage = isCategoryRoutePath(routePath);
+  const blogPublishedAt = watch('categoryBlog.publishedAt');
   const pageLayout = getPageLayout(routePath);
   const layoutSectionKeys = getLayoutSectionKeys(pageLayout);
   const sectionIndexByKey = new Map(sectionFields.map((field, index) => [field.key, index]));
@@ -672,6 +685,7 @@ const SeoPageFormPage = () => {
             },
           },
           contentHtml: saved.contentHtml || '',
+          categoryBlog: { ...EMPTY_CATEGORY_BLOG, ...(saved.categoryBlog || {}) },
           status: saved.status || defaults.status,
         });
       })
@@ -709,6 +723,8 @@ const SeoPageFormPage = () => {
     data.keywords = keywordsText.split(',').map((keyword) => keyword.trim()).filter(Boolean);
     data.imageAltTexts = data.imageAltTexts.filter((image) => image.imageUrl || image.altText);
     if (data.pageType !== 'home' || data.routePath !== '/') delete data.homeContent;
+    // The category blog belongs to product category pages only; elsewhere it is cleared.
+    if (!isCategoryRoutePath(data.routePath)) data.categoryBlog = null;
     try {
       if (isEdit) {
         await api.put(`/seo/${id}`, data);
@@ -873,7 +889,7 @@ const SeoPageFormPage = () => {
         </section>
 
         {(!isHomeRoute || pageLayout.groups.length > 0) && (
-          <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div>
               <h2 className="font-semibold text-slate-800">{isHomeRoute ? 'Homepage content' : 'Page content'}</h2>
               <p className="mt-1 text-xs text-slate-500">
@@ -1024,7 +1040,7 @@ const SeoPageFormPage = () => {
         </section>
 
         {isHomeRoute && (
-          <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div>
               <h2 className="font-semibold text-slate-800">Homepage sections</h2>
               <p className="mt-1 text-xs text-slate-500">
@@ -1152,8 +1168,64 @@ const SeoPageFormPage = () => {
           </section>
         )}
 
+        {isCategoryPage && (
+          <section className="space-y-4 rounded-xl border border-sky-200 bg-white p-5 shadow-sm">
+            <div>
+              <h2 className="font-semibold text-slate-800">Category blog</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                An article about this category. On the website it starts right below the category’s products,
+                with its title, author and date. Leave the title and content empty to show no blog.
+                {blogPublishedAt && <> First published {formatBlogDate(blogPublishedAt)}.</>}
+              </p>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="sm:col-span-2">
+                <label className={LABEL_CLASS}>Blog title</label>
+                <input {...register('categoryBlog.title', { maxLength: 160 })} className={INPUT_CLASS}
+                  placeholder="e.g. How to choose the right receipt printer for your business" />
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Author</label>
+                <input {...register('categoryBlog.author', { maxLength: 80 })} className={INPUT_CLASS} placeholder="BUVVAS team" />
+              </div>
+              <div>
+                <label className={LABEL_CLASS}>Cover image URL (optional)</label>
+                <input {...register('categoryBlog.coverImageUrl', { maxLength: 2048 })} className={INPUT_CLASS}
+                  placeholder="https://… or /images/…" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className={LABEL_CLASS}>Cover image alt text</label>
+                <input {...register('categoryBlog.coverImageAlt', { maxLength: 250 })} className={INPUT_CLASS}
+                  placeholder="Describe the image for search engines and screen readers" />
+              </div>
+              <div className="sm:col-span-2">
+                <label className={LABEL_CLASS}>Introduction (optional)</label>
+                <textarea {...register('categoryBlog.excerpt', { maxLength: 500 })} rows={2} className={INPUT_CLASS}
+                  placeholder="One or two sentences shown under the title" />
+              </div>
+            </div>
+            <div>
+              <label className={LABEL_CLASS}>Blog content</label>
+              <Controller
+                name="categoryBlog.contentHtml"
+                control={control}
+                render={({ field }) => (
+                  <ReactQuill
+                    theme="snow"
+                    value={field.value || ''}
+                    onChange={field.onChange}
+                    modules={QUILL_MODULES}
+                    className="bg-white [&_.ql-container]:min-h-[360px] [&_.ql-container]:text-sm"
+                  />
+                )}
+              />
+              <p className="mt-1 text-xs text-slate-500">Use Heading 2 / Heading 3 for sub-topics, lists for comparisons, and link to products where it helps.</p>
+            </div>
+          </section>
+        )}
+
         <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="mb-1 font-semibold text-slate-800">Additional page content</h2>
+          <h2 className="font-semibold text-slate-800 mb-1">Additional page content</h2>
           <p className="mb-3 text-xs text-slate-500">
             Add formatted content below the page’s existing sections. Use this for additional headings, descriptions, lists, and links.
           </p>
@@ -1186,7 +1258,7 @@ const SeoPageFormPage = () => {
               Cancel
             </button>
             <button type="submit" disabled={isSubmitting}
-              className="btn-primary flex items-center gap-2 px-5 py-2.5 disabled:opacity-50">
+              className="btn-primary flex items-center gap-2 px-4 py-2.5 disabled:opacity-50">
               <Save size={15} /> {isSubmitting ? 'Saving…' : 'Save SEO Page'}
             </button>
           </div>

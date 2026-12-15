@@ -27,7 +27,14 @@ const METHOD_LABELS = {
 
 const OrderProgress = ({ order, onStatusUpdate, loading, serialsComplete }) => {
   const currentRank = STATUS_RANK[order.status] ?? 0;
-  if (order.status === 'cancelled') return null;
+  if (order.status === 'cancelled') {
+    return (
+      <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <XCircle size={16} className="shrink-0" />
+        <span><strong>Cancelled.</strong> This order will not be fulfilled.</span>
+      </div>
+    );
+  }
 
   const doneCount = PROGRESS_STEPS.filter(s => currentRank >= STATUS_RANK[s.status]).length;
   const pct = PROGRESS_STEPS.length > 1
@@ -821,14 +828,17 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
 
           {/* Customer Details */}
           <div className="card">
-            <div className="px-5 py-4 border-b border-slate-100">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <h2 className="font-semibold text-slate-900">Customer Details</h2>
+              {dealer._id && (
+                <button type="button" onClick={() => navigate(`/dealers/${dealer._id}`)} className="text-xs font-semibold text-primary-600 hover:underline">View Dealer</button>
+              )}
             </div>
             <div className="px-5 py-4 space-y-3">
               <div>
                 <p className="font-semibold text-slate-900">{customerName}</p>
-                {customerEmail && <p className="text-sm text-slate-500 mt-0.5">{customerEmail}</p>}
-                {customerPhone && <p className="text-sm text-slate-500">{customerPhone}</p>}
+                {customerEmail && <a href={`mailto:${customerEmail}`} className="block text-sm text-slate-500 mt-0.5 hover:text-primary-600">{customerEmail}</a>}
+                {customerPhone && <a href={`tel:${customerPhone}`} className="block text-sm text-slate-500 hover:text-primary-600">{customerPhone}</a>}
               </div>
               {order.placedBy?.type && (
                 <div className="pt-3 border-t border-slate-100">
@@ -909,7 +919,7 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
                   <span className="font-medium text-green-700">{fmt(p.amount)}</span>
                 </div>
               ))}
-              {ledgerRow && laterPayments.length > 0 && (
+              {ledgerRow && (
                 <div className="flex items-center justify-between text-sm border-t border-slate-100 pt-3">
                   <span className="font-medium text-slate-600">Balance due</span>
                   <span className={`font-semibold ${ledgerRow.outstanding > 0.01 ? 'text-red-600' : 'text-green-700'}`}>

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchProducts, fetchCategories, updateProductStatus } from '../productSlice';
 import Pagination from '../../../components/ui/Pagination';
 import { Plus, Search, Package, Pencil, ChevronLeft, ChevronRight, ToggleLeft, ToggleRight } from 'lucide-react';
 import { getProductImageUrl } from '../../../utils/productImage';
 import { productDescriptionText } from '../../../utils/productDescription';
+import { STOCK_STATUS_META, getStockStatus } from '../../../utils/stockLevels';
 
 // Build a URL from a single image object (handles Windows backslashes, leading "./")
 const buildSrc = getProductImageUrl;
@@ -90,29 +91,16 @@ const ImageCarousel = ({ srcs, name }) => {
 //   No Stock  → currentStockQty <= 0
 //   Low Stock → > 0 but ≤ 25% of openingStockQty (or ≤ 10 when no opening qty set)
 //   In Stock  → everything else
-const getStockStatus = (cur = 0, open = 0) => {
-  if (cur === 0) return 'no-stock';
-  if (open > 0 && cur <= open * 0.25) return 'low-stock';
-  if (open === 0 && cur <= 10) return 'low-stock';
-  return 'in-stock';
-};
-
 const StockBadge = ({ product }) => {
-  const cur = product.currentStockQty ?? 0;
-  const open = product.openingStockQty ?? 0;
-  const status = getStockStatus(cur, open);
-
-  const label = status === 'no-stock' ? 'Out of Stock' : status === 'low-stock' ? 'Low Stock' : 'In Stock';
-  const cls = status === 'no-stock' ? 'badge-red' : status === 'low-stock' ? 'badge-yellow' : 'badge-green';
-
-  return <span className={cls}>{label}</span>;
+  const meta = STOCK_STATUS_META[getStockStatus(product.currentStockQty)];
+  return <span className={meta.badge} title={meta.rule}>{meta.label}</span>;
 };
 
 const ProductCard = ({ product, onEdit, onToggleStatus, togglingId }) => {
   const srcs = getImageSrcs(product);
-  const cur = product.currentStockQty ?? 0;
+  const cur = Math.max(0, product.currentStockQty ?? 0);
   const open = product.openingStockQty ?? 0;
-  const status = getStockStatus(cur, open);
+  const status = getStockStatus(cur);
   const isActive = product.isActive !== false;
   const isToggling = togglingId === product._id;
   const description = productDescriptionText(product.description);
@@ -192,26 +180,49 @@ const ProductCard = ({ product, onEdit, onToggleStatus, togglingId }) => {
   );
 };
 
+// The list's address (filters + page), so the product form returns to it
+export const PRODUCT_LIST_URL_KEY = 'productListUrl';
+export const productListUrl = () => {
+  try { return sessionStorage.getItem(PRODUCT_LIST_URL_KEY) || '/products'; } catch (_) { return '/products'; }
+};
+
 // ─── Main page ────────────────────────────────────────────────────────────────
 const ProductListPage = () => {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { list, categories, pagination, loading } = useSelector((s) => s.product);
 
-  const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState('');
-  const [statusFilter, setStatusFilter] = useState('');
+  // Filters and page live in the URL, so returning from a product keeps them
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(1, Number(params.get('page')) || 1);
+  const search = params.get('search') || '';
+  const category = params.get('category') || '';
+  const statusFilter = params.get('status') || '';
+  // Changing a filter goes back to page 1; replace keeps Back from stepping through each change
+  const setFilters = (changes) => setParams((prev) => {
+    const next = new URLSearchParams(prev);
+    Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    if (!('page' in changes)) next.delete('page');
+    return next;
+  }, { replace: true });
+  const setPage = (p) => setFilters({ page: p > 1 ? String(p) : '' });
+  const setCategory = (v) => setFilters({ category: v });
+  const setStatusFilter = (v) => setFilters({ status: v });
+  const [searchInput, setSearchInput] = useState(search);
   const [togglingId, setTogglingId] = useState(null);
+
+  useEffect(() => {
+    try { sessionStorage.setItem(PRODUCT_LIST_URL_KEY, `/products${params.toString() ? `?${params}` : ''}`); } catch (_) { /* ignore */ }
+  }, [params]);
 
   useEffect(() => { dispatch(fetchCategories()); }, [dispatch]);
 
   // Debounce search — API call fires only after 400 ms of inactivity
   useEffect(() => {
-    const id = setTimeout(() => { setSearch(searchInput); setPage(1); }, 400);
+    if (searchInput === search) return undefined; // e.g. restored from the URL
+    const id = setTimeout(() => setFilters({ search: searchInput }), 400);
     return () => clearTimeout(id);
-  }, [searchInput]);
+  }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const params = { page, limit: 20, search, category };
@@ -256,7 +267,7 @@ const ProductListPage = () => {
         <select
           className="input w-44 text-sm"
           value={category}
-          onChange={(e) => { setCategory(e.target.value); setPage(1); }}
+          onChange={(e) => setCategory(e.target.value)}
         >
           <option value="">All Categories</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -264,7 +275,7 @@ const ProductListPage = () => {
         <select
           className="input w-36 text-sm"
           value={statusFilter}
-          onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+          onChange={(e) => setStatusFilter(e.target.value)}
         >
           <option value="">All Status</option>
           <option value="active">Active</option>

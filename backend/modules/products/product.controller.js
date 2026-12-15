@@ -78,7 +78,13 @@ const getCategories = asyncHandler(async (req, res) => {
   return success(res, categories, 'Categories fetched');
 });
 
+const getSpecSources = asyncHandler(async (req, res) => {
+  const data = await productService.getSpecSources({ category: req.query.category, excludeId: req.query.excludeId });
+  return success(res, data, 'Specification sources fetched');
+});
+
 module.exports = {
+  getSpecSources,
   createProduct, getProducts, getFeaturedProducts, getProductById, updateProduct,
   deleteProduct, updateProductStatus, addProductImage, deleteProductImage, setPrimaryImage, getCategories,
 };

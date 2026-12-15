@@ -130,3 +130,46 @@ test('sanitizes formatted page section descriptions', () => {
   assert.equal(normalized.pageSections[1].description, 'Plain text & more');
 });
 
+const categoryPayload = (categoryBlog) => ({
+  pageName: 'Receipt Printers',
+  pageType: 'products',
+  routePath: '/products/receipt-printers',
+  categoryBlog,
+});
+
+test('saves a sanitized category blog for a category page', () => {
+  const { categoryBlog } = normalizeSeoPayload(categoryPayload({
+    title: '  Choosing a receipt printer  ',
+    author: 'BUVVAS team',
+    coverImageUrl: 'https://cdn.example.com/printer.webp',
+    contentHtml: '<h2>2 inch or 3 inch?</h2><p>Depends on the counter.</p><script>alert(1)</script>',
+  }));
+
+  assert.equal(categoryBlog.title, 'Choosing a receipt printer');
+  assert.equal(categoryBlog.contentHtml, '<h2>2 inch or 3 inch?</h2><p>Depends on the counter.</p>');
+  assert.ok(categoryBlog.publishedAt instanceof Date);
+});
+
+test('keeps the first publish date of a category blog', () => {
+  const { categoryBlog } = normalizeSeoPayload(categoryPayload({
+    title: 'Guide', contentHtml: '<p>Text</p>', publishedAt: '2026-11-01T00:00:00.000Z',
+  }));
+  assert.equal(categoryBlog.publishedAt.toISOString(), '2026-11-01T00:00:00.000Z');
+});
+
+test('stores an empty category blog as null', () => {
+  assert.equal(normalizeSeoPayload(categoryPayload({ title: '', contentHtml: '<p><br></p>' })).categoryBlog, null);
+});
+
+test('rejects a category blog without content or outside category pages', () => {
+  assert.throws(() => normalizeSeoPayload(categoryPayload({ title: 'Guide', contentHtml: '<p><br></p>' })), /Write the category blog content/);
+  assert.throws(
+    () => normalizeSeoPayload({ ...categoryPayload({ title: 'Guide', contentHtml: '<p>Text</p>' }), pageType: 'about', routePath: '/about' }),
+    /only be added to a product category page/
+  );
+  assert.throws(
+    () => normalizeSeoPayload(categoryPayload({ title: 'Guide', contentHtml: '<p>Text</p>', coverImageUrl: 'javascript:alert(1)' })),
+    /Blog cover image URL must be an HTTP or HTTPS URL/
+  );
+});
+

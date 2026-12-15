@@ -5,6 +5,7 @@ const Dealer = require('../dealer/model/Dealer.model');
 const Payment = require('../payments/model/Payment.model');
 const Transaction = require('../finance/model/Transaction.model');
 const { AppError } = require('../../middlewares/error.middleware');
+const { changeStock } = require('../../utils/productStock');
 const { getPagination, buildMeta } = require('../../utils/pagination');
 const { withTransaction } = require('../../utils/transaction');
 const inventoryService = require('../inventory/inventory.service');
@@ -220,11 +221,7 @@ async function applyRefundSideEffects(ret, refundAmount) {
       const qty = Number(item.quantity) || 0;
       if (!pid || !qty) continue;
 
-      await Product.findByIdAndUpdate(
-        pid,
-        { $inc: { currentStockQty: qty } },
-        { runValidators: false }
-      );
+      await changeStock(pid, qty);
       console.log(`[applyRefundSideEffects] Product ${pid} stock +${qty} ✓`);
     }
 

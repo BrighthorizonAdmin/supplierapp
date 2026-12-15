@@ -72,6 +72,11 @@ const RoleManagementPage = () => {
     setEditingId(null);
   };
 
+  const cancelEdit = () => {
+    setForm({ name: '', description: '', permissions: [] });
+    setEditingId(null);
+  };
+
   const handleEdit = (role) => {
     setForm({
       name: role.name,
@@ -136,7 +141,7 @@ const RoleManagementPage = () => {
                 onClick={() => toggleGroup(perms)}
                 className="text-sm text-blue-600"
               >
-                Select All
+                {perms.every((p) => form.permissions.includes(p.key)) ? 'Clear All' : 'Select All'}
               </button>
             </div>
 
@@ -162,6 +167,14 @@ const RoleManagementPage = () => {
         >
           {editingId ? 'Update Role' : 'Create Role'}
         </button>
+        {editingId && (
+          <button
+            onClick={cancelEdit}
+            className="mt-4 ml-2 border px-4 py-2 rounded"
+          >
+            Cancel
+          </button>
+        )}
       </div>
 
       <div>
