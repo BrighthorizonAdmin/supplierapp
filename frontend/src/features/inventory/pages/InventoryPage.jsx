@@ -402,14 +402,24 @@ const InventoryPage = () => {
   const dispatch = useDispatch();
   const { list, warehouses, stats, pagination, loading } = useSelector((s) => s.inventory);
   const { list: products } = useSelector((s) => s.product);
-  const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  // The stock filter lives in the URL so dashboard alerts can link straight to it
+  // Filters and page live in the URL, so dashboard alerts can link straight to a
+  // stock filter and Back from a product returns to the same filtered page.
   const [searchParams, setSearchParams] = useSearchParams();
   const stockTab = STOCK_TABS.find((t) => t.id === searchParams.get('status'))?.id || '';
-  const [warehouseId, setWarehouseId] = useState('');
-  const [category, setCategory] = useState('');
+  const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const search = searchParams.get('search') || '';
+  const category = searchParams.get('category') || '';
+  const warehouseId = searchParams.get('warehouse') || '';
+  // Changing a filter goes back to page 1; replace keeps Back from stepping through each change
+  const setFilters = (changes) => setSearchParams((prev) => {
+    const next = new URLSearchParams(prev);
+    Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    if (!('page' in changes)) next.delete('page');
+    return next;
+  }, { replace: true });
+  const setPage = (p) => setFilters({ page: p > 1 ? String(p) : '' });
+  const setCategory = (v) => setFilters({ category: v });
+  const [searchInput, setSearchInput] = useState(search);
   const [showModal, setShowModal] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
   const [editItem, setEditItem] = useState(null);
@@ -434,9 +444,10 @@ const InventoryPage = () => {
   };
 
   useEffect(() => {
-    const id = setTimeout(() => { setSearch(searchInput); setPage(1); }, 400);
+    if (searchInput === search) return undefined; // e.g. restored from the URL
+    const id = setTimeout(() => setFilters({ search: searchInput }), 400);
     return () => clearTimeout(id);
-  }, [searchInput]);
+  }, [searchInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     dispatch(fetchInventoryStats());
@@ -471,8 +482,8 @@ const InventoryPage = () => {
   const switchTab = (id) => {
     const next = new URLSearchParams(searchParams);
     if (id) next.set('status', id); else next.delete('status');
+    next.delete('page');
     setSearchParams(next, { replace: true });
-    setPage(1);
   };
 
   const handleAdjustStock = async (form) => {
@@ -709,7 +720,7 @@ const InventoryPage = () => {
             <div className="relative">
               <select
                 value={category}
-                onChange={(e) => { setCategory(e.target.value); setPage(1); }}
+                onChange={(e) => setCategory(e.target.value)}
                 className={`input w-36 py-2 text-sm appearance-none pr-8 cursor-pointer ${!category ? 'text-slate-400' : 'text-slate-700'
                   }`}
               >
@@ -731,7 +742,7 @@ const InventoryPage = () => {
               {/* Clear icon */}
               {category && (
                 <button
-                  onClick={() => { setCategory(''); setPage(1); }}
+                  onClick={() => setCategory('')}
                   className="absolute right-1 top-1/2 -translate-y-1/2 p-1 rounded hover:bg-slate-100"
                 >
                   <X size={12} className="text-slate-500" />
