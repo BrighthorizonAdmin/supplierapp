@@ -51,11 +51,12 @@ const CrmPipelinePage = () => {
     <div className="fitroot">
       <Head icon="columns-3" t="Pipeline" sub="Qualified leads by stage. Cards you cannot open in full are marked with a lock." acts={<Btn t="Add lead" ic="plus" k="p" onClick={() => setAdd(true)} />} />
       <div className="fitbody" data-fs="">
-        <div className="kan">
+        <div className="kan kanfit">
           {STG.slice(1).map((s) => {
             const all = opps.filter((o) => stageOf(o) === s).map((o) => ({ o, st: actState(o) }));
             const cnt = Object.fromEntries(AST_KEYS.map((k) => [k, all.filter((x) => x.st === k).length]));
             const f = flt[s];
+            const pick = (k) => setFlt((x) => ({ ...x, [s]: x[s] === k ? '' : k }));
             const it = all.filter((x) => !f || x.st === f).sort((a, b) => ORDER[a.st] - ORDER[b.st]);
             return (
               <div key={s} style={{ '--ch': `var(${COL[s]})` }}>
@@ -65,12 +66,18 @@ const CrmPipelinePage = () => {
                 </div>
                 <div className="hstat" style={{ marginBottom: 8, padding: '7px 8px 6px' }}>
                   <span className="lb">Activity status{f ? ' · filtered' : ''}</span>
-                  <div className="row" style={{ gap: 4 }}>
+                  {/* one bar per stage: each colour is as long as its share of the leads */}
+                  <div style={{ display: 'flex', gap: 2, height: 12, margin: '3px 0 5px', borderRadius: 6, overflow: 'hidden', background: 'color-mix(in srgb, var(--ink) 9%, transparent)' }}>
+                    {AST_KEYS.filter((k) => cnt[k]).map((k) => (
+                      <button type="button" key={k} tabIndex={-1} aria-hidden="true" title={`${AST[k].label}: ${cnt[k]} of ${all.length}. Click to show only these`} onClick={() => pick(k)}
+                        style={{ flex: `${cnt[k]} 1 0`, minWidth: 8, height: '100%', padding: 0, border: 0, background: AST[k].color, opacity: f && f !== k ? 0.3 : 1, transition: 'flex-grow .2s, opacity .15s' }} />
+                    ))}
+                  </div>
+                  <div className="row" style={{ gap: 4, justifyContent: 'space-between' }}>
                     {AST_KEYS.map((k) => (
-                      <button type="button" key={k} title={`${AST[k].label}: click to show only these`} onClick={() => setFlt((x) => ({ ...x, [s]: x[s] === k ? '' : k }))}
-                        style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, height: 24, borderRadius: 6, fontSize: 11.5, fontWeight: 600,
-                          color: AST[k].color, background: f === k ? `color-mix(in srgb, ${AST[k].color} 20%, transparent)` : `color-mix(in srgb, ${AST[k].color} 8%, transparent)`,
-                          boxShadow: f === k ? `inset 0 0 0 1.5px ${AST[k].color}` : 'none' }}>
+                      <button type="button" key={k} aria-pressed={f === k} aria-label={`${AST[k].label}: ${cnt[k]}`} title={`${AST[k].label}: click to show only these`} onClick={() => pick(k)}
+                        style={{ display: 'flex', alignItems: 'center', gap: 4, height: 20, padding: '0 7px', borderRadius: 6, fontSize: 11.5, fontWeight: 600,
+                          color: cnt[k] ? AST[k].color : 'var(--muted)', background: f === k ? `color-mix(in srgb, ${AST[k].color} 16%, transparent)` : 'transparent' }}>
                         <span style={{ width: 7, height: 7, borderRadius: '50%', background: AST[k].color }} />{cnt[k]}
                       </button>
                     ))}

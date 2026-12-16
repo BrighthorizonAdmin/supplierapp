@@ -57,3 +57,12 @@ html.bv-lock, html.bv-lock body { height: 100%; overflow: hidden; overscroll-beh
 @media print { html.bv-lock, html.bv-lock body { height: auto; overflow: visible; } }
 .crmx * { scrollbar-width: none; }
 .crmx *::-webkit-scrollbar { display: none; }
+
+/* Pipeline: stages keep one fixed height (the screen); the leads scroll inside their own stage */
+@media (min-width: 861px) {
+  .crmx .kan.kanfit { height: 100%; min-height: 320px; padding-bottom: 0; }
+  .crmx .kan.kanfit > div { display: flex; flex-direction: column; min-height: 0; }
+  .crmx .kan.kanfit > div > * { flex: none; }
+  .crmx .kan.kanfit > div > .col { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; }
+  .crmx .kan.kanfit .col > * { flex: none; }
+}
