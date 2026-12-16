@@ -37,6 +37,7 @@ const roleRoutes = require('./modules/roles/role.routes');
 const marketingLeadRoutes = require('./modules/marketingLeads/marketingLead.routes');
 const { router: supportRoutes, whRouter: supportWebhookRoutes } = require('./modules/support/support.routes');
 const { router: enquiryRoutes, whRouter: enquiryWebhookRoutes } = require('./modules/websiteEnquiries/websiteEnquiry.routes');
+const indiamartWebhookRoutes = require('./modules/indiamart/indiamart.routes');
 const warrantyRoutes = require('./modules/warranty/warranty.routes');
 const dispatchedUnitRoutes = require('./modules/dispatchedUnits/dispatchedUnit.routes');
 const quoteRoutes          = require('./modules/quotes/quote.routes');
@@ -162,6 +163,8 @@ const apiLimiter = rateLimit({
 app.use('/api/auth', authLimiter);
 app.use('/api', apiLimiter);
 
+
+
 // Body parsing
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
@@ -170,6 +173,7 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 app.use('/api/webhooks', webhookRoutes);
 app.use('/api/webhooks', supportWebhookRoutes);
 app.use('/api/webhooks', enquiryWebhookRoutes);
+app.use('/api/webhooks', indiamartWebhookRoutes); // IndiaMART Push API → CRM leads
 
 // NoSQL injection sanitization
 app.use(mongoSanitize());
