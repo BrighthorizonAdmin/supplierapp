@@ -6,6 +6,7 @@ const helmet = require('helmet');
 const morgan = require('morgan');
 const mongoSanitize = require('express-mongo-sanitize');
 const rateLimit = require('express-rate-limit');
+const jwt = require('jsonwebtoken');
 const path = require('path');
 
 const env = require('./config/env');
@@ -149,10 +150,25 @@ const authLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-// General API rate limit
+// The live site is behind nginx, so every visitor has the same req.ip. Signed-in users are
+// counted one by one (valid token only); everyone else is still counted by address.
+const apiLimitKey = (req) => {
+  const header = req.headers.authorization || '';
+  if (header.startsWith('Bearer ')) {
+    try {
+      const { id } = jwt.verify(header.split(' ')[1], env.JWT_SECRET);
+      if (id) return `user:${id}`;
+    } catch (_) { /* invalid or expired token: count by address */ }
+  }
+  return req.ip;
+};
+
+// General API rate limit (500 req / 15 min for each signed-in user)
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 500,
+  keyGenerator: apiLimitKey,
+  message: { success: false, message: 'Too many requests. Please wait a few minutes and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
   // A large driver is sent as many small chunks (signed-in users only, see productDownloads);
