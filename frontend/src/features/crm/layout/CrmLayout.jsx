@@ -6,6 +6,7 @@ import { useSelector } from 'react-redux';
 import { I, Av, ToastHost, Drawer, roleLabel } from '../ui/kit';
 import { CrmStore, useCrm } from '../store/CrmStore';
 import { useCrmAccess, canOpenPage } from '../crmAccess';
+import { usePermission } from '../../../routes/ProtectedRoute';
 import '../crm-mockup.css';
 import '../crm-layout.css';
 
@@ -23,7 +24,10 @@ export const NAVT = Object.fromEntries(CRM_NAV.flatMap(([, items]) => items.map(
 // Workspaces available in this app (the mockup's switcher; Supplier takes you back to the supplier app)
 const WSS = [
   { k: 'crm', n: 'Sales CRM', sub: 'Dashboard', icon: 'handshake', c: '--c-crm', to: '/crm/leads', pages: CRM_NAV.flatMap(([, i]) => i.map((x) => x[1])) },
-  { k: 'com', n: 'Supplier', sub: 'Dashboard', icon: 'package', c: '--c-com', to: '/dashboard', pages: ['Dashboard', 'Dealers', 'Products', 'Inventory', 'Orders', 'Invoices', 'Payments'] },
+  { k: 'com', n: 'Supplier', sub: 'Dashboard', icon: 'package', c: '--c-com', to: '/dashboard', pages: ['Dashboard', 'Dealers', 'Products', 'Inventory', 'Orders', 'Invoices'] },
+  // Service and Finance open the existing supplier pages (supplier layout, workspace menu)
+  { k: 'svc', n: 'Service', sub: 'Support tickets', icon: 'life-buoy', c: '--c-svc', to: '/support', perms: ['support:read', 'orders:read'], pages: ['Support Tickets', 'Warranty', 'Warranty lookup'] },
+  { k: 'fin', n: 'Finance & Accounts', sub: 'Dashboard', icon: 'landmark', c: '--c-fin', to: '/finance', perms: ['finance:read', 'payments:read'], pages: ['Dashboard', 'Receivables', 'Customer ledger'] },
 ];
 
 /* page → layout: title for the crumb and the mockup's fit mode (l = list card, f = two columns, h = fixed heading) */
@@ -45,6 +49,10 @@ const WsSwitch = () => {
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
   const cur = WSS[0];
+  const { hasPermission } = usePermission();
+  const list = WSS.filter((w) => !w.perms || w.perms.some((p) => hasPermission(p)));
+  // users without the Finance dashboard / support permission land on a page they can open
+  const dest = (w) => (w.k === 'fin' && !hasPermission('finance:read') ? '/payments' : w.k === 'svc' && !hasPermission('support:read') ? '/warranty' : w.to);
   return (
     <div className="wsw" ref={ref}>
       <button type="button" className="wscur" style={{ '--wc': `var(${cur.c})` }} onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Switch workspace">
@@ -52,8 +60,8 @@ const WsSwitch = () => {
       </button>
       {open && (
         <div className="wsmenu" role="menu">
-          {WSS.map((w) => (
-            <button type="button" key={w.k} className={`wsitem ${w.k === 'crm' ? 'on' : ''}`} style={{ '--wc': `var(${w.c})` }} onClick={() => { setOpen(false); navigate(w.to); }}>
+          {list.map((w) => (
+            <button type="button" key={w.k} className={`wsitem ${w.k === 'crm' ? 'on' : ''}`} style={{ '--wc': `var(${w.c})` }} onClick={() => { setOpen(false); navigate(dest(w)); }}>
               <span className="wsi"><I n={w.icon} /></span><span className="wsn"><b>{w.n}</b><small>{w.sub}</small></span>{w.k === 'crm' && <I n="check" c="wck" />}
             </button>
           ))}
@@ -64,8 +72,8 @@ const WsSwitch = () => {
       {all && (
         <Drawer wide title="All workspaces" sub="Pick a workspace. The menu then shows only that workspace and its pages." onClose={() => setAll(false)}>
           <div className="grid g2">
-            {WSS.map((w) => (
-              <button type="button" key={w.k} className="card wstile" style={{ '--wc': `var(${w.c})` }} onClick={() => { setAll(false); navigate(w.to); }}>
+            {list.map((w) => (
+              <button type="button" key={w.k} className="card wstile" style={{ '--wc': `var(${w.c})` }} onClick={() => { setAll(false); navigate(dest(w)); }}>
                 <span className="wsi"><I n={w.icon} /></span><span><b>{w.n}</b><span className="sm muted" style={{ display: 'block', marginTop: 3 }}>{w.pages.join(' · ')}</span></span>
               </button>
             ))}
