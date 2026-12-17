@@ -1,14 +1,103 @@
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useSelector, useDispatch } from 'react-redux';
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Building2, ChevronDown, ChevronLeft, ChevronRight, FileText, HelpCircle, KeyRound, LogOut, X,
+  // workspace switcher and the Service / Finance menus
+  Headphones, ShieldCheck as WarrantyIcon, Search, LayoutDashboard, CreditCard, BookOpen,
+  Package, Handshake, LifeBuoy, Landmark, ChevronsUpDown, Check,
 } from 'lucide-react';
 import { toggleSidebar } from '../../store/uiSlice';
 import { usePermission } from '../../routes/ProtectedRoute';
 import { logout } from '../../features/auth/authSlice';
 import toast from 'react-hot-toast';
 import { NAV_ITEMS } from './navConfig';
+
+/* ── Workspaces (Buvvas One): Service and Finance have their own menu ──
+   The pages, routes and permissions are the existing ones; only the left menu changes.
+   These items are no longer shown in the Supplier menu. */
+const MOVED_TO_WORKSPACE = new Set(['/support', '/warranty', 'finance', '/payments']);
+
+const WS_MENUS = {
+  service: [
+    { to: '/support', icon: Headphones, label: 'Support Tickets', perm: 'support:read', end: false, count: 'serviceRequests' },
+    { to: '/warranty', icon: WarrantyIcon, label: 'Warranty', perm: 'orders:read', end: false, count: 'warrantyPending' },
+    { to: '/warranty-lookup', icon: Search, label: 'Warranty lookup', perm: 'orders:read' },
+  ],
+  finance: [
+    { to: '/finance', icon: LayoutDashboard, label: 'Dashboard', perm: 'finance:read' },
+    { to: '/payments', icon: CreditCard, label: 'Receivables', perm: 'payments:read', end: false },
+    { to: '/finance/ledger', icon: BookOpen, label: 'Customer ledger', perm: 'payments:read' },
+  ],
+};
+
+// Workspace switcher entries (same list as the "All workspaces" switcher in the CRM)
+const WORKSPACES = [
+  { k: 'supplier', n: 'Supplier', sub: 'Dashboard', icon: Package, color: '#0c7a68', to: '/dashboard' },
+  { k: 'crm', n: 'Sales CRM', sub: 'Leads', icon: Handshake, color: '#1b5bd0', to: '/crm/leads', perms: ['crm:read'] },
+  { k: 'service', n: 'Service', sub: 'Support tickets', icon: LifeBuoy, color: '#6846c4', to: '/support', perms: ['support:read', 'orders:read'] },
+  { k: 'finance', n: 'Finance & Accounts', sub: 'Dashboard', icon: Landmark, color: '#a85a06', to: '/finance', perms: ['finance:read', 'payments:read'] },
+];
+
+// Which workspace a page belongs to
+const workspaceOf = (p) => {
+  if (p === '/support' || p.startsWith('/support/') || p === '/warranty' || p.startsWith('/warranty/') || p.startsWith('/warranty-lookup')) return 'service';
+  if (p === '/finance' || p.startsWith('/finance/') || p === '/payments' || p.startsWith('/payments/')) return 'finance';
+  return 'supplier';
+};
+
+const WorkspaceSwitch = ({ current, collapsed, hasPermission, navigate }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+  const list = WORKSPACES.filter((w) => !w.perms || w.perms.some((p) => hasPermission(p)));
+  const cur = WORKSPACES.find((w) => w.k === current) || WORKSPACES[0];
+  const go = (w) => {
+    setOpen(false);
+    // Finance: open Receivables when the user can't see the Finance dashboard
+    const to = w.k === 'finance' && !hasPermission('finance:read') ? '/payments' : w.k === 'service' && !hasPermission('support:read') ? '/warranty' : w.to;
+    navigate(to);
+  };
+  const Tile = ({ w }) => (
+    <span className="flex items-center justify-center flex-shrink-0 rounded-lg" style={{ width: 28, height: 28, background: w.color, color: '#fff' }}><w.icon size={15} /></span>
+  );
+  return (
+    <div ref={ref} style={{ position: 'relative', padding: collapsed ? '6px 0' : '6px 10px' }}>
+      <button type="button" onClick={() => setOpen((o) => !o)} title={collapsed ? `${cur.n} · switch workspace` : undefined} aria-expanded={open} aria-label="Switch workspace"
+        className={`w-full flex items-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 ${collapsed ? 'justify-center p-1.5' : 'px-2 py-1.5'}`}>
+        <Tile w={cur} />
+        {!collapsed && (
+          <>
+            <span className="flex-1 min-w-0 text-left leading-tight">
+              <b className="block text-[13px] font-semibold text-slate-800 truncate">{cur.n}</b>
+              <small className="block text-[11px] text-slate-500 truncate">Buvvas One</small>
+            </span>
+            <ChevronsUpDown size={14} className="text-slate-400" />
+          </>
+        )}
+      </button>
+      {open && (
+        <div role="menu" className="absolute z-50 mt-1 rounded-xl border border-slate-200 bg-white shadow-lg p-1" style={{ left: collapsed ? 8 : 10, width: 220 }}>
+          {list.map((w) => (
+            <button type="button" key={w.k} onClick={() => go(w)} className={`w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-slate-50 ${w.k === cur.k ? 'bg-slate-50' : ''}`}>
+              <Tile w={w} />
+              <span className="flex-1 min-w-0 leading-tight">
+                <b className="block text-[13px] font-semibold text-slate-800 truncate">{w.n}</b>
+                <small className="block text-[11px] text-slate-500 truncate">{w.sub}</small>
+              </span>
+              {w.k === cur.k && <Check size={14} style={{ color: w.color }} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const Sidebar = () => {
   const dispatch = useDispatch();
@@ -40,6 +129,12 @@ const Sidebar = () => {
     ? user.name.split(' ').map((n) => n[0]).slice(0, 2).join('').toUpperCase()
     : 'SU';
 
+  // Service / Finance pages show only their workspace menu; every other page shows the Supplier menu
+  // without the items that moved to those workspaces.
+  const ws = workspaceOf(location.pathname);
+  const keyOf = (item) => item.group || item.to;
+  const navItems = ws !== 'supplier' ? WS_MENUS[ws] : NAV_ITEMS.filter((item) => !MOVED_TO_WORKSPACE.has(keyOf(item)));
+
   return (
     <aside
       className={`fixed left-0 top-0 h-full  text-white z-30 flex flex-col transition-all duration-200 ${sidebarOpen ? 'w-64' : 'w-16'
@@ -64,9 +159,12 @@ const Sidebar = () => {
         </button>
       </div>
 
+      {/* Workspace switcher: Supplier · Sales CRM · Service · Finance */}
+      <WorkspaceSwitch current={ws} collapsed={!sidebarOpen} hasPermission={hasPermission} navigate={navigate} />
+
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const { icon: Icon, label, perm } = item;
           if (perm && !hasPermission(perm)) return null;
 
