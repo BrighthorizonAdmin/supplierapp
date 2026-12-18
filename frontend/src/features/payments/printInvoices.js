@@ -63,33 +63,59 @@ const saveBlob = (blob, fileName) => {
  * Renders one invoice to an A4 PDF (Blob). Long invoices run over several pages;
  * pages break between table rows / sections, never through one.
  */
+// The invoice is styled inline; this reset is the only stylesheet it gets, both in
+// the measuring copy and in the image, so the two lay out identically.
+const PDF_RESET = '*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;border:0 solid #e5e7eb;}'
+  + 'table{border-collapse:collapse;}.bg-white{background:#fff;}';
+const PDF_SCALE = 2;
+
+/**
+ * Draws `root` (inside a shadow root holding only PDF_RESET) onto a canvas. The
+ * browser itself lays the invoice out again inside an SVG <foreignObject>, from its
+ * own inline styles with no fixed sizes copied in, so every box grows with its text
+ * and text sits where it does on screen.
+ */
+const drawToCanvas = async (root, width, height) => {
+  const xhtml = new XMLSerializer().serializeToString(root);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">`
+    + `<foreignObject x="0" y="0" width="100%" height="100%">`
+    + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${width}px;background:#fff;"><style>${PDF_RESET}</style>${xhtml}</div>`
+    + '</foreignObject></svg>';
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(width * PDF_SCALE);
+  canvas.height = Math.ceil(height * PDF_SCALE);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+};
+
 const renderInvoicePdf = async ({ inv, settings, returnInfo }) => {
-  const [{ renderToStaticMarkup }, { toCanvas }, { jsPDF }] = await Promise.all([
-    import('react-dom/server'), import('html-to-image'), import('jspdf'),
+  const [{ renderToStaticMarkup }, { jsPDF }] = await Promise.all([
+    import('react-dom/server'), import('jspdf'),
   ]);
 
+  // Measuring copy, isolated from the app's stylesheets in a shadow root
   const host = document.createElement('div');
-  host.style.cssText = `position:absolute;left:-10000px;top:0;width:${DOC_WIDTH_PX}px;background:#fff;`;
-  host.innerHTML = renderToStaticMarkup(createElement(InvoiceDocument, { inv, settingsData: settings, returnInfo, forPdf: true }));
+  host.style.cssText = `all:initial;position:absolute;left:-10000px;top:0;width:${DOC_WIDTH_PX}px;`;
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.innerHTML = `<style>${PDF_RESET}</style>${
+    renderToStaticMarkup(createElement(InvoiceDocument, { inv, settingsData: settings, returnInfo, forPdf: true }))
+  }`;
   document.body.appendChild(host);
   try {
     if (document.fonts?.ready) await document.fonts.ready;
-    const root = host.firstElementChild;
-    // html-to-image lets the browser itself draw the invoice (SVG foreignObject), so
-    // text sits exactly where it does on screen. html2canvas re-implemented text
-    // layout and drew every line a few px low, out of its badges and chips.
-    const canvas = await toCanvas(root, {
-      pixelRatio: 2,
-      backgroundColor: '#ffffff',
-      width: root.offsetWidth,
-      height: root.offsetHeight,
-      skipFonts: true, // system fonts only; avoids fetching cross-origin font CSS
-      cacheBust: true,
-    });
+    const root = shadow.querySelector('style + *');
+    const height = Math.ceil(root.getBoundingClientRect().height);
+    const canvas = await drawToCanvas(root, DOC_WIDTH_PX, height);
 
     // Safe places to break a page: the bottom of each table row and each section
     const rootTop = root.getBoundingClientRect().top;
-    const pxRatio = canvas.width / root.offsetWidth;
+    const pxRatio = PDF_SCALE;
     const breaks = [...root.querySelectorAll('tr'), ...root.children]
       .map((el) => Math.round((el.getBoundingClientRect().bottom - rootTop) * pxRatio))
       .sort((a, b) => a - b);
