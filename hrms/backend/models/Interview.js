@@ -17,6 +17,11 @@ const schema = new mongoose.Schema(
     feedbackBy: String,
     feedbackAt: Date,
     scheduledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    // HR-103: a round can be rescheduled or cancelled before its feedback; the calendar invite keeps one UID and counts versions
+    status: { type: String, enum: ['Scheduled', 'Cancelled'], default: 'Scheduled' },
+    uid: String, seq: { type: Number, default: 0 },
+    changes: [{ _id: false, at: Date, by: String, from: { date: String, time: String, interviewerName: String, mode: String }, reason: String }],
+    cancelledAt: Date, cancelledBy: String, cancelReason: String,
   },
   { timestamps: true, collection: 'interviews' }
 );

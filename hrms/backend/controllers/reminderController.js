@@ -12,6 +12,7 @@ const S = require('../services/employeeService');
 const inbox = require('../services/inbox');
 const { offList } = require('../middleware/moduleGate');
 const { approverOf } = require('../services/approver');
+const DG = require('../services/delegation');
 const M = n => require('../models/' + n);
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -30,17 +31,34 @@ async function approvals(req, model, { first, second, word, link, icon }) {
   const rows = await M(model).find({ employee: { $in: await T.teamIds(req) }, status: { $in: [first, second].filter(Boolean) } }, 'employee status').lean();
   const emps = new Map((await Employee.find({ _id: { $in: rows.map(r => r.employee) } }, 'reportingManager').lean()).map(e => [String(e._id), e]));
   const w = new Waiting(), cache = new Map(); let hr = 0;
-  for (const r of rows) { const e = emps.get(String(r.employee)); const m = r.status === first && e && await approverOf(e, { cache }); if (m) w.add(m); else hr++; }
+  for (const r of rows) { const e = emps.get(String(r.employee)); const m = r.status === first && e && await approverOf(e, { cache }); if (m) { w.add(m); for (const d of await DG.delegatesOf(m, T.today(), cache)) w.add(d); } else hr++; } // HR-059: and their delegate
   if (hr) await w.role('HR', hr);
   return { w, icon, link, text: n => `Reminder: ${plural(n, word)} waiting for your decision` };
 }
 const oneEmployee = async (req, ref) => { const e = T.EMP_ID_RX.test(ref) ? await Employee.findOne({ employeeId: ref, isActive: true }).lean() : null; return e && await T.inTeam(req, e._id) ? e : null; };
 // the person who can act for this employee: the nearest manager up the line whose login can approve, otherwise HR
-const toManagerOf = async (e, w) => { const u = await approverOf(e); if (u) w.add(u); else await w.role('HR'); };
+const toManagerOf = async (e, w) => { const u = await approverOf(e); if (u) { w.add(u); for (const d of await DG.delegatesOf(u, T.today())) w.add(d); } else await w.role('HR'); };
 
 const KINDS = {
   leave: { run: req => approvals(req, 'LeaveRequest', { first: 'Pending', second: 'Manager approved', word: 'leave request', link: 'hr-leave', icon: 'plane' }) },
-  correction: { run: req => approvals(req, 'AttendanceCorrection', { first: 'Pending', second: 'Manager approved', word: 'attendance correction', link: 'hr-attendance', icon: 'clock' }) },
+  // HR-011: when the attendance lock date (payroll cut-off) is coming, the reminder says by when to decide
+  correction: { async run(req) {
+    const r = await approvals(req, 'AttendanceCorrection', { first: 'Pending', second: 'Manager approved', word: 'attendance correction', link: 'hr-attendance', icon: 'clock' });
+    const L = require('../services/attLock').cutoffOf(await require('../services/security').getSecurity(), T.today().slice(0, 7)), base = r.text; // HR-051: this month's cut-off
+    if (L && L >= T.today()) r.text = n => `${base(n)}. Please decide before the attendance lock on ${L}.`;
+    return r;
+  } },
+  // HR-011: company policies whose current version the person has not acknowledged yet → that person
+  policy: { roles: ['ADMIN', 'HR'], async run() {
+    const pols = await M('PolicyDocument').find({ active: true }, 'current.version').lean(), w = new Waiting();
+    if (pols.length) {
+      const acks = await M('PolicyAck').find({ policy: { $in: pols.map(p => p._id) } }, 'policy version employee').lean();
+      const done = new Set(acks.map(a => `${a.policy}|${a.version}|${a.employee}`));
+      for (const e of await Employee.find({ isActive: true, status: { $ne: 'Exited' }, user: { $ne: null } }, 'user').lean())
+        for (const p of pols) if (!done.has(`${p._id}|${p.current.version}|${e._id}`)) w.add(e.user);
+    }
+    return { w, icon: 'book-open', link: 'hr-policies', text: n => `Reminder: ${n === 1 ? '1 company policy' : n + ' company policies'} to read and acknowledge. Open Handbook & policies.` };
+  } },
   overtime: { run: req => approvals(req, 'Overtime', { first: 'Pending', word: 'overtime claim', link: 'hr-attendance', icon: 'timer' }) },
   claim: { run: req => approvals(req, 'Reimbursement', { first: 'Manager approval', second: 'Finance approval', word: 'expense claim', link: 'hr-claims', icon: 'hand-coins' }) },
   onboarding: { roles: ['ADMIN', 'HR'], module: 'onboarding', async run() {
@@ -61,6 +79,48 @@ const KINDS = {
       else await w.role('HR');
     }
     return { w, icon: 'clipboard-check', link: 'hr-perf', text: n => `Reminder: ${plural(n, `${c.name} review`)} waiting for you (${plural(n, 'self-assessment or manager review')})` };
+  } },
+  // HR-111 (decided 17 Dec 2026): open tasks due in exactly 2 days, or today → the assignee (once on each of those days)
+  task: { roles: ['ADMIN', 'HR'], async run() {
+    const rows = await M('Task').find({ status: { $in: ['To do', 'In progress'] }, due: { $in: [T.today(), T.addDays(T.today(), 2)] } }, 'assignedTo').lean();
+    const who = await loginsOf(rows.map(r => r.assignedTo)), w = new Waiting(); rows.forEach(r => w.add(who.get(String(r.assignedTo))));
+    return { w, icon: 'list-checks', link: 'hr-tasks', text: n => `Reminder: ${plural(n, 'task')} of yours due today or in 2 days` };
+  } },
+  // HR-111 (decided): overdue open tasks → the assignee, every day until done or cancelled …
+  'task-overdue': { roles: ['ADMIN', 'HR'], async run() {
+    const rows = await M('Task').find({ status: { $in: ['To do', 'In progress'] }, due: { $lt: T.today() } }, 'assignedTo').lean();
+    const who = await loginsOf(rows.map(r => r.assignedTo)), w = new Waiting(); rows.forEach(r => w.add(who.get(String(r.assignedTo))));
+    return { w, icon: 'alarm-clock', link: 'hr-tasks', text: n => `Reminder: ${plural(n, 'task')} of yours ${n === 1 ? 'is' : 'are'} overdue` };
+  } },
+  // … and the person who assigned them
+  'task-overdue-assigner': { roles: ['ADMIN', 'HR'], async run() {
+    const rows = await M('Task').find({ status: { $in: ['To do', 'In progress'] }, due: { $lt: T.today() } }, 'assignedBy').lean();
+    const who = await loginsOf(rows.map(r => r.assignedBy)), w = new Waiting(); rows.forEach(r => w.add(who.get(String(r.assignedBy))));
+    return { w, icon: 'alarm-clock', link: 'hr-tasks', text: n => `Reminder: ${plural(n, 'task')} you assigned ${n === 1 ? 'is' : 'are'} overdue` };
+  } },
+  // HR-011: salaries still on hold (not released) → HR
+  hold: { roles: ['ADMIN', 'HR'], module: 'payroll', async run() {
+    const runs = await M('PayrollRun').find({ holds: { $elemMatch: { releasedAt: null } } }, 'month holds').lean(), w = new Waiting();
+    const n = runs.reduce((a, r) => a + r.holds.filter(h => !h.releasedAt).length, 0); if (n) await w.role('HR', n);
+    return { w, icon: 'circle-pause', link: 'hr-payroll', text: k => `Reminder: ${plural(k, 'salary')} still on hold (${runs.map(r => r.month).join(', ')})` };
+  } },
+  // HR-011: open offices whose state has no professional tax slabs → Admin (payroll settings are Admin's)
+  ptslabs: { roles: ['ADMIN'], module: 'payroll', async run() {
+    // HR-092 (decided 16 Dec 2026): also offices without a state and people whose office is not listed (exceptions apart)
+    const g = await require('./payrollController').ptGaps(), w = new Waiting(), parts = [];
+    if (g.statesWithoutSlabs.length) parts.push(`no professional tax slabs for ${g.statesWithoutSlabs.join(', ')}`);
+    if (g.officesWithoutState.length) parts.push(`no state set for ${g.officesWithoutState.join(', ')}`);
+    const lost = g.people.filter(p => /not in the office list/.test(p.why));
+    if (lost.length) parts.push(`office not in the list for ${lost.slice(0, 5).map(p => `${p.name} (${p.office || '—'})`).join(', ')}${lost.length > 5 ? ` and ${lost.length - 5} more` : ''}`);
+    if (parts.length) await w.role('ADMIN');
+    return { w, icon: 'landmark', link: 'hr-settings', text: () => `Reminder: ${parts.join('; ')}. ${g.people.length} active employee(s) would get no professional tax. Fix it or record an exception in Settings › Payroll.` };
+  } },
+  // HR-032: HR summary of documents expired or expiring within 30 days
+  'document-hr': { roles: ['ADMIN', 'HR'], async run() {
+    // HR-032: only documents of people still working here (someone who has left needs no renewal)
+    const current = await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, '_id').lean();
+    const n = await M('EmployeeDocument').countDocuments({ employee: { $in: current.map(e => e._id) }, isDeleted: false, expiryDate: { $gt: '', $lte: T.addDays(T.today(), 30) } }), w = new Waiting(); if (n) await w.role('HR', n);
+    return { w, icon: 'file-clock', link: 'hr-employees?tab=documents', text: k => `Reminder: ${plural(k, 'employee document')} expired or expiring within 30 days` };
   } },
   profile: { roles: ['ADMIN', 'HR'], async run() {
     const n = await M('CorrectionRequest').countDocuments({ status: 'Pending' }), w = new Waiting(); if (n) await w.role('HR', n);
@@ -98,6 +158,12 @@ const KINDS = {
     const rows = await M('EmployeeDocument').find({ isDeleted: false, expiryDate: { $gt: '', $lte: T.addDays(T.today(), 30) } }, 'employee').lean(), who = await loginsOf(rows.map(r => r.employee)), w = new Waiting();
     rows.forEach(r => w.add(who.get(String(r.employee))));
     return { w, icon: 'file-clock', link: 'hr-docs', text: n => `Reminder: ${plural(n, 'document')} of yours expired or expiring within 30 days. Please upload the renewed copy.` };
+  } },
+  // HR-032: document requests past their due date → the employee
+  docreq: { roles: ['ADMIN', 'HR'], async run() {
+    const rows = await M('DocumentRequest').find({ status: 'Open', due: { $gt: '', $lt: T.today() } }, 'employee').lean(), who = await loginsOf(rows.map(r => r.employee)), w = new Waiting();
+    rows.forEach(r => w.add(who.get(String(r.employee))));
+    return { w, icon: 'file-up', link: 'hr-docs', text: n => `Reminder: HR is still waiting for ${plural(n, 'requested document')} from you, past the due date. Upload in Documents.` };
   } },
 };
 

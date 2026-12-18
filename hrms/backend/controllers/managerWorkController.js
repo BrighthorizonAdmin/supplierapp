@@ -93,8 +93,10 @@ exports.updateTask = async (req, res) => {
     const e = await T.teamMember(req, res, req.body.employeeId, { fields: 'employeeId name' }); if (!e) return;
     v.assignedTo = e._id;
   }
+  if (!errs.length && v.due !== undefined && v.due !== t.due && v.due < T.today()) errs.push(['due', 'Due date cannot be in the past']); // HR-111: same as creating
   if (errs.length) return T.bad(res, errs);
   if (v.status === 'Cancelled') return T.fail(res, 400, 'Use the cancel action to cancel a task.');
+  const before = { assignedTo: t.assignedTo, due: t.due, title: t.title, priority: t.priority };
   if (v.status === 'Done') { v.progress = 100; v.completedAt = new Date(); } else if (v.status) v.completedAt = undefined;
   const changed = Object.keys(v);
   if (!changed.length) return T.bad(res, [['body', 'Nothing to update']]);
@@ -103,6 +105,14 @@ exports.updateTask = async (req, res) => {
   t.history.push({ by, action: 'Updated ' + changed.join(', ') });
   await t.save();
   await S.audit(req, 'Tasks', `Updated task "${t.title}"`, t.taskId, changed);
+  // HR-111: the people concerned are told – a new assignee gets the task, the previous one is told it moved, the assignee hears of a new due date or priority
+  if (v.assignedTo && !v.assignedTo.equals(before.assignedTo)) {
+    await inbox.toEmployees([t.assignedTo], { icon: 'list-checks', text: `New task: ${t.title} (due ${t.due})`, link: 'hr-tasks' });
+    await inbox.toEmployees([before.assignedTo], { icon: 'list-checks', text: `Task "${before.title}" was moved to someone else`, link: 'hr-tasks' });
+  } else {
+    const what = [v.due !== undefined && v.due !== before.due ? `due date ${before.due} → ${t.due}` : '', v.priority !== undefined && v.priority !== before.priority ? `priority ${before.priority} → ${t.priority}` : '', v.title !== undefined && v.title !== before.title ? 'title' : ''].filter(Boolean);
+    if (what.length) await inbox.toEmployees([t.assignedTo], { icon: 'list-checks', text: `Task "${t.title}" changed: ${what.join(', ')}`, link: 'hr-tasks' });
+  }
   const dir = await T.directory([t.assignedTo, t.assignedBy]);
   ok(res, { message: 'Task updated.', task: taskRow(t, dir, T.today()) });
 };
@@ -116,5 +126,6 @@ exports.cancelTask = async (req, res) => {
   t.status = 'Cancelled'; t.history.push({ by: await S.actorName(req), action: 'Cancelled' });
   await t.save();
   await S.audit(req, 'Tasks', `Cancelled task "${t.title}"`, t.taskId);
+  await inbox.toEmployees([t.assignedTo], { icon: 'list-x', text: `Task "${t.title}" was cancelled`, link: 'hr-tasks' }); // HR-111
   ok(res, { message: 'Task cancelled.', status: t.status });
 };

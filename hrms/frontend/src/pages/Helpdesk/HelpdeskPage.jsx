@@ -49,7 +49,7 @@ export default function HelpdeskPage() {
         {list.length ? <Table cols={['Request', 'Subject', 'Raised by', 'Assigned to', 'Priority', 'Status', 'Created', '']}>
           {list.map(t => <tr key={t.id} className="hover:bg-ink/[.02] cursor-pointer" onClick={() => view(t.id)}>
             <Td><span className="font-mono !text-ink font-semibold">{t.id}</span></Td>
-            <Td><div className="font-semibold">{t.subj}</div><div className="text-[11.5px] text-muted">{t.cat}</div></Td>
+            <Td><div className="font-semibold">{t.subj}{t.escalated ? <span className="ml-1.5 align-middle" data-escalated={t.id}><Pill tone="bad">Escalated</Pill></span> : null}</div><div className="text-[11.5px] text-muted">{t.cat}</div></Td>
             <Td><PersonCell name={t.by} /></Td><Td><PersonCell name={t.assignee} /></Td>
             <Td><Pill tone={priTone(t.pri)}>{t.pri}</Pill></Td><Td><Pill tone={TK_ST[t.status]}>{t.status}</Pill></Td>
             <Td className="num text-muted whitespace-nowrap">{fmtD(t.created)}</Td>
@@ -61,7 +61,7 @@ export default function HelpdeskPage() {
         <Card title="Service levels" flush sub={`Targets: High ${TK_SLA.High} day, Medium ${TK_SLA.Medium} days, Low ${TK_SLA.Low} days. ${late} request${late === 1 ? '' : 's'} past target.`}>
           {act.length ? <Table cols={['Request', 'Priority', 'Owner', { t: 'Age' }, 'Resolve by', 'SLA']}>
             {act.map(t => { const due = tkDue(t); return <tr key={t.id} className="cursor-pointer hover:bg-ink/[.02]" onClick={() => view(t.id)}>
-              <Td><span className="font-mono !text-ink font-semibold">{t.id}</span> <span className="text-muted">{t.subj}</span></Td>
+              <Td><span className="font-mono !text-ink font-semibold">{t.id}</span> <span className="text-muted">{t.subj}</span>{t.escalated ? <span className="ml-1.5 align-middle"><Pill tone="bad">Escalated</Pill></span> : null}</Td>
               <Td><Pill tone={priTone(t.pri)}>{t.pri}</Pill></Td><Td><PersonCell name={t.assignee} /></Td>
               <Td className="num text-center">{daysBetween(t.created, TODAY) + ' d'}</Td><Td className="num whitespace-nowrap">{fmtD(due)}</Td>
               <Td>{due < TODAY ? <Pill tone="bad">Overdue {daysBetween(due, TODAY)} d</Pill> : due === TODAY ? <Pill tone="warn">Due today</Pill> : <Pill tone="good">On track</Pill>}</Td>

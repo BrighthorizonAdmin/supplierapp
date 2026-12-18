@@ -22,5 +22,6 @@ helpdesk.get('/tickets/:ticketId', a(H.getOne));
 helpdesk.post('/tickets/:ticketId/comments', a(H.comment));
 helpdesk.post('/tickets/:ticketId/assign', authorize('ADMIN', 'HR'), a(H.assign));
 helpdesk.post('/tickets/:ticketId/status', a(H.setStatus));
+helpdesk.post('/tickets/:ticketId/priority', authorize('ADMIN', 'HR'), a(H.setPriority)); // HR-115: the queue's team
 
 module.exports = { helpdesk };

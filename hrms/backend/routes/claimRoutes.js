@@ -16,6 +16,7 @@ const writeLimiter = rateLimit({
 const claims = express.Router();
 claims.use(protect, sanitize, writeLimiter, moduleGate('claims', 'Reimbursements'));
 claims.get('/policy', a(C.policy));
+claims.get('/pay-months', authorize('ADMIN', 'HR'), a(C.payMonths)); // HR-089
 claims.get('/', a(C.list));
 claims.post('/', uploadDoc, a(C.create));            // multipart: category, date, amount, description + file
 claims.get('/:claimId', a(C.getOne));

@@ -9,6 +9,7 @@ const revSchema = new mongoose.Schema(
     revisionId: { type: String, required: true, unique: true },
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true, index: true },
     effectiveMonth: { type: String, match: /^\d{4}-\d{2}$/, required: true },
+    effectiveDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ }, // HR-080: a mid-month change; that month is pro-rated by calendar days
     monthlyGross: { type: Number, min: 1, required: true },
     previousGross: Number,
     note: { type: String, maxlength: 300 },
@@ -16,6 +17,7 @@ const revSchema = new mongoose.Schema(
   },
   { timestamps: true, collection: 'salary_revisions' }
 );
-revSchema.index({ employee: 1, effectiveMonth: 1 }, { unique: true });
+// HR-080 (decided 16 Dec 2026): several revisions in one month are kept, one per date (a revision from the 1st has no effectiveDate)
+revSchema.index({ employee: 1, effectiveMonth: 1, effectiveDate: 1 }, { unique: true });
 
 module.exports = mongoose.model('SalaryRevision', revSchema);

@@ -81,7 +81,7 @@ exports.approve = async (req, res) => {
   await r.save();
   await S.addHistory(req, emp, 'Profile correction', `${r.label} updated after checking ${(r.proof && r.proof.originalName) || 'the request'}`, S.localToday());
   await S.audit(req, 'People', `Approved ${emp.name}'s correction to ${r.label}`, r.requestId, [r.label]);
-  return res.json({ success: true, message: `${emp.name}'s ${r.label.toLowerCase()} updated` });
+  return res.json({ success: true, message: `${emp.name}'s ${/^[A-Z]{2,}/.test(r.label) ? r.label : r.label.toLowerCase()} updated` }); // "IFSC", "PAN", "UAN (PF)" keep their capitals
 };
 
 /** POST /api/corrections/:reqId/reject  { reason } (HR, Admin) */
@@ -99,6 +99,18 @@ exports.reject = async (req, res) => {
 };
 
 /** GET /api/corrections/:reqId/proof — HR/Admin, or the person who asked */
+exports.full = async (req, res) => {
+  // HR-022 (decided 14 Dec 2026): GET /api/corrections/:reqId/full (HR, Admin only, enforced by the route) – the full current
+  // and requested values of one request. Every view is logged: who (user and role), which request, which field, when.
+  // The values themselves never go into the log or an error message.
+  if (!/^PC\d{1,9}$/.test(String(req.params.reqId || ''))) return res.status(400).json({ success: false, message: 'Request ID must look like PC3' });
+  const r = await CorrectionRequest.findOne({ requestId: req.params.reqId });
+  if (!r) return res.status(404).json({ success: false, message: 'Request not found' });
+  const emp = await Employee.findById(r.employee, 'name employeeId').lean();
+  await S.audit(req, 'People', `Viewed the full values of correction ${r.requestId} (${r.label}) for ${emp ? `${emp.name} (${emp.employeeId})` : 'an employee'}`, r.requestId, [r.label]);
+  return res.json({ success: true, id: r.requestId, field: r.field, label: r.label, old: decrypt(r.oldValue), val: decrypt(r.newValue) });
+};
+
 exports.proof = async (req, res) => {
   if (!/^PC\d{1,9}$/.test(String(req.params.reqId || ''))) return res.status(400).json({ success: false, message: 'Request ID must look like PC3' });
   const r = await CorrectionRequest.findOne({ requestId: req.params.reqId });

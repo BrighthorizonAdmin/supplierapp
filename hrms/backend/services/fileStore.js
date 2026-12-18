@@ -62,10 +62,13 @@ const docUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 
 const csvUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_CSV_BYTES, files: 1, fields: 5 } });
 
 /** Wraps a multer middleware so size / count errors become clear 400/413 responses. */
-const handleUpload = mw => (req, res, next) => mw(req, res, err => {
+// HR-023: the error names the field this route expects ("file" for documents and CSV, "proof" for correction proofs)
+const handleUpload = (mw, field = 'file') => (req, res, next) => mw(req, res, err => {
   if (!err) return sanitize(req, res, next); // multipart fields only exist after multer has run
   if (err.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, message: `The file is too large (maximum ${Math.round((mw === csvSingle ? MAX_CSV_BYTES : MAX_DOC_BYTES) / 1048576)} MB).` });
-  return res.status(400).json({ success: false, message: err.code === 'LIMIT_UNEXPECTED_FILE' ? 'Send one file in the field named "file"' : 'Upload could not be read' });
+  // HR-097: say what is wrong (a visitor on the careers page sees this message)
+  const msg = { LIMIT_UNEXPECTED_FILE: `Send one file in the field named "${field}"`, LIMIT_FIELD_VALUE: 'One of the fields is too long. Please shorten it and try again.', LIMIT_FIELD_COUNT: 'The form has too many fields.', LIMIT_FILE_COUNT: 'Send one file only.', LIMIT_FIELD_KEY: 'The form could not be read.' }[err.code];
+  return res.status(400).json({ success: false, message: msg || 'Upload could not be read' });
 });
 const docSingle = docUpload.single('file');
 const proofSingle = docUpload.single('proof');
@@ -73,5 +76,5 @@ const csvSingle = csvUpload.single('file');
 
 module.exports = {
   DIR, MAX_DOC_BYTES, saveUpload, sendStored, fmtSize, detectType,
-  uploadDoc: handleUpload(docSingle), uploadProof: handleUpload(proofSingle), uploadCsv: handleUpload(csvSingle),
+  uploadDoc: handleUpload(docSingle), uploadProof: handleUpload(proofSingle, 'proof'), uploadCsv: handleUpload(csvSingle),
 };

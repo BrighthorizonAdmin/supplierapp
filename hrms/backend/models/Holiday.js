@@ -13,6 +13,8 @@ const schema = new mongoose.Schema(
     type: { type: String, enum: HOLIDAY_TYPES, required: true },
     state: { type: String, enum: STATES, required: true },
     department: { type: String, trim: true, maxlength: 60, default: 'All departments' },
+    // HRM-009: only these branches of the state; empty = every office in it. One record per holiday, so the list never has it twice
+    offices: { type: [String], default: [] },
     description: { type: String, trim: true, maxlength: 300, default: '' },
     active: { type: Boolean, default: true },
     removedAt: Date,

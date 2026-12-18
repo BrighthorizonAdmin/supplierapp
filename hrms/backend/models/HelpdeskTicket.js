@@ -16,6 +16,8 @@ const schema = new mongoose.Schema(
     assignee: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     assigneeName: String,
     dueDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ }, // resolve by (service level)
+    escalatedAt: { type: Date, default: null }, // HR-115: set once when the scheduler escalates an overdue request
+    slaFrom: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ }, // HR-115: the day the service level runs from (raised, or reopened)
     thread: [{ _id: false, by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, name: String, at: { type: Date, default: Date.now }, text: { type: String, maxlength: 4000 } }],
     history: [{ _id: false, at: { type: Date, default: Date.now }, by: String, action: String }],
     resolvedAt: Date,

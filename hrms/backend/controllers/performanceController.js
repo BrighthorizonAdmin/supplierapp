@@ -132,8 +132,17 @@ async function loadGoal(req, res) {
 
 /** PATCH /api/manager/performance/goals/:goalId and /api/performance/goals/:goalId – details, weight, progress */
 exports.updateGoal = async (req, res) => {
-  const { g } = await loadGoal(req, res); if (!g) return;
+  const { g, own, me } = await loadGoal(req, res); if (!g) return;
   if (g.status === 'Removed') return T.fail(res, 409, 'This goal was removed.');
+  // HR-037 (decided 14 Dec 2026): on a goal your manager set you may update its progress only. Any other field in the request
+  // (title, KPI, target, weight, due date, quarter, …) refuses the whole request, so nothing is half-applied.
+  if (own && !(g.setBy && me && g.setBy.equals(me._id))) {
+    const other = Object.keys(req.body || {}).filter(k => k !== 'progress' && req.body[k] !== undefined);
+    if (other.length) {
+      await S.audit(req, 'Performance', `Refused: tried to change ${other.join(', ')} of a goal set by their manager ("${g.title}")`, g.goalId, other);
+      return T.fail(res, 403, 'Your manager set this goal. You can update its progress; ask your manager to change anything else.');
+    }
+  }
   const { v, errs } = goalInput(req.body || {}, true);
   const quarter = v.quarter || goalQuarter(g);
   if (!errs.length && (v.weight !== undefined || v.quarter !== undefined)) {
@@ -197,7 +206,8 @@ async function cycleStats(name) {
   const n = s => (rows.find(x => x._id === s) || { n: 0 }).n;
   const completed = n('Completed'), managerReview = n('Manager review'), selfAssessment = n('Self-assessment');
   const total = completed + managerReview + selfAssessment;
-  return { total, selfAssessment, managerReview, completed, selfDone: completed + managerReview, pct: total ? Math.round(completed / total * 100) : 0 };
+  const noReviewer = await PerformanceReview.countDocuments({ cycle: name, status: { $ne: 'Completed' }, reviewer: null });
+  return { total, selfAssessment, managerReview, completed, selfDone: completed + managerReview, pct: total ? Math.round(completed / total * 100) : 0, noReviewer };
 }
 exports.cycleStats = cycleStats;
 
@@ -209,17 +219,22 @@ exports.cycles = async (req, res) => {
   ok(res, { current: rows[0] ? rows[0].name : null, items });
 };
 
-/** POST /api/performance/cycles (HR, Admin) { name } – one review for every active employee outside Management, with the reviewer */
+/**
+ * POST /api/performance/cycles (HR, Admin) { name } – one review for every active employee (every department; decided 14 Dec 2026),
+ * with their reviewer: the nearest manager up the line who can approve. Someone with nobody above them is not left out: their
+ * review is listed in the answer and in the cycle as "HR reviews", and HR or Admin can assign a reviewer (PUT …/reviewer).
+ */
 exports.startCycle = async (req, res) => {
   const name = T.clean((req.body || {}).name, 20);
   if (!CYCLE_RX.test(name)) return T.bad(res, [['name', 'Cycle name must look like Q1 2027, H1 2027 or 2027']]);
   if (await ReviewCycle.exists({ name })) return T.fail(res, 409, 'A cycle with this name already exists.');
-  const emps = await Employee.find({ isActive: true, status: { $ne: 'Exited' }, department: { $ne: 'Management' } }, '_id reportingManager').lean();
+  const emps = await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, '_id employeeId name reportingManager').lean();
   const by = await S.actorName(req), cache = new Map();
-  let made = 0;
+  let made = 0; const noReviewer = [];
   for (const e of emps) {
     if (await PerformanceReview.exists({ employee: e._id, cycle: name })) continue;
     const u = await approverOf(e, { cache }), rv = u ? await Employee.findOne({ user: u }, '_id').lean() : null;
+    if (!rv) noReviewer.push({ employeeId: e.employeeId, name: e.name });
     try {
       await PerformanceReview.create({ reviewId: 'R' + (await Counter.next('review', 100)), employee: e._id, cycle: name, reviewer: rv ? rv._id : undefined, history: [{ by, action: `Cycle ${name} started` }] });
       made++;
@@ -228,14 +243,15 @@ exports.startCycle = async (req, res) => {
   await ReviewCycle.create({ name, people: emps.length, by: req.user._id, byName: by });
   await S.audit(req, 'Performance', `Started review cycle ${name} for ${emps.length} people`, name);
   await inbox.toEmployees(emps.map(e => e._id), { icon: 'target', text: `Review cycle ${name} started. Please complete your self-assessment.`, link: 'hr-perf' });
-  ok(res, { message: `${name} started for ${emps.length} people`, created: made }, 201);
+  ok(res, { message: `${name} started for ${emps.length} people${noReviewer.length ? `. ${noReviewer.length} ${noReviewer.length === 1 ? 'has' : 'have'} no manager to review them: HR reviews them unless you assign a reviewer` : ''}`, created: made, noReviewer }, 201);
 };
 
 /** GET /api/manager/performance/reviews?employeeId=&cycle=&status= */
 exports.listReviews = async (req, res) => {
   const m = await T.me(req, res); if (!m) return;
   const ids = await perfScope(req, res); if (!ids) return;
-  const f = { employee: { $in: ids } }, pg = T.page(req.query);
+  const f = { $or: [{ employee: { $in: ids } }, { reviewer: m._id }] }, pg = T.page(req.query); // HR-038: plus reviews assigned to me
+  if (req.query.employeeId) { const one = await Employee.findOne({ employeeId: T.clean(req.query.employeeId, 12).toUpperCase() }, '_id').lean(); f.employee = one ? one._id : null; }
   if (req.query.cycle) f.cycle = T.clean(req.query.cycle, 20);
   if (req.query.status) f.status = T.clean(req.query.status, 20);
   const [total, items] = await Promise.all([PerformanceReview.countDocuments(f), PerformanceReview.find(f).sort({ cycle: -1, employee: 1 }).skip(pg.skip).limit(pg.limit).lean()]);
@@ -270,7 +286,14 @@ exports.saveSelfReview = async (req, res) => {
 exports.saveReview = async (req, res) => {
   const m = await T.me(req, res); if (!m) return;
   const b = req.body || {};
-  const e = await T.teamMember(req, res, b.employeeId, { fields: 'employeeId name' }); if (!e) return;
+  // HR-038: your reporting team (HR and Admin: anyone), or a review HR assigned to you; never your own
+  const id = String(b.employeeId || '').toUpperCase();
+  if (!T.EMP_ID_RX.test(id)) return T.fail(res, 400, 'Employee ID must look like BV-1021');
+  const e = await Employee.findOne({ employeeId: id }, 'employeeId name');
+  if (!e) return T.fail(res, 404, 'Employee not found');
+  if (e._id.equals(m._id)) return T.fail(res, 403, 'You cannot do this for yourself.');
+  const assigned = await PerformanceReview.exists({ employee: e._id, cycle: T.clean(b.cycle, 20), reviewer: m._id });
+  if (!assigned && !(await T.inTeam(req, e._id))) return T.fail(res, 403, 'This employee is not in your reporting team.');
   const cycle = T.clean(b.cycle, 20), rating = Number(b.rating), text = T.clean(b.feedback, 3000), errs = [];
   if (!CYCLE_RX.test(cycle)) errs.push(['cycle', 'Cycle must look like Q3 2026']);
   if (!Number.isInteger(rating) || rating < 1 || rating > 5) errs.push(['rating', 'Rating must be a whole number from 1 to 5']);
@@ -287,6 +310,27 @@ exports.saveReview = async (req, res) => {
   await S.audit(req, 'Performance', `Reviewed ${e.name} for ${cycle} (rating ${rating}/5)`, r.reviewId);
   await inbox.toEmployees([e._id], { icon: 'clipboard-check', text: `Your ${cycle} review is complete (rating ${rating}/5).`, link: 'hr-perf' });
   ok(res, { message: 'Review saved.', review: reviewRow(done, await reviewDir([done])) });
+};
+
+/**
+ * PUT /api/performance/reviews/:reviewId/reviewer (HR, Admin) { employeeId } – who reviews this person (for anyone with no
+ * manager above them, or to hand a review to someone else). The reviewer needs an active manager, HR or Admin login and cannot be the person reviewed.
+ */
+exports.assignReviewer = async (req, res) => {
+  const r = await PerformanceReview.findOne({ reviewId: String(req.params.reviewId || '').toUpperCase() });
+  if (!r) return T.fail(res, 404, 'Review not found');
+  if (r.status === 'Completed') return T.fail(res, 409, 'This review is already completed.');
+  const id = String((req.body || {}).employeeId || '').toUpperCase();
+  const rv = T.EMP_ID_RX.test(id) ? await Employee.findOne({ employeeId: id, isActive: true, status: { $ne: 'Exited' } }, 'name user').lean() : null;
+  if (!rv) return T.bad(res, [['employeeId', 'Choose an active employee as reviewer']]);
+  if (rv._id.equals(r.employee)) return T.bad(res, [['employeeId', 'Nobody can review themselves']]);
+  // reviews are done on the manager screens, so the reviewer signs in as a manager, HR or Admin
+  if (!rv.user || !(await require('../models/User').exists({ _id: rv.user, isActive: true, role: { $in: ['MANAGER', 'HR', 'ADMIN'] } }))) return T.bad(res, [['employeeId', `${rv.name} cannot review: a reviewer needs an active manager, HR or Admin login`]]);
+  const emp = await Employee.findById(r.employee, 'name').lean(), by = await S.actorName(req);
+  r.reviewer = rv._id; r.history.push({ by, action: `Reviewer set to ${rv.name}` }); await r.save();
+  await S.audit(req, 'Performance', `Assigned ${rv.name} to review ${emp ? emp.name : ''} for ${r.cycle}`, r.reviewId);
+  await inbox.toUsers([rv.user], { icon: 'clipboard-check', text: `You review ${emp ? emp.name : 'a colleague'} for ${r.cycle}.`, link: 'hr-perf' });
+  ok(res, { message: `${rv.name} now reviews ${emp ? emp.name : 'this person'}` });
 };
 
 /** GET /api/manager/performance/history/:employeeId – every review and goal of one team member */
@@ -397,7 +441,7 @@ exports.listDev = async (req, res) => {
   const scope = await planScope(req);
   const rows = await DevelopmentAction.find(scope ? { employee: { $in: scope } } : {}).sort({ due: 1 }).lean();
   const dir = await T.directory(rows.map(d => d.employee));
-  ok(res, { items: rows.map(d => ({ id: d.devId, ...T.person(dir.get(String(d.employee))), kind: d.kind, action: d.action, due: d.due, status: d.status, by: d.createdByName || '' })) });
+  ok(res, { items: rows.map(d => ({ id: d.devId, ...T.person(dir.get(String(d.employee))), kind: d.kind, action: d.action, due: d.due, status: d.status, by: d.createdByName || '', history: (d.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })) })) });
 };
 
 /** POST /api/performance/development { employeeId?, kind, action, due } – yourself, your team, or anyone (HR) */
@@ -409,8 +453,11 @@ exports.addDev = async (req, res) => {
   if (errs.length) return T.bad(res, errs);
   const emp = await forEmployee(req, res, b.employeeId, { self: true }); if (!emp) return;
   const devId = 'DV' + (await Counter.next('dev', 100)), by = await S.actorName(req);
-  await DevelopmentAction.create({ devId, employee: emp._id, kind: b.kind, action, due: b.due, createdBy: req.user._id, createdByName: by });
+  await DevelopmentAction.create({ devId, employee: emp._id, kind: b.kind, action, due: b.due, createdBy: req.user._id, createdByName: by, history: [{ by, action: 'Added' }] });
   await S.audit(req, 'Performance', `Development action for ${emp.name}: ${action}`, devId);
+  // HR-039: when someone else adds it, the person is told (as for an improvement plan)
+  const me = await selfEmployee(req);
+  if (!(me && me._id.equals(emp._id))) await inbox.toEmployees([emp._id], { icon: 'graduation-cap', text: `${by} added a development action for you: ${action} (due ${b.due})`, link: 'hr-perf' });
   ok(res, { message: 'Development action added', id: devId }, 201);
 };
 
@@ -422,7 +469,19 @@ exports.devStatus = async (req, res) => {
   const status = (req.body || {}).status;
   if (!DEV_STATUS.includes(status)) return T.bad(res, [['status', 'Status: Planned, In progress, Done or Dropped']]);
   if (d.status === status) return ok(res, { message: 'Nothing changed' });
-  d.status = status;
+  // HR-039 (decided 14 Dec 2026): an action someone else assigned (manager, HR) may be dropped only by whoever assigned it, HR or
+  // Admin – not by the employee, and not by another manager up the line. Self-made actions keep their rules (the employee may drop them).
+  if (status === 'Dropped') {
+    const me = await selfEmployee(req), own = !!(me && d.employee.equals(me._id)), assignedByOther = !!(d.createdBy && !d.createdBy.equals(req.user._id));
+    const ownerUser = (await Employee.findById(d.employee, 'user').lean() || {}).user, selfMade = !!(ownerUser && d.createdBy && d.createdBy.equals(ownerUser));
+    const allowed = selfMade ? (own || isHR(req) || req.role === 'MANAGER') : (isHR(req) || !assignedByOther);
+    if (!allowed) {
+      await S.audit(req, 'Performance', `Refused: tried to drop development action ${d.devId} assigned by ${d.createdByName || 'someone else'}`, d.devId, ['status']);
+      return T.fail(res, 403, own ? `${d.createdByName || 'Your manager'} assigned this action. You can mark it Planned, In progress or Done; ask them to drop it.` : 'Only whoever assigned this action, HR or Admin can drop it.');
+    }
+  }
+  const by = await S.actorName(req), was = d.status;
+  d.status = status; d.history.push({ by, action: `${was} → ${status}` });
   await d.save();
   await S.audit(req, 'Performance', `Development action ${d.devId}: ${status}`, d.devId);
   ok(res, { message: 'Updated' });

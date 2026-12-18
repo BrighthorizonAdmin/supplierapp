@@ -50,6 +50,8 @@ export function TicketViewModal({ id }) {
   const addComment = () => { const v = comment.trim(); if (!v) { toast('Write a comment first'); return; } run(() => helpdeskApi.comment(id, v), () => setComment('')); };
   const setStatus = s => run(() => helpdeskApi.setStatus(id, s, comment.trim() || undefined), () => setComment(''));
   const assign = uid => run(() => helpdeskApi.assign(id, uid));
+  // HR-115 (decided 18 Dec 2026): the queue's team changes the priority with a reason; the resolve-by date follows
+  const priority = p => { if (p === t.pri) return; const why = window.prompt(`Why change the priority to ${p}?`); if (why && why.trim().length >= 3) run(() => helpdeskApi.setPriority(id, p, why.trim())); else if (why !== null) toast('Give a reason (at least 3 characters)'); };
   const can = s => t.nextStatus.includes(s);
   const B = ({ lab, ic, s, k = 's' }) => <button type="button" disabled={busy} className={`btn btn-${k}`} onClick={() => setStatus(s)}><Icon name={ic} />{lab}</button>;
   const kv = (a, b) => <div><div className="text-[11px] text-muted">{a}</div><div className="text-[12.5px] font-medium mt-0.5">{b}</div></div>;
@@ -63,9 +65,9 @@ export function TicketViewModal({ id }) {
   </>;
   return (
     <Modal title={`${t.id} · ${t.subj}`} wide footer={footer}>
-      {tkActive(t) ? <div className={`mb-3 rounded-[10px] px-3 py-2 text-[12px] ${due < TODAY ? 't-bad' : 't-info'}`}><Icon name="timer" className="w-3.5 h-3.5 inline -mt-0.5" /> Target: resolve by {fmtD(due)} ({t.pri} priority) · open {daysBetween(t.created, TODAY)} days</div> : null}
+      {tkActive(t) ? <div className={`mb-3 rounded-[10px] px-3 py-2 text-[12px] ${due < TODAY ? 't-bad' : 't-info'}`}><Icon name="timer" className="w-3.5 h-3.5 inline -mt-0.5" /> Target: resolve by {fmtD(due)} ({t.pri} priority) · open {daysBetween(t.created, TODAY)} days{t.escalated ? ' · escalated to Admin' : ''}</div> : null}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
-        {kv('Status', <Pill tone={TK_ST[t.status]}>{t.status}</Pill>)}{kv('Priority', t.pri)}{kv('Category', `${t.cat} · ${t.queueLabel}`)}{kv('Raised by', t.by)}{kv('Created', fmtD(t.created))}
+        {kv('Status', <Pill tone={TK_ST[t.status]}>{t.status}</Pill>)}{kv('Priority', t.canAssign && tkActive(t) ? <select className="field !h-7 text-[12px]" aria-label="Priority" data-priority value={t.pri} disabled={busy} onChange={e => priority(e.target.value)}>{['High', 'Medium', 'Low'].map(p => <option key={p}>{p}</option>)}</select> : t.pri)}{kv('Category', `${t.cat} · ${t.queueLabel}`)}{kv('Raised by', t.by)}{kv('Created', fmtD(t.created))}
         {kv('Assigned to', t.canAssign && people && t.status !== 'Closed' ? <select className="field !h-7 text-[12px]" aria-label="Assign to" value={t.assigneeId} disabled={busy} onChange={e => e.target.value && assign(e.target.value)}><option value="">{t.assigned ? '' : `Unassigned · ${t.queueLabel}`}</option>{people.map(p => <option key={p.id} value={p.id}>{p.name} ({p.role === 'ADMIN' ? 'Admin' : 'HR'})</option>)}</select> : t.assignee)}
       </div>
       <div className="text-[11px] font-semibold uppercase tracking-[.06em] text-muted mb-1">Conversation</div>

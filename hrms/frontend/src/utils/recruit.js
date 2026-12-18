@@ -15,7 +15,7 @@ export const REC_TONE = { Applied: 'neu', Screening: 'info', Interview: 'vio', O
 export const jobOf = id => getDB().jobs.find(j => j.id === id) || { title: '—', loc: '', dep: '', mgr: '' };
 // live openings this person may see (the server already limits a manager to their own); requisitions waiting or rejected are listed separately
 export const recJobs = () => getDB().jobs.filter(j => !['Pending approval', 'Rejected'].includes(j.status));
-export const nextIv = c => c.interviews.find(i => !i.rating);
+export const nextIv = c => c.interviews.find(i => !i.rating && i.status !== 'Cancelled');
 export const lk = n => n >= 1e7 ? '₹' + (n / 1e7).toFixed(2) + ' Cr' : '₹' + (n / 1e5).toFixed(1) + ' L';
 export const ivIcon = m => m === 'Video' ? 'video' : m === 'Phone' ? 'phone' : 'users';
 
@@ -26,11 +26,13 @@ export function candMove(id, stage) {
 }
 export const candDecline = id => act(() => recruitmentApi.declineOffer(id), { reload: ['recruitment'] });
 export const candAccept = id => act(() => recruitmentApi.acceptOffer(id), { reload: ['recruitment'] });
+// HR-103: add an interview round to a calendar (.ics)
+export const downloadInvite = (ivId, name) => recruitmentApi.interviewInvite(ivId).then(r => saveResponse(r, name)).catch(err => toast(errorText(err)));
 export const downloadResume = (id, name) => recruitmentApi.resume(id).then(r => saveResponse(r, name)).catch(err => toast(errorText(err)));
+// HR-105: the offer letter is made on the server as a PDF (company details from Settings › Payroll)
 export function offerLetter(id) {
-  const c = getDB().cands.find(z => z.id === id), j = jobOf(c.job);
-  downloadHTML(`Offer-letter-${c.name.replace(/\W+/g, '-')}.html`, `Offer letter · ${c.name}`, `<h2>Offer of employment</h2><p>Dear ${esc(c.name)},</p><p>We are pleased to offer you the position of <b>${esc(j.title)}</b> in our ${esc(j.dep)} team at ${esc(j.loc)}, reporting to ${esc(j.mgr)}.</p><table><tr><td>Annual CTC</td><td>${inr(c.offer.ctc)}</td></tr><tr><td>Joining date</td><td>${fmtDY(c.offer.doj)}</td></tr><tr><td>Probation</td><td>6 months</td></tr><tr><td>Notice period</td><td>15 days in probation, 30 days after</td></tr></table><p>Please sign and return a copy of this letter to accept the offer.</p>`);
-  toast('Offer letter downloaded');
+  const c = getDB().cands.find(z => z.id === id);
+  return recruitmentApi.offerLetterPdf(id).then(r => saveResponse(r, `Offer-letter-${c.name.replace(/\W+/g, '-')}.pdf`)).catch(err => toast(errorText(err)));
 }
 
 // approve or reject (with a reason) a manpower requisition (Admin)

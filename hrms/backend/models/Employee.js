@@ -21,6 +21,14 @@ const noteSchema = new mongoose.Schema({
   by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   byName: str(100),
   date: { type: Date, default: Date.now },
+  // HR-021: edits never overwrite silently – each earlier text is kept in versions; a removed note is kept, marked deleted
+  editedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  editedByName: str(100),
+  editedAt: Date,
+  versions: { type: [new mongoose.Schema({ text: str(2000), by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, byName: str(100), at: Date }, { _id: false })], default: [] },
+  deletedAt: Date,
+  deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  deletedByName: str(100),
 });
 
 const employeeSchema = new mongoose.Schema(
@@ -50,6 +58,8 @@ const employeeSchema = new mongoose.Schema(
     noticeDays: { type: Number, min: 0, max: 180, default: 30 },
     ctc: { type: Number, min: 0, default: 0 },
     rehireEligible: { type: String, enum: ['Yes', 'No', null], default: null },
+    // HR-092: professional tax not deducted for this person, with the recorded reason (e.g. exempt by law); HR / Admin only
+    ptExempt: { reason: String, by: String, at: Date },
 
     // Personal (pan and aadhaar encrypted)
     personal: {

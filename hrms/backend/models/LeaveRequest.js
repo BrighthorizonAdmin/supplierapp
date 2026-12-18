@@ -12,18 +12,21 @@ const schema = new mongoose.Schema(
   {
     requestId: { type: String, required: true, unique: true }, // LV101
     employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true, index: true },
-    type: { type: String, required: true, enum: TYPES },
+    type: { type: String, required: true, maxlength: 60 }, // one of TYPES or a type in the leave policy (checked when applying, HR-065)
     from: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     to: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     days: { type: Number, required: true, min: 0.5 },
     halfDay: { type: Boolean, default: false },
     reason: { type: String, required: true, trim: true, maxlength: 1000 },
     status: { type: String, enum: STATUSES, default: 'Pending', index: true },
-    managerDecision: { ...decision, outcome: { type: String, enum: ['Approved', 'Rejected'] } },
+    managerDecision: { ...decision, outcome: { type: String, enum: ['Approved', 'Rejected'] }, onBehalfOf: String }, // HR-059: a delegate's step names who they stood in for
     hrDecision: { ...decision, outcome: { type: String, enum: ['Approved', 'Rejected'] } },
     attachment: { storageName: String, originalName: String, mimeType: String, size: Number, sha256: String },
     cancelledBy: String, cancelReason: String,
     history: [{ _id: false, at: { type: Date, default: Date.now }, by: String, action: String }],
+    recordedBy: String, // HR-057: recorded by HR/Admin for the employee (already approved)
+    // HR-057: approved on days locked for payroll; payroll settles the difference as an arrears adjustment
+    arrears: { _id: false, open: Boolean, at: Date, by: String, reason: String, lock: String, settledAt: Date, settledBy: String, note: String },
   },
   { timestamps: true, collection: 'leave_requests' }
 );

@@ -54,7 +54,7 @@ export default function CareersPage() {
             <div key={j.id} className="panel p-5" data-job={j.id}>
               <div className="flex flex-wrap items-start gap-3">
                 <div className="flex-1 min-w-0"><h2 className="font-display text-[16px] font-semibold">{j.title}</h2>
-                  <div className="text-[12.5px] text-muted mt-0.5 flex flex-wrap gap-x-3"><span className="inline-flex items-center gap-1"><Icon name="briefcase" className="w-3.5 h-3.5" />{j.department}</span><span className="inline-flex items-center gap-1"><Icon name="map-pin" className="w-3.5 h-3.5" />{j.location}</span>{j.openings ? <span>{j.openings} opening{j.openings === 1 ? '' : 's'}</span> : null}{j.band ? <span>{j.band}</span> : null}</div></div>
+                  <div className="text-[12.5px] text-muted mt-0.5 flex flex-wrap gap-x-3"><span className="inline-flex items-center gap-1"><Icon name="briefcase" className="w-3.5 h-3.5" />{j.department}</span><span className="inline-flex items-center gap-1"><Icon name="map-pin" className="w-3.5 h-3.5" />{j.location}</span>{j.openings ? <span>{j.openings} opening{j.openings === 1 ? '' : 's'}</span> : null}</div></div>
                 {d.open && d.siteKey ? <button type="button" className="btn btn-p" onClick={() => setPick(pick === j.id ? null : j.id)}>{pick === j.id ? 'Close' : 'Apply'}</button> : <span className="text-[12px] text-muted">Applications open soon</span>}
               </div>
               {j.description ? <p className="text-[13px] mt-3 whitespace-pre-wrap">{j.description}</p> : null}
@@ -89,7 +89,7 @@ function ApplyForm({ job, siteKey, onDone }) {
   return (
     <form onSubmit={send} className="mt-4 pt-4 border-t border-line grid sm:grid-cols-2 gap-3">
       {fld('name', 'Full name', { required: true, minLength: 2, maxLength: 100, autoComplete: 'name' })}
-      {fld('phone', 'Mobile', { required: true, type: 'tel', pattern: '[0-9+ ()-]{10,20}', title: 'A 10-digit mobile number', autoComplete: 'tel' })}
+      {fld('phone', 'Mobile', { required: true, type: 'tel', pattern: '[0-9+ \\(\\)\\-]{10,20}' /* HR-097: escaped, or Chrome (v-flag patterns) rejects it and the form cannot be sent */, title: 'A 10-digit mobile number', autoComplete: 'tel' })}
       {fld('email', 'Email', { required: true, type: 'email', autoComplete: 'email' })}
       {fld('experience', 'Experience (years)', { type: 'number', min: 0, max: 60, step: 0.5, defaultValue: 0 })}
       {fld('expectedCtc', 'Expected CTC (₹ a year)', { type: 'number', min: 0, step: 10000 })}

@@ -18,6 +18,7 @@ const S = require('../services/employeeService');
 const { getSecurity } = require('../services/security');
 const { revokeSession, revokeAllForUser } = require('../services/session');
 const { sendNotice } = require('../services/notify');
+const { loginStaysOff } = require('../services/userInvite');
 const { clearCache } = require('../middleware/moduleGate');
 const { ROLES, MODULES } = require('../config/permissions');
 
@@ -113,12 +114,47 @@ exports.setRole = async (req, res) => {
   ok(res, { message: `${u.name} is now ${role}. Their open sessions were ended.` });
 };
 
+/**
+ * PUT /api/access/users/:userId/employee { employeeId } – links a login to an employee record, moves it, or removes the link (null).
+ * The link decides whose profile, leave and payslips the person sees and that they cannot approve their own requests, so nobody
+ * changes their own, and the person is signed out to start again with the right record.
+ */
+exports.setEmployee = async (req, res) => {
+  const u = await loadUser(req, res); if (!u) return;
+  if (u._id.equals(req.user._id)) return T.fail(res, 403, 'You cannot change your own link. Ask another Admin.');
+  const v = (req.body || {}).employeeId;
+  if (v !== null && !(typeof v === 'string' && T.EMP_ID_RX.test(v.trim().toUpperCase()))) return T.bad(res, [['employeeId', 'Choose an employee, or null to remove the link']]);
+  const was = await Employee.findOne({ user: u._id }, 'employeeId name').lean(), emp = v === null ? null : await Employee.findOne({ employeeId: v.trim().toUpperCase() }, 'employeeId name user isActive status').lean();
+  if (v !== null) {
+    if (!emp) return T.bad(res, [['employeeId', 'Employee not found']]);
+    if (was && was._id.equals(emp._id)) return ok(res, { message: 'Nothing changed' });
+    if (emp.isActive === false || emp.status === 'Exited') return T.fail(res, 409, `${emp.name} is ${emp.status === 'Exited' ? 'no longer with the company' : 'deactivated'}.`);
+    if (emp.user) return T.fail(res, 409, `${emp.name} already has a login. Remove that link first.`);
+  } else if (!was) return ok(res, { message: 'Nothing changed' });
+  if (was) await Employee.updateOne({ _id: was._id, user: u._id }, { $unset: { user: 1 } });
+  if (emp) {
+    let done = null;
+    try { done = await Employee.updateOne({ _id: emp._id, user: null }, { $set: { user: u._id } }); } catch (e) { if (e.code !== 11000) throw e; }
+    if (!done || !done.modifiedCount) { // someone else linked one of the two just now: put the old link back
+      if (was) await Employee.updateOne({ _id: was._id, user: null }, { $set: { user: u._id } }).catch(() => {});
+      return T.fail(res, 409, 'This link was changed by someone else just now. Reload and try again.');
+    }
+  }
+  // the login keeps a copy of the employee ID (unique): clear an old copy elsewhere, then follow the link
+  if (emp) await User.updateMany({ _id: { $ne: u._id }, employeeId: emp.employeeId }, { $unset: { employeeId: 1 } });
+  await User.updateOne({ _id: u._id }, emp ? { $set: { employeeId: emp.employeeId } } : { $unset: { employeeId: 1 } });
+  await revokeAllForUser(u._id, 'employee link changed');
+  await S.audit(req, 'Access', `${emp ? `Linked the login ${u.email} to ${emp.name} (${emp.employeeId})` : `Removed the link of the login ${u.email}`}${was ? `; it was linked to ${was.name} (${was.employeeId})` : ''}`, u.email, ['employee']);
+  ok(res, { message: emp ? `${u.name}'s login is now linked to ${emp.name} (${emp.employeeId}). They have to sign in again.` : `${u.name}'s login is no longer linked to an employee` });
+};
+
 /** POST /api/access/users/:userId/deactivate | activate */
 exports.setActive = active => async (req, res) => {
   const u = await loadUser(req, res); if (!u) return;
   if (u._id.equals(req.user._id)) return T.fail(res, 409, 'You cannot deactivate your own login.');
   if (!active && u.role === 'ADMIN' && u.isActive && (await activeAdmins()) <= 1) return T.fail(res, 409, 'This is the last active Admin.');
   if (u.isActive === active) return ok(res, { message: `${u.name} is already ${active ? 'active' : 'deactivated'}` });
+  if (active) { const why = await loginStaysOff(u._id); if (why) return T.fail(res, 409, why); } // HRM-002
   u.isActive = active; await u.save();
   if (!active) await revokeAllForUser(u._id, 'account deactivated');
   await S.audit(req, 'Access', `${active ? 'Activated' : 'Deactivated'} the login of ${u.name}${active ? '' : ' (signed out everywhere)'}`, u.email);

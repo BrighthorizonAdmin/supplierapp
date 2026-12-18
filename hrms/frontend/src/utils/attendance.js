@@ -28,9 +28,11 @@ export function corrStep(c) {
 }
 
 // a fixed holiday on that day in the person's state list (their office's state) and for their department
+// HRM-009: a holiday limited to some branches applies only there (no branches = every office of the state)
+export const atOffice = (h, office) => !(h.offices && h.offices.length) || !office || h.offices.some(o => o.toLowerCase() === String(office).toLowerCase());
 export const holidayOn = (iso, name = getUser().name) => {
   const e = empByName(name) || {}, st = stateOfEmp(e);
-  return getDB().holidays.find(h => h.date === iso && h.type !== 'Optional' && (!st || h.state === st) && (!h.dept || h.dept === 'All departments' || h.dept === e.dep));
+  return getDB().holidays.find(h => h.date === iso && h.type !== 'Optional' && (!st || h.state === st) && (!h.dept || h.dept === 'All departments' || h.dept === e.dep) && atOffice(h, e.loc));
 };
 
 // Check-in and check-out times can only be changed by the Super Admin, or the HR Manager for someone else.
@@ -43,13 +45,26 @@ export const attFlags = a => {
   const sh = shiftOf(empByName(a.name)) || {};
   const late = sh.start && a.in ? toMin(a.in) - toMin(sh.start) : 0, early = sh.end && a.out ? toMin(sh.end) - toMin(a.out) : 0;
   const worked = a.worked || (a.in && a.out ? toMin(a.out) - toMin(a.in) - (a.brk || 0) : 0);
-  return { late: late > (sh.grace || 0) ? late : a.status === 'Late' ? Math.max(late, 1) : 0, early: early > 0 ? early : 0, worked };
+  const overBreak = sh.breakMinutes > 0 && (a.brk || 0) > sh.breakMinutes ? a.brk - sh.breakMinutes : 0; // HR-068
+  return { late: late > (sh.grace || 0) ? late : a.status === 'Late' ? Math.max(late, 1) : 0, early: early > 0 ? early : 0, worked, overBreak };
 };
-export const attLocked = iso => { const L = getDB().settings.attLock; if (!L) return false; return iso.slice(0, 7) < L.slice(0, 7) || (iso.slice(0, 7) === L.slice(0, 7) && TODAY > L); };
-export const otDetected = a => { const sh = shiftOf(empByName(a.name)); const m = toMin(a.out) - toMin(sh.end); return m >= (getDB().settings.otMin || 30) ? Math.round(m / 30) / 2 : 0; };
+// HR-051: same rule as the server (services/attLock.js): days up to a month's cut-off lock once it has passed; the days after
+// it stay open until the next month's cut-off passes. The server also locks a month once its payroll has started.
+export const attLocked = iso => {
+  const I = getDB().settings.attLockInfo || {}, C = I.cutoffs || {}, L = I.legacyLockDate || '', ym = iso.slice(0, 7);
+  if (L && ym < L.slice(0, 7)) return true;
+  const mine = C[ym];
+  if (mine && iso <= mine) return TODAY > mine;
+  const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 1), next = C[`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`];
+  if (next) return TODAY > next;
+  const keys = Object.keys(C).sort(); return !!keys.length && ym < keys[0] && TODAY > C[keys[0]];
+};
+// HRM-005: a weekly off or holiday earns comp-off (the server decides again); there all the hours worked count
+export const isOffDay = (iso, name) => { const sh = shiftOf(empByName(name)), d = new Date(iso + 'T00:00').getDay(); return d === 0 || (d === 6 && !!sh && sh.days === 'Mon–Fri') || !!holidayOn(iso, name); };
+export const otDetected = a => { if (isOffDay(a.date, a.name)) { const h = Math.min(12, Math.floor((a.worked || 0) / 30) / 2); return h >= 4 ? h : 0; } const sh = shiftOf(empByName(a.name)); const m = toMin(a.out) - toMin(sh.end); return m >= (getDB().settings.otMin || 30) ? Math.round(m / 30) / 2 : 0; };
 
 // Punching and changing times happen on the server: POST /api/attendance/punch and PUT /api/attendance/records.
 
-const attCSV = list => [['Employee', 'Date', 'Check-in', 'Check-out', 'Break (min)', 'Worked (min)', 'Late (min)', 'Early departure (min)'], ...list.map(a => { const f = attFlags(a); return [a.name, a.date, a.in, a.out, a.brk || 0, f.worked, f.late, f.early]; })];
+const attCSV = list => [['Employee', 'Date', 'Check-in', 'Check-out', 'Break (min)', 'Worked (min)', 'Late (min)', 'Early departure (min)', 'Over break (min)'], ...list.map(a => { const f = attFlags(a); return [a.name, a.date, a.in, a.out, a.brk || 0, f.worked, f.late, f.early, f.overBreak]; })];
 export const exportAttendance = () => downloadCSV('attendance-report.csv', attCSV(getDB().attLog.filter(a => inScope(a.name)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))));
 export const exportMyAttendance = () => downloadCSV('my-attendance.csv', attCSV(getDB().attLog.filter(a => a.name === getUser().name).sort((a, b) => a.date.localeCompare(b.date))));

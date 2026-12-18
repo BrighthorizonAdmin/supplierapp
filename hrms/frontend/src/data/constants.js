@@ -29,10 +29,10 @@ export const ROLE_TO_SERVER = { admin: 'ADMIN', hr: 'HR', manager: 'MANAGER', em
 // Leave entitlement: the same values as backend/config/leavePolicy.js (days a year, days used before the system started).
 // carry and docAfter are shown in the policy popup; the backend does not enforce them yet.
 export const LEAVE_POLICY = [
-  { t: 'Casual leave', days: 12, base: 5, carry: 0, docAfter: 0 },
-  { t: 'Sick leave', days: 7, base: 3, carry: 0, docAfter: 2 },
-  { t: 'Earned leave', days: 15, base: 5.5, carry: 30, docAfter: 0 },
-  { t: 'Comp-off', days: 1, base: 0, carry: 0, docAfter: 0 },
+  { t: 'Casual leave', days: 12, base: 0, carry: 0, docAfter: 0 },
+  { t: 'Sick leave', days: 7, base: 0, carry: 0, docAfter: 2 },
+  { t: 'Earned leave', days: 15, base: 0, carry: 30, docAfter: 0 },
+  { t: 'Comp-off', days: 0, expires: 90, base: 0, carry: 0, docAfter: 0 },
   { t: 'Optional holiday', days: 2, base: 0, carry: 0, docAfter: 0 }
 ];
 // Leave types the backend accepts (backend/models/LeaveRequest.js)
@@ -47,7 +47,7 @@ export const AVC = ['blue', 'indigo', 'orange', 'pink', 'green', 'teal', 'purple
 export const HR_NAV = [
   { s: 'Overview', i: [['hr-dashboard', 'Dashboard', 'layout-dashboard'], ['hr-me', 'My workspace', 'circle-user'], ['hr-reports', 'Reports', 'bar-chart-3']] },
   { s: 'People', i: [['hr-employees', 'Employees', 'users'], ['hr-org', 'Org chart', 'network'], ['hr-docs', 'Documents', 'folder-lock'], ['hr-assets', 'Assets', 'laptop']] },
-  { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane'], ['hr-timesheets', 'Timesheets', 'timer'], ['hr-shifts', 'Shifts', 'calendar-clock'], ['hr-holidays', 'Holidays', 'calendar-days']] },
+  { s: 'Time', i: [['hr-attendance', 'Attendance', 'clock'], ['hr-leave', 'Leave', 'plane'], ['hr-timesheets', 'Timesheets', 'timer'], ['hr-shifts', 'Shifts', 'calendar-clock'], ['hr-biometric', 'Biometric devices', 'fingerprint'], ['hr-holidays', 'Holidays', 'calendar-days']] },
   { s: 'Pay', i: [['hr-payroll', 'Payroll', 'wallet'], ['hr-claims', 'Reimbursements', 'receipt'], ['hr-tax', 'Income tax', 'receipt-indian-rupee']] },
   { s: 'Talent', i: [['hr-recruit', 'Recruitment', 'briefcase'], ['hr-onboard', 'Onboarding', 'user-plus'], ['hr-tasks', 'Tasks', 'list-checks'], ['hr-perf', 'Performance', 'target'], ['hr-exit', 'Resignation', 'door-open']] },
   { s: 'Engage', i: [['hr-announce', 'Announcements', 'megaphone'], ['hr-helpdesk', 'Helpdesk', 'life-buoy'], ['hr-policies', 'Handbook & policies', 'book-open']] },
@@ -70,11 +70,11 @@ export const HR_ACCESS = {
   'hr-exit': ['employee'],
   'hr-dashboard': ['admin', 'hr', 'manager'], 'hr-employees': ['admin', 'hr', 'manager'], 'hr-attendance': ['admin', 'hr', 'manager'],
   'hr-payroll': ['admin', 'hr'], 'admin-access': ['admin'], 'hr-recruit': ['admin', 'hr', 'manager'], 'hr-onboard': ['admin', 'hr', 'manager'], 'hr-assets': ['admin', 'hr'], 'hr-reports': ['admin', 'hr'],
-  'hr-data': ['admin', 'hr'], 'hr-settings': ['admin', 'hr'], 'hr-audit': ['admin']
+  'hr-data': ['admin', 'hr'], 'hr-settings': ['admin', 'hr'], 'hr-audit': ['admin'], 'hr-biometric': ['admin', 'hr']
 };
 export const TITLES = {
   'hr-dashboard': 'Dashboard', 'hr-employees': 'Employees', 'hr-org': 'Org chart', 'hr-attendance': 'Attendance', 'hr-leave': 'Leave',
-  'hr-holidays': 'Holidays', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-claims': 'Reimbursements', 'hr-onboard': 'Onboarding', 'hr-assets': 'Assets', 'hr-reports': 'Reports', 'hr-docs': 'Documents',
+  'hr-holidays': 'Holidays', 'hr-biometric': 'Biometric devices', 'hr-payroll': 'Payroll', 'hr-me': 'My workspace', 'hr-shifts': 'Shifts', 'hr-claims': 'Reimbursements', 'hr-onboard': 'Onboarding', 'hr-assets': 'Assets', 'hr-reports': 'Reports', 'hr-docs': 'Documents',
   'hr-announce': 'Announcements', 'hr-helpdesk': 'Helpdesk', 'admin-access': 'Users & access',
   'hr-recruit': 'Recruitment',
   'hr-exit': 'Resignation', 'hr-data': 'Data & security', 'hr-settings': 'Settings', 'hr-tasks': 'Tasks', 'hr-timesheets': 'Timesheets',

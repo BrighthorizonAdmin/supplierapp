@@ -22,6 +22,9 @@ export const authApi = {
 export const employeesApi = {
   sync: () => api.get('/employees/sync'),
   list: query => api.get('/employees', query),
+  orgTree: query => api.get('/employees/org-tree', query), // HR-029: the company reporting tree, built on the server
+  // HR-018: the filtered list as CSV, made and audit-logged by the server
+  exportCsv: query => request('GET', '/employees/export?' + new URLSearchParams(Object.entries(query || {}).filter(([, v]) => v !== '' && v != null && v !== 'All')).toString(), undefined, { raw: true }),
   get: id => api.get(`/employees/${enc(id)}`),
   me: () => api.get('/employees/me'),
   meta: () => api.get('/employees/meta'),
@@ -32,9 +35,11 @@ export const employeesApi = {
   history: id => api.get(`/employees/${enc(id)}/history`),
   change: (id, body) => api.post(`/employees/${enc(id)}/changes`, body),
   salaryRevision: (id, body) => api.post(`/employees/${enc(id)}/salary-revisions`, body),
-  salaryStructure: (id, body) => api.put(`/employees/${enc(id)}/salary-structure`, body),   // { basicPct, hraPct, conv, allow: [[name, amt]] }
+  salaryStructure: (id, body) => api.put(`/employees/${enc(id)}/salary-structure`, body),
+  resetSalaryStructure: id => api.delete(`/employees/${enc(id)}/salary-structure`),           // HR-079: back to the company split   // { basicPct, hraPct, conv, allow: [[name, amt]] }
   leavePolicy: (id, overrides, note) => api.put(`/employees/${enc(id)}/leave-policy`, { overrides, note }),
   addNote: (id, text) => api.post(`/employees/${enc(id)}/notes`, { text }),
+  editNote: (id, noteId, text) => api.put(`/employees/${enc(id)}/notes/${enc(noteId)}`, { text }), // HR-021: the earlier text is kept
   deleteNote: (id, noteId) => api.del(`/employees/${enc(id)}/notes/${enc(noteId)}`),
   probation: (id, dec, note) => api.post(`/employees/${enc(id)}/probation`, { dec, note }),
   bulk: body => api.post('/employees/bulk', body),
@@ -44,6 +49,13 @@ export const employeesApi = {
   requestCorrection: (id, formData) => request('POST', `/employees/${enc(id)}/corrections`, formData),
   documents: id => api.get(`/employees/${enc(id)}/documents`),
   uploadDocument: (id, formData) => request('POST', `/employees/${enc(id)}/documents`, formData),
+};
+
+/* /api/document-requests (HR-032): HR asks an employee for a document; the employee uploads against it */
+export const docRequestsApi = {
+  list: status => api.get('/document-requests', status ? { status } : undefined),
+  create: (empId, body) => api.post(`/employees/${enc(empId)}/document-requests`, body),
+  cancel: (id, reason) => api.post(`/document-requests/${enc(id)}/cancel`, { reason }),
 };
 
 export const documentsApi = {
@@ -59,7 +71,9 @@ export const policiesApi = {
   create: formData => request('POST', '/policies', formData),                           // HR, Admin
   newVersion: (id, formData) => request('POST', `/policies/${enc(id)}/versions`, formData),
   download: id => request('GET', `/policies/${enc(id)}/download`, undefined, { raw: true }),
-  acknowledge: id => api.post(`/policies/${enc(id)}/acknowledge`),
+  acknowledge: (id, body) => api.post(`/policies/${enc(id)}/acknowledge`, body),        // HR-109: { version, name, agree } after opening it
+  downloadVersion: (id, v) => request('GET', `/policies/${enc(id)}/versions/${enc(v)}/download`, undefined, { raw: true }), // HR, Admin
+  acknowledgementsCsv: id => request('GET', `/policies/${enc(id)}/acknowledgements`, undefined, { raw: true, query: { format: 'csv' } }), // HR, Admin
   remind: id => api.post(`/policies/${enc(id)}/remind`),                                // HR, Admin
   remove: id => api.del(`/policies/${enc(id)}`),
 };
@@ -68,22 +82,28 @@ export const correctionsApi = {
   list: () => api.get('/corrections'),
   approve: reqId => api.post(`/corrections/${enc(reqId)}/approve`),
   reject: (reqId, reason) => api.post(`/corrections/${enc(reqId)}/reject`, { reason }),
+  full: reqId => api.get(`/corrections/${enc(reqId)}/full`), // HR-022: HR, Admin; every view is logged
 };
 
 export const exitsApi = {
   get: exitId => api.get(`/exits/${enc(exitId)}`),
+  letter: (exitId, kind) => request('GET', `/exits/${enc(exitId)}/letter/${kind}`, undefined, { raw: true }), // HR-043: PDF from the server
   checklist: (exitId, index, done) => api.patch(`/exits/${enc(exitId)}/checklist/${index}`, { done }),
-  action: (exitId, action) => api.post(`/exits/${enc(exitId)}/${action}`),
+  action: (exitId, action, body) => api.post(`/exits/${enc(exitId)}/${action}`, body), // HR-042: approve sends { rehire }
   resign: body => api.post('/exits/resign', body),
   withdrawMine: exitId => api.post(`/exits/${enc(exitId)}/withdraw-mine`),
   fnfEstimate: exitId => api.get(`/exits/${enc(exitId)}/fnf-estimate`),                 // HR, Admin
-  fnf: (exitId, amount, status) => api.put(`/exits/${enc(exitId)}/fnf`, { amount, status }), // HR, Admin; Paid: Admin
+  fnf: (exitId, amount, status, reason) => api.put(`/exits/${enc(exitId)}/fnf`, { amount, status, reason }), // HR, Admin; Paid: Admin. HR-087: amount < 0 = employee owes; reason when it differs from the estimate
+  fnfStatement: exitId => request('GET', `/exits/${enc(exitId)}/fnf-statement`, undefined, { raw: true }), // HR-087: PDF (HR, Admin; the person once paid)
+  recoverAsset: (exitId, tag, note) => api.post(`/exits/${enc(exitId)}/assets/${enc(tag)}/recover`, { note }), // HR-087
   changeLwd: (exitId, lwd, reason) => api.put(`/exits/${enc(exitId)}/lwd`, { lwd, reason }),   // HR, Admin; extension or earlier release
 };
 
 /* /api/audit-logs (Admin, read-only): ?area=&q=&from=&to=&limit= */
 export const auditApi = {
   list: query => api.get('/audit-logs', query),
+  // HR-133: CSV of every entry matching the filters (up to 50,000); the export is itself logged
+  exportCsv: query => request('GET', '/audit-logs/export', undefined, { raw: true, query }),
 };
 
 /* /api/manager (MANAGER: reporting tree; ADMIN and HR: everyone) */
@@ -92,7 +112,7 @@ export const managerApi = {
   orgChart: () => api.get('/manager/org-chart'),
   team: query => getAllPages('/manager/team', query),
   attendanceByDate: date => getAllPages('/manager/attendance', { date }),
-  attendanceSummary: month => api.get('/manager/attendance/summary', { month }),
+  attendanceSummary: (month, days) => api.get('/manager/attendance/summary', days ? { month, days: 1 } : { month }), // HR-050: days=1 adds one code per day
   attendanceRecords: (from, to, employeeId) => getAllPages('/manager/attendance/records', { from, to, employeeId }),
   corrections: query => getAllPages('/manager/attendance/corrections', query),
   approveCorrection: (id, comment) => api.post(`/manager/attendance/corrections/${enc(id)}/approve`, { comment }),
@@ -103,6 +123,7 @@ export const managerApi = {
   approveLeave: (id, comment) => api.post(`/manager/leaves/${enc(id)}/approve`, { comment }),
   rejectLeave: (id, comment) => api.post(`/manager/leaves/${enc(id)}/reject`, { comment }),
   timesheets: query => getAllPages('/manager/timesheets', query),
+  activity: query => api.get('/manager/timesheets/activity', query), // HR-055: { from, to, employeeId?, department? }
   approveEntry: (id, comment) => api.post(`/manager/timesheets/${enc(id)}/approve`, { comment }),
   rejectEntry: (id, comment) => api.post(`/manager/timesheets/${enc(id)}/reject`, { comment }),
   tasks: query => getAllPages('/manager/tasks', query),
@@ -119,9 +140,14 @@ export const managerApi = {
 };
 
 /* self-service: /api/leaves, /api/attendance, /api/worklogs, /api/tasks */
+/* /api/me (HR-013): everything on My workspace in one call */
+export const meApi = { workspace: month => api.get('/me/workspace', { month }) };
+
 export const leavesApi = {
   mine: () => api.get('/leaves/mine'),
   apply: body => api.post('/leaves', body),
+  preview: query => api.get('/leaves/preview', query),          // HR-057: days counted, balance left, locked days
+  record: body => api.post('/leaves/record', body),             // HR-057: HR/Admin record approved leave for an employee
   cancel: id => api.post(`/leaves/${enc(id)}/cancel`),
   all: query => getAllPages('/leaves', query),               // HR, Admin
   hrApprove: (id, comment) => api.post(`/leaves/${enc(id)}/hr-approve`, { comment }),
@@ -132,6 +158,7 @@ export const leavesApi = {
   attach: (id, formData) => request('PUT', `/leaves/${enc(id)}/attachment`, formData),
   hrCancel: (id, reason) => api.post(`/leaves/${enc(id)}/hr-cancel`, { reason }),       // HR, Admin
   policy: () => api.get('/leaves/policy'),
+  ledger: (year, empId) => api.get(empId ? `/leaves/ledger/${enc(empId)}` : '/leaves/ledger', { year }),   // HR-060
   setPolicy: items => api.put('/leaves/policy', { items }),                             // HR, Admin
   delegations: () => api.get('/leaves/delegations'),
   delegate: body => api.post('/leaves/delegations', body),
@@ -147,13 +174,16 @@ export const attendanceApi = {
   applyCorrection: (id, comment) => api.post(`/attendance/corrections/${enc(id)}/apply`, { comment }),   // HR, Admin
   hrRejectCorrection: (id, comment) => api.post(`/attendance/corrections/${enc(id)}/reject`, { comment }), // HR, Admin
   settings: () => api.get('/attendance/settings'),
-  setLock: date => api.put('/attendance/lock', { date }),                                      // HR, Admin
+  setLock: body => api.put('/attendance/lock', typeof body === 'string' ? { date: body } : body), // HR-051: { day } or { date }
+  arrears: status => api.get('/attendance/arrears', { status }),                                  // HR, Admin
+  settleArrears: (id, note) => api.post(`/attendance/arrears/${enc(id)}/settle`, { note }),                                      // HR, Admin
   today: () => api.get('/attendance/today'),
-  punch: action => api.post('/attendance/punch', { action }),                                  // in | break | out
+  punch: (action, location) => api.post('/attendance/punch', location ? { action, location } : { action }),                                  // in | break | out
   editTimes: body => api.put('/attendance/records', body),                                     // HR, Admin
   overtime: view => getAllPages('/attendance/overtime', { view }),                             // mine | team
   addOvertime: body => api.post('/attendance/overtime', body),
   approveOvertime: id => api.post(`/attendance/overtime/${enc(id)}/approve`),
+  overtimeReport: (month, department) => api.get('/attendance/overtime/report', department ? { month, department } : { month }), // HR-052
   rejectOvertime: (id, reason) => api.post(`/attendance/overtime/${enc(id)}/reject`, { reason }),
 };
 
@@ -166,6 +196,7 @@ export const worklogsApi = {
 
 /* /api/performance – own goals and self-review, review cycles, improvement plans, development actions */
 export const performanceApi = {
+  assignReviewer: (reviewId, employeeId) => api.put(`/performance/reviews/${enc(reviewId)}/reviewer`, { employeeId }), // HR-038: HR, Admin
   mine: () => api.get('/performance/mine'),
   selfReview: (cycle, rating, text) => api.put('/performance/self-review', { cycle, rating, text }),
   addGoal: body => api.post('/performance/goals', body),
@@ -212,10 +243,23 @@ export const reportsApi = {
   runSchedule: id => api.post(`/reports/schedules/${enc(id)}/run`),
   attendanceTrend: () => api.get('/reports/attendance-trend'),
   kpis: () => api.get('/reports/kpis'),
-  download: key => request('GET', `/reports/${enc(key)}.csv`, undefined, { raw: true }),
+  download: (key, month) => request('GET', `/reports/${enc(key)}.csv${month ? `?month=${enc(month)}` : ''}`, undefined, { raw: true }), // HR-052: overtime takes a month
+  rows: (key, query) => api.get(`/reports/${enc(key)}.json`, query),                       // HR-117: the report rows (JSON)
 };
 
 /* /api/assets – asset register (Admin), who holds what (HR), own assets and requests (everyone) */
+// HR-048: biometric devices (HR, Admin)
+export const biometricApi = {
+  list: () => api.get('/biometric/devices'),
+  create: body => api.post('/biometric/devices', body),
+  update: (id, body) => api.put(`/biometric/devices/${enc(id)}`, body),
+  rotateKey: id => api.post(`/biometric/devices/${enc(id)}/key`),
+  users: id => api.get(`/biometric/devices/${enc(id)}/users`),
+  setUser: (id, body) => api.put(`/biometric/devices/${enc(id)}/users`, body),
+  importFile: (id, formData) => request('POST', `/biometric/devices/${enc(id)}/import`, formData),
+  punches: query => api.get('/biometric/punches', query),
+};
+
 export const assetsApi = {
   list: query => getAllPages('/assets', query),                                // Admin
   mine: () => api.get('/assets/mine'),
@@ -246,6 +290,7 @@ export const publicOffersApi = {
   get: token => api.get(`/public/offers/${enc(token)}`, undefined, { auth: false }),
   accept: token => api.post(`/public/offers/${enc(token)}/accept`, {}, { auth: false }),
   decline: (token, reason) => api.post(`/public/offers/${enc(token)}/decline`, { reason }, { auth: false }),
+  letter: token => request('GET', `/public/offers/${enc(token)}/letter.pdf`, undefined, { raw: true, auth: false }), // HR-105: the candidate's letter
 };
 
 /* /api/claims – reimbursements */
@@ -259,6 +304,7 @@ export const claimsApi = {
   approve: (id, comment) => api.post(`/claims/${enc(id)}/approve`, { comment }),
   reject: (id, reason) => api.post(`/claims/${enc(id)}/reject`, { reason }),
   pay: (id, month) => api.post(`/claims/${enc(id)}/pay`, { month }),              // HR, Admin
+  payMonths: () => api.get('/claims/pay-months'),                               // HR-089: next payroll not frozen, and the one after
 };
 
 export const holidaysApi = {
@@ -278,6 +324,7 @@ export const officesApi = {
 /* /api/announcements */
 export const announcementsApi = {
   list: query => getAllPages('/announcements', query),
+  celebrations: () => api.get('/announcements/celebrations'),                   // HR-107: anniversaries and birthdays this week
   get: id => api.get(`/announcements/${enc(id)}`),
   create: body => api.post('/announcements', body),                            // HR, Admin
   update: (id, body) => api.put(`/announcements/${enc(id)}`, body),            // HR, Admin
@@ -296,6 +343,7 @@ export const helpdeskApi = {
   comment: (id, text) => api.post(`/helpdesk/tickets/${enc(id)}/comments`, { text }),
   setStatus: (id, status, comment) => api.post(`/helpdesk/tickets/${enc(id)}/status`, { status, comment }),
   assign: (id, assigneeId) => api.post(`/helpdesk/tickets/${enc(id)}/assign`, { assigneeId }),     // HR, Admin
+  setPriority: (id, priority, reason) => api.post(`/helpdesk/tickets/${enc(id)}/priority`, { priority, reason }), // HR-115: the queue's team
   assignees: queue => api.get('/helpdesk/assignees', { queue }),                                  // HR, Admin
 };
 
@@ -309,6 +357,9 @@ export const recruitmentApi = {
   updatePost: (id, body) => api.put(`/recruitment/jobs/${enc(id)}/post`, body),             // HR, Admin: { description?, channels?, published? }
   raiseRequisition: body => api.post('/recruitment/requisitions', body),
   approveRequisition: id => api.post(`/recruitment/requisitions/${enc(id)}/approve`),       // Admin
+  recordChannel: (id, body) => api.post(`/recruitment/jobs/${enc(id)}/post/channels`, body), // HR-096: { channel, postedOn, link }
+  removeChannel: (id, channel, body) => api.post(`/recruitment/jobs/${enc(id)}/post/channels/${enc(channel)}/remove`, body), // { removedOn, note }
+  decideOpenings: (id, decision, note) => api.post(`/recruitment/jobs/${enc(id)}/openings/${decision}`, { note }), // Admin: HR-094 increase in openings
   rejectRequisition: (id, reason) => api.post(`/recruitment/requisitions/${enc(id)}/reject`, { reason }), // Admin
   candidates: query => getAllPages('/recruitment/candidates', query),
   addCandidate: formData => request('POST', '/recruitment/candidates', formData),           // HR, Admin
@@ -316,33 +367,60 @@ export const recruitmentApi = {
   resume: id => request('GET', `/recruitment/candidates/${enc(id)}/resume`, undefined, { raw: true }),
   moveStage: (id, stage, reason) => api.post(`/recruitment/candidates/${enc(id)}/stage`, { stage, reason }), // HR, Admin
   scheduleInterview: (id, body) => api.post(`/recruitment/candidates/${enc(id)}/interviews`, body),       // HR, Admin
+  rescheduleInterview: (ivId, body) => api.put(`/recruitment/interviews/${enc(ivId)}`, body),             // HR-103: HR, Admin (before feedback)
+  cancelInterview: (ivId, reason) => api.post(`/recruitment/interviews/${enc(ivId)}/cancel`, { reason }), // HR-103: HR, Admin
+  interviewInvite: ivId => request('GET', `/recruitment/interviews/${enc(ivId)}/invite.ics`, undefined, { raw: true }), // HR-103: HR, Admin, the interviewer
   feedback: (interviewId, body) => api.post(`/recruitment/interviews/${enc(interviewId)}/feedback`, body),
   makeOffer: (id, body) => api.post(`/recruitment/candidates/${enc(id)}/offer`, body),       // HR, Admin
   declineOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/decline`),          // HR, Admin
   acceptOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/accept`),            // HR, Admin
   offerLink: id => api.post(`/recruitment/candidates/${enc(id)}/offer/link`),                // HR, Admin: new accept link (token)
-  addNote: (id, text) => api.post(`/recruitment/candidates/${enc(id)}/notes`, { text }),     // HR, Admin, hiring manager · PENDING on the server
+  reviseOffer: (id, body) => api.put(`/recruitment/candidates/${enc(id)}/offer`, body),         // HR-105: { ctc?, joiningDate?, reason } → new link
+  offerLetterPdf: id => request('GET', `/recruitment/candidates/${enc(id)}/offer/letter.pdf`, undefined, { raw: true }), // HR-105: server PDF
+  addNote: (id, text) => api.post(`/recruitment/candidates/${enc(id)}/notes`, { text }),     // HR-099: HR, Admin write; hiring manager reads
+  editNote: (id, noteId, text) => api.put(`/recruitment/candidates/${enc(id)}/notes/${enc(noteId)}`, { text }), // the author; earlier wording kept
+  withdrawNote: (id, noteId, reason) => api.post(`/recruitment/candidates/${enc(id)}/notes/${enc(noteId)}/withdraw`, { reason }), // the author
 };
 
 /* /api/payroll – HR and Admin run payroll (Finance approval, payment, bank file, settings: Admin); everyone their own payslips */
 export const payrollApi = {
+  lop: month => api.get('/payroll/lop', { month }), // HR-061: loss of pay by employee
   runs: () => api.get('/payroll/runs'),                                                      // HR, Admin
-  run: month => api.get(`/payroll/runs/${enc(month)}`),                                       // HR, Admin
+  run: month => api.get(`/payroll/runs/${enc(month)}`),
+  variance: (month, threshold) => api.get(`/payroll/runs/${enc(month)}/variance`, { threshold }), // HR-077                                       // HR, Admin
   start: month => api.post('/payroll/runs', { month }),                                       // HR, Admin
   addAdjustment: (month, body) => api.post(`/payroll/runs/${enc(month)}/adjustments`, body),  // HR, Admin
   removeAdjustment: (month, id) => api.del(`/payroll/runs/${enc(month)}/adjustments/${enc(id)}`),
+  tdsSuggestions: month => api.get(`/payroll/runs/${enc(month)}/tds-suggestions`),   // HR-085
+  acceptTds: (month, employeeIds, replaceManual) => api.post(`/payroll/runs/${enc(month)}/tds-suggestions/accept`, { employeeIds, replaceManual }),
   advance: (month, from) => api.post(`/payroll/runs/${enc(month)}/advance`, { from }),
   register: month => request('GET', `/payroll/runs/${enc(month)}/register`, undefined, { raw: true }),
-  bankFile: (month, released) => request('GET', `/payroll/runs/${enc(month)}/bank-file${released ? '?released=1' : ''}`, undefined, { raw: true }), // Admin; released: salaries released after payment
+  // HR-077: salary files for any bank
+  bankFormats: () => api.get('/payroll/bank-formats'),
+  addBankFormat: body => api.post('/payroll/bank-formats', body),                                   // Admin
+  saveBankSetup: (key, body) => api.put(`/payroll/bank-formats/${enc(key)}/setup`, body),           // Admin
+  validateBankFormat: (key, accepted, note) => api.post(`/payroll/bank-formats/${enc(key)}/validation`, { accepted, note }), // Admin
+  removeBankFormat: key => api.post(`/payroll/bank-formats/${enc(key)}/remove`),                    // Admin
+  salaryPreview: (month, format) => api.get(`/payroll/runs/${enc(month)}/salary-file`, { format }),
+  makeSalaryFile: (month, body) => api.post(`/payroll/runs/${enc(month)}/salary-file`, body),
+  salaryFiles: month => api.get(`/payroll/runs/${enc(month)}/salary-files`),
+  salaryFile: id => request('GET', `/payroll/salary-files/${enc(id)}/file`, undefined, { raw: true }),
+  cancelSalaryFile: (id, reason) => api.post(`/payroll/salary-files/${enc(id)}/cancel`, { reason, notUploaded: true }), // Admin
   hold: (month, employeeId, reason) => api.post(`/payroll/runs/${enc(month)}/holds`, { employeeId, reason }),            // HR, Admin
   release: (month, employeeId, reason) => api.post(`/payroll/runs/${enc(month)}/holds/${enc(employeeId)}/release`, { reason }),
   myPayslips: () => api.get('/payroll/payslips/mine'),
   payslip: (month, employeeId) => api.get(`/payroll/payslips/${enc(month)}/${enc(employeeId)}`),
+  payslipPdf: (month, employeeId) => request('GET', `/payroll/payslips/${enc(month)}/${enc(employeeId)}/pdf`, undefined, { raw: true }), // HRM-011
   loans: () => api.get('/payroll/loans'),                                                     // HR, Admin
   myLoans: () => api.get('/payroll/loans/mine'),
   createLoan: body => api.post('/payroll/loans', body),                                       // HR, Admin
+  changeEmi: (id, body) => api.put(`/payroll/loans/${enc(id)}/emi`, body),                   // HR-076
+  pauseLoan: (id, body) => api.post(`/payroll/loans/${enc(id)}/pause`, body),
+  closeLoan: (id, body) => api.post(`/payroll/loans/${enc(id)}/close`, body),
   settings: () => api.get('/payroll/settings'),                                               // HR, Admin
   saveSettings: body => api.put('/payroll/settings', body),                                   // Admin
+  ptGaps: () => api.get('/payroll/pt-gaps'),                                                  // HR-092: HR, Admin
+  setPtExemption: (employeeId, exempt, reason) => api.put(`/payroll/pt-exemptions/${enc(employeeId)}`, { exempt, reason }),
 };
 
 /* /api/security – Data & security (Admin; HR the overtime threshold); CSV import is under /api/employees/import */
@@ -373,6 +451,7 @@ export const accessApi = {
   invite: body => api.post('/access/users/invite', body),
   rename: (id, name) => api.put(`/access/users/${enc(id)}`, { name }),
   setRole: (id, role) => api.put(`/access/users/${enc(id)}/role`, { role }),
+  setEmployee: (id, employeeId) => api.put(`/access/users/${enc(id)}/employee`, { employeeId: employeeId || null }), // HRM-002
   setActive: (id, active) => api.post(`/access/users/${enc(id)}/${active ? 'activate' : 'deactivate'}`),
   remove: id => api.del(`/access/users/${enc(id)}`),
   activity: id => api.get(`/access/users/${enc(id)}/activity`),
@@ -404,13 +483,26 @@ export const careersApi = {
   apply: (jobId, formData) => request('POST', `/public/jobs/${enc(jobId)}/apply`, formData, { auth: false }),
 };
 
-/* /api/tax – income tax: regime, declarations, proofs, Form 16 (HR-084/085) · PENDING on the server, see hrms/docs/frontend-api-requests.md */
+/* /api/tax – income tax: regime, declarations, proofs, window, tax rules (HR-084); TDS projection and Form 16 (HR-085) */
 export const taxApi = {
   mine: () => api.get('/tax/mine'),                                                // { fy, regime, declarations, proofs, window, form16: [fy] }
   saveMine: body => api.put('/tax/mine', body),                                    // { regime, declarations }
   uploadProof: (section, formData) => request('POST', `/tax/mine/proofs/${enc(section)}`, formData),
-  form16: fy => request('GET', `/tax/mine/form16/${enc(fy)}`, undefined, { raw: true }),
+  form16: (fy, part = 'B') => request('GET', `/tax/mine/form16/${enc(fy)}?part=${enc(part)}`, undefined, { raw: true }), // HR-085: Part B / Form 130 or Part A
+  form16List: fy => api.get(`/tax/form16/${enc(fy)}`),                             // HR, Admin
+  issueForm16: (fy, employeeIds) => api.post(`/tax/form16/${enc(fy)}/issue`, employeeIds ? { employeeIds } : {}), // HR, Admin
+  uploadPartA: (employeeId, fy, formData) => request('POST', `/tax/employees/${enc(employeeId)}/form16/${enc(fy)}/part-a`, formData), // HR, Admin
+  employeeForm16: (employeeId, fy, part = 'B') => request('GET', `/tax/employees/${enc(employeeId)}/form16/${enc(fy)}?part=${enc(part)}`, undefined, { raw: true }), // HR, Admin (logged)
+  projection: (employeeId, month) => api.get('/tax/projection', { employeeId, month }), // HR, Admin
+  setPayrollTds: (fy, enabled, note) => api.put(`/tax/payroll-tds/${enc(fy)}`, { enabled, note }), // Admin; needs CA-confirmed rules
   employees: () => api.get('/tax/employees'),                                      // HR, Admin
   setWindow: body => api.put('/tax/window', body),                                 // HR, Admin: { open, closesOn }
-  verifyProof: (employeeId, section, status) => api.post(`/tax/employees/${enc(employeeId)}/proofs/${enc(section)}`, { status }), // HR, Admin
+  verifyProof: (employeeId, section, status, note) => api.post(`/tax/employees/${enc(employeeId)}/proofs/${enc(section)}`, { status, note }), // HR, Admin
+  proofFile: section => request('GET', `/tax/mine/proofs/${enc(section)}/file`, undefined, { raw: true }),
+  employeeProofFile: (employeeId, section) => request('GET', `/tax/employees/${enc(employeeId)}/proofs/${enc(section)}/file`, undefined, { raw: true }), // HR, Admin (logged)
+  setEmployerNps: (employeeId, amount) => api.put(`/tax/employees/${enc(employeeId)}/employer-nps`, { amount }), // HR, Admin (80CCD(2), if the company provides NPS)
+  rules: () => api.get('/tax/rules'),                                              // HR, Admin
+  saveRules: (fy, body) => api.put(`/tax/rules/${enc(fy)}`, body),                 // Admin: { rules, note } → a new Draft version
+  verifyRules: (fy, body) => api.post(`/tax/rules/${enc(fy)}/verify`, body),       // Admin: { confirmedBy, note }
+  withdrawRules: (fy, body) => api.post(`/tax/rules/${enc(fy)}/withdraw`, body),   // Admin: { note }
 };

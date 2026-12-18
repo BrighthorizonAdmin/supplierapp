@@ -23,15 +23,17 @@ exports.dashboard = async (req, res) => {
   const m = await T.me(req, res); if (!m) return;
   const ids = await T.teamIds(req);
   const today = T.today(), month = today.slice(0, 7), mStart = month + '-01', soon = T.addDays(today, 30);
-  const team = await Employee.find({ _id: { $in: ids }, isActive: true, status: { $ne: 'Exited' } }, 'employeeId name designation department dateOfJoining status photo').lean();
+  // HR-010: people who work here today (not before their joining day), with their office and shift for holidays and weekly offs
+  const team = await Employee.find({ _id: { $in: ids }, isActive: true, status: { $ne: 'Exited' }, $or: [{ dateOfJoining: null }, { dateOfJoining: { $lte: new Date(today + 'T23:59:59Z') } }] }, 'employeeId name designation department dateOfJoining status photo office shift').lean();
   const teamIdsActive = team.map(e => e._id);
   const byId = new Map(team.map(e => [String(e._id), e]));
 
-  const [attToday, leavesToday, pendingLeaves, pendingCorr, attMonth, tasks, recent] = await Promise.all([
+  const TI = require('./managerTimeController'), kinds = await TI.dayKinds(team, today, today);
+  const [attToday, leavesToday, openLeaves, openCorr, attMonth, tasks, recent] = await Promise.all([
     Attendance.find({ employee: { $in: teamIdsActive }, date: today }, 'employee status').lean(),
-    LeaveRequest.find({ employee: { $in: teamIdsActive }, status: { $in: ['Approved', 'Manager approved'] }, from: { $lte: today }, to: { $gte: today } }, 'employee').lean(),
-    LeaveRequest.countDocuments({ employee: { $in: teamIdsActive }, status: 'Pending' }),
-    AttendanceCorrection.countDocuments({ employee: { $in: teamIdsActive }, status: 'Pending', raisedBy: 'EMPLOYEE' }),
+    LeaveRequest.find({ employee: { $in: teamIdsActive }, status: 'Approved', from: { $lte: today }, to: { $gte: today } }, 'employee').lean(),
+    LeaveRequest.find({ employee: { $in: ids }, status: { $in: ['Pending', 'Manager approved'] } }, 'employee status').lean(),
+    AttendanceCorrection.find({ employee: { $in: ids }, status: { $in: ['Pending', 'Manager approved'] } }, 'employee status').lean(),
     Attendance.aggregate([{ $match: { employee: { $in: teamIdsActive }, date: { $gte: mStart, $lte: today } } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
     Task.find({ assignedTo: { $in: teamIdsActive }, assignedBy: m._id }, 'status due progress').lean(),
     AuditLog.find({ actor: req.user._id, area: { $in: ['Leave', 'Attendance', 'Tasks', 'Performance', 'Timesheets'] } }).sort({ createdAt: -1 }).limit(10).lean(),
@@ -39,14 +41,16 @@ exports.dashboard = async (req, res) => {
 
   const status = new Map(attToday.map(a => [String(a.employee), a.status]));
   const onLeave = new Set([...leavesToday.map(l => String(l.employee)), ...attToday.filter(a => a.status === 'On leave').map(a => String(a.employee))]);
-  let present = 0, absent = 0, late = 0, notMarked = 0;
+  let present = 0, absent = 0, late = 0, notMarked = 0, holiday = 0, weeklyOff = 0;
   for (const e of team) {
     const k = String(e._id), s = status.get(k);
     if (onLeave.has(k)) continue;
-    if (!s) notMarked++;
+    if (!s) { const kd = kinds.get(k)[today]; if (kd === 'hol') holiday++; else if (kd === 'off') weeklyOff++; else notMarked++; }
     else if (s === 'Absent') absent++;
     else if (['Present', 'Late', 'Half day'].includes(s)) { present++; if (s === 'Late') late++; }
   }
+  // what waits for this user's decision: the same rule as "To approve" on the Leave and Attendance screens
+  const [lvFlags, coFlags] = await Promise.all([TI.awaitingFlags(req, m, openLeaves), TI.awaitingFlags(req, m, openCorr)]), pendingLeaves = lvFlags.filter(Boolean).length, pendingCorr = coFlags.filter(Boolean).length;
   const monthSummary = Object.fromEntries(attMonth.map(a => [a._id, a.n]));
   const open = tasks.filter(t => !['Done', 'Cancelled'].includes(t.status));
   const taskStats = {
@@ -63,10 +67,16 @@ exports.dashboard = async (req, res) => {
     return { employeeId: e.employeeId, name: e.name, date: when, years: +when.slice(0, 4) - d.getUTCFullYear() };
   }).filter(a => a.date <= soon && a.years > 0).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 10);
 
+  // HR-010: headcount (a manager's own record counts too, as on the Employees page), payroll status and what is coming up
+  const D = require('../services/dashboard'), hr = ['ADMIN', 'HR'].includes(req.role);
+  const seen = await Employee.find({ _id: { $in: hr ? ids : [...ids, m._id] }, isActive: true, status: { $ne: 'Exited' } }, 'employeeId name department office status dateOfJoining probationMonths probationEnd' + (hr ? ' personal.dob' : '')).lean();
+  const [payroll, coming] = await Promise.all([D.payrollStatus(req), D.comingUp(req, seen, today)]);
+
   ok(res, {
     date: today,
+    headcount: D.headcount(seen), payroll, comingUp: coming,
     stats: {
-      teamSize: team.length, present, absent, onLeave: onLeave.size, late, notMarked,
+      teamSize: team.length, present, absent, onLeave: onLeave.size, late, notMarked, holiday, weeklyOff, pendingApprovals: pendingLeaves + pendingCorr,
       pendingLeaveApprovals: pendingLeaves, pendingAttendanceCorrections: pendingCorr,
     },
     attendanceSummary: { month, ...monthSummary },

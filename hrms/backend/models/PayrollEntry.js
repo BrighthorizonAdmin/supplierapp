@@ -15,6 +15,7 @@ const schema = new mongoose.Schema(
     employer: { esi: { type: Number, default: 0 } }, // employer contributions (not on the payslip; in the journal)
     absenceDates: [String], // dates counted as unauthorised absence (loss of pay)
     overtimeHours: { type: Number, default: 0 },
+    lopParts: { leave: Number, leaveIds: [String], absence: Number, manual: Number, notEmployed: Number }, // HR-061
   },
   { timestamps: true, collection: 'payroll_entries' }
 );

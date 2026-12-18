@@ -96,8 +96,10 @@ const weeklyOff = (shift, iso) => { const d = dow(iso); return d === 'Sun' || (s
 
 /** Active holidays that apply to an employee (their office's state and their department), optionally only non-optional ones. */
 function appliesTo(h, emp, state) {
-  return h.active && h.state === state && (!h.department || h.department === 'All departments' || h.department === emp.department);
+  return h.active && h.state === state && atOffice(h, emp.office) && (!h.department || h.department === 'All departments' || h.department === emp.department);
 }
+/** HRM-009: a holiday limited to some branches applies only there. */
+const atOffice = (h, office) => !(h.offices && h.offices.length) || h.offices.some(o => o.trim().toLowerCase() === String(office || '').trim().toLowerCase());
 
 /** Leave types counted in calendar days (statutory maternity leave runs on calendar days). */
 const CALENDAR_DAY_LEAVE = ['Maternity leave'];
@@ -123,6 +125,9 @@ async function workingDates(emp, from, to) {
 }
 
 /** Late if the check-in is after the shift start plus its grace period. */
+/** HR-068: break minutes beyond the shift's allowance (0 when the shift has no allowance). */
+const overBreak = (shift, breakMinutes) => (shift && shift.breakMinutes > 0 ? Math.max(0, (breakMinutes || 0) - shift.breakMinutes) : 0);
+
 function lateFor(shift, checkIn) {
   if (!shift || !checkIn) return false;
   return mins(checkIn) > mins(shift.start) + (shift.grace || 0);
@@ -139,4 +144,4 @@ async function noteShiftChange(req, emp, oldShift, byName) {
   await ShiftAssignment.updateOne({ employee: emp._id, from: today }, { $set: { shiftId: emp.shift, source: 'Individual', reason: 'Changed on the employee record', by: req.user._id, byName } }, { upsert: true });
 }
 
-module.exports = { noteShiftChange, dow, addDays, dates, mins, ensureShifts, ensureOffices, syncMasters, shiftMap, defaultShiftId, officeStates, stateOf, shiftsOn, shiftFor, weeklyOff, appliesTo, leaveDays, workingDates, lateFor, Holiday, Employee };
+module.exports = { noteShiftChange, dow, addDays, dates, mins, ensureShifts, ensureOffices, syncMasters, shiftMap, defaultShiftId, officeStates, stateOf, shiftsOn, shiftFor, weeklyOff, appliesTo, atOffice, leaveDays, workingDates, lateFor, overBreak, Holiday, Employee };

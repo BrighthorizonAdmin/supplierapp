@@ -18,6 +18,7 @@ announcements.use(protect, sanitize, writeLimiter, moduleGate('announcements', '
 announcements.get('/', a(A.list));
 announcements.post('/', HR, a(A.create));
 announcements.post('/read', a(A.markRead));
+announcements.get('/celebrations', a(A.celebrations));   // HR-107: anniversaries (colleagues) and birthdays (own; HR/Admin all)
 announcements.get('/:annId', a(A.getOne));
 announcements.put('/:annId', HR, a(A.update));
 announcements.delete('/:annId', HR, a(A.remove));

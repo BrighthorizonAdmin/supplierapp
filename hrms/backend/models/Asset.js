@@ -16,6 +16,8 @@ const schema = new mongoose.Schema(
     holder: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', default: null, index: true },
     since: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
     value: { type: Number, min: 0, default: 0 }, // replacement value (₹): deducted in the full and final settlement if not returned
+    // HR-087: not returned and recovered through the leaver's settlement (the asset is then retired)
+    recoveredInFnf: { exitId: String, employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, amount: Number, note: String, by: String, at: Date },
     warrantyUntil: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

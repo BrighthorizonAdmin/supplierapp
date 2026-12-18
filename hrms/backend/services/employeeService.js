@@ -109,12 +109,12 @@ function sendErrors(res, errors, status = 400) {
 }
 
 /** One employee as this viewer may see it. */
-async function serialize(req, emp, level) {
+async function serialize(req, emp, level, { maskIds = false } = {}) {
   const lv = level || (await accessLevel(req, emp));
   const names = emp.reportingManager ? await managerNames([emp.reportingManager]) : new Map();
   let linkedUser;
   if (lv === 'hr' && emp.user) { const u = await User.findById(emp.user, 'email role isActive').lean(); linkedUser = u ? { email: u.email, role: u.role, isActive: u.isActive } : null; }
-  return toClient(emp, lv, { managerName: names.get(String(emp.reportingManager)) || '—', linkedUser });
+  return toClient(emp, lv, { managerName: names.get(String(emp.reportingManager)) || '—', linkedUser, maskIds });
 }
 
 /** Removes pay amounts from a history line for people without pay access (same rule as the page). */

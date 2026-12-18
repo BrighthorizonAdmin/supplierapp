@@ -16,4 +16,13 @@ const auditSchema = new mongoose.Schema(
 );
 auditSchema.index({ createdAt: -1 });
 
-module.exports = mongoose.model('AuditLog', auditSchema);
+// HR-133: append-only. Entries are only ever created; any update, replace or delete through the model is refused.
+// (Direct database access is controlled by the MongoDB user's permissions, outside the app.)
+const refuse = function () { throw Object.assign(new Error('Audit log entries cannot be changed or removed.'), { status: 403 }); };
+auditSchema.pre(['updateOne', 'updateMany', 'findOneAndUpdate', 'findOneAndReplace', 'replaceOne', 'deleteOne', 'deleteMany', 'findOneAndDelete'], { document: false, query: true }, refuse);
+auditSchema.pre('deleteOne', { document: true, query: false }, refuse);
+auditSchema.pre('save', function () { if (!this.isNew) refuse(); });
+
+const AuditLog = mongoose.model('AuditLog', auditSchema);
+AuditLog.bulkWrite = async () => refuse();
+module.exports = AuditLog;

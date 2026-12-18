@@ -44,7 +44,7 @@ function out(t, req, full) {
   return {
     id: t.ticketId, category: t.category, queue: t.queue, queueLabel: QUEUE_LABEL[t.queue], priority: t.priority, subject: t.subject, status: t.status,
     raisedBy: t.raisedByName, assignee: t.assigneeName || '', assigneeId: t.assignee ? String(t.assignee) : '', createdAt: t.createdAt, created: t.createdAt.toLocaleDateString('en-CA'),
-    dueDate: t.dueDate, overdue: ACTIVE.includes(t.status) && t.dueDate < today, comments: t.thread.length, mine: isRaiser(t, req), assignedToMe: isAssignee(t, req),
+    dueDate: t.dueDate, overdue: ACTIVE.includes(t.status) && t.dueDate < today, escalated: !!t.escalatedAt && ACTIVE.includes(t.status), comments: t.thread.length, mine: isRaiser(t, req), assignedToMe: isAssignee(t, req),
     ...actions(t, req),
     ...(full ? { thread: t.thread.map(m => ({ who: m.name, at: m.at, text: m.text })), history: t.history.map(h => ({ at: h.at, by: h.by, action: h.action })) } : {}),
   };
@@ -95,7 +95,7 @@ exports.create = async (req, res) => {
   const ticketId = 'HR-' + String(await Counter.next('ticket', 0)).padStart(4, '0');
   await HelpdeskTicket.create({
     ticketId, raisedBy: req.user._id, raisedByEmployee: me ? me._id : undefined, raisedByName: by, category, queue, priority, subject,
-    dueDate: T.addDays(T.today(), SLA_DAYS[priority]), thread: [{ by: req.user._id, name: by, text: details }], history: [{ by, action: `Raised; sent to the ${QUEUE_LABEL[queue]}` }],
+    dueDate: T.addDays(T.today(), SLA_DAYS[priority]), slaFrom: T.today(), thread: [{ by: req.user._id, name: by, text: details }], history: [{ by, action: `Raised; sent to the ${QUEUE_LABEL[queue]}` }],
   });
   await S.audit(req, 'Helpdesk', `Raised ${ticketId} (${category}, ${priority})`, ticketId);
   await inbox.toRoles(queue === 'ADMIN' ? ['ADMIN'] : ['HR', 'ADMIN'], { icon: 'life-buoy', text: `New ${priority.toLowerCase()} priority request ${ticketId}: ${subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
@@ -141,6 +141,28 @@ exports.assign = async (req, res) => {
   ok(res, { message: `Assigned to ${u.name}` });
 };
 
+/**
+ * POST /api/helpdesk/tickets/:ticketId/priority { priority, reason } – HR-115 (decided 18 Dec 2026): the team handling the
+ * queue changes the priority; the resolve-by date is worked out again from the day the service level started (raised or
+ * reopened), the change is in the history and the person who raised it is told.
+ */
+exports.setPriority = async (req, res) => {
+  const t = await load(req, res); if (!t) return;
+  if (!managedQueues(req).includes(t.queue)) return T.fail(res, 403, 'Only the team that handles this queue can change its priority.');
+  if (!ACTIVE.includes(t.status)) return T.fail(res, 409, `A ${t.status.toLowerCase()} request keeps its priority. Reopen it first.`);
+  const b = req.body || {}, to = b.priority, reason = T.clean(b.reason, 300);
+  if (!SLA_DAYS[to]) return T.bad(res, [['priority', 'Priority must be Low, Medium or High']]);
+  if (reason.length < 3) return T.bad(res, [['reason', 'Say why the priority changes']]);
+  if (to === t.priority) return ok(res, { message: 'Nothing changed' });
+  const from = t.slaFrom || t.createdAt.toLocaleDateString('en-CA'), due = T.addDays(from, SLA_DAYS[to]), by = await S.actorName(req);
+  const done = await HelpdeskTicket.findOneAndUpdate({ _id: t._id, priority: t.priority, status: t.status },
+    { $set: { priority: to, dueDate: due, ...(due >= T.today() ? { escalatedAt: null } : {}) }, $push: { history: { by, action: `Priority ${t.priority} → ${to} (resolve by ${t.dueDate} → ${due}): ${reason}` } } }, { new: true });
+  if (!done) return T.fail(res, 409, 'Someone else changed this request just now. Refresh to see it.');
+  await S.audit(req, 'Helpdesk', `${t.ticketId} priority ${t.priority} → ${to}: ${reason}`, t.ticketId);
+  await inbox.toUsers([t.raisedBy, t.assignee], { icon: 'life-buoy', text: `${t.ticketId} is now ${to.toLowerCase()} priority (resolve by ${due}): ${reason}`, link: 'hr-helpdesk' }, { except: req.user._id });
+  ok(res, { message: `${t.ticketId}: ${to} priority, resolve by ${due}`, dueDate: due });
+};
+
 /** POST /api/helpdesk/tickets/:ticketId/status { status, comment? } – only the moves allowed for this person and this status */
 exports.setStatus = async (req, res) => {
   const t = await load(req, res); if (!t) return;
@@ -152,7 +174,8 @@ exports.setStatus = async (req, res) => {
   if (to === 'Resolved') set.resolvedAt = new Date();
   if (to === 'Closed') set.closedAt = new Date();
   // reopening restarts the service level
-  if ((to === 'Open' || to === 'In progress') && !ACTIVE.includes(t.status)) set.dueDate = T.addDays(T.today(), SLA_DAYS[t.priority]);
+  // HR-115: … and can be escalated again
+  if ((to === 'Open' || to === 'In progress') && !ACTIVE.includes(t.status)) Object.assign(set, { dueDate: T.addDays(T.today(), SLA_DAYS[t.priority]), slaFrom: T.today(), escalatedAt: null });
   const push = { history: { by, action: `Status ${t.status} → ${to}` } };
   if (comment) push.thread = { by: req.user._id, name: by, at: new Date(), text: comment };
   const done = await HelpdeskTicket.findOneAndUpdate({ _id: t._id, status: t.status }, { $set: set, $push: push }, { new: true });

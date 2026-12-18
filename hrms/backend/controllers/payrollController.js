@@ -2,7 +2,7 @@
  * Payroll, payslips, loans and payroll settings.
  *
  *   HR     start a month, lock attendance, add incentives/bonus/LOP/TDS, complete HR review, loans, payslips, register
- *   ADMIN  everything HR can do, plus Finance approval, marking salaries paid, the bank file and payroll settings
+ *   ADMIN  everything HR can do, plus Finance approval, marking salaries paid, bank formats and payroll settings
  *   Everyone (incl. MANAGER, EMPLOYEE)  their own payslips once salaries for the month are marked paid
  *
  * Pay is calculated only here (services/payrollCalc.js). At "Complete HR review" every employee's figures are frozen into
@@ -27,6 +27,9 @@ const { ADJ_TYPES } = PayrollRun;
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
 const STEPS = [['Lock attendance', 'Attendance locked'], ['Confirm incentives and bonuses', 'Incentives and bonuses confirmed'], ['Complete HR review', 'HR review done'], ['Approve as Finance', 'Finance approved'], ['Mark salaries paid', 'Salaries paid']];
 const MONTH_RX = /^\d{4}-(0[1-9]|1[0-2])$/;
+// HR-074 (decided 16 Dec 2026): once "Incentives and bonuses confirmed" (step 2) is done these are locked; LOP days and TDS stay open until HR review
+const BONUS_TYPES = ['Sales incentive', 'Performance bonus', 'Spot bonus', 'Arrears'];
+const BONUS_LOCKED = 'Incentives and bonuses are already confirmed for this payroll. Only loss-of-pay days and TDS can still change until HR review.';
 const thisMonth = () => T.today().slice(0, 7);
 const addMonth = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 const inr = n => '₹' + Math.round(Number(n)).toLocaleString('en-IN');
@@ -60,9 +63,9 @@ async function runDetail(r, req) {
   const admin = req.role === 'ADMIN';
   const next = r.step < 5 ? { step: r.step, label: STEPS[r.step][0], allowed: r.step < 3 || admin, waitingFor: r.step >= 3 && !admin ? 'Admin (Finance)' : '' } : null;
   return {
-    month: r.month, step: r.step, status: r.step >= 5 ? 'Paid' : r.step >= 3 ? 'Frozen' : 'Open', frozen: r.step >= 3, canAdjust: r.step <= 2, paidOn: r.paidOn || '',
+    month: r.month, step: r.step, status: r.step >= 5 ? 'Paid' : r.step >= 3 ? 'Frozen' : 'Open', frozen: r.step >= 3, canAdjust: r.step <= 2, bonusLocked: r.step >= 2, paidOn: r.paidOn || '',
     steps: STEPS.map(([todo, done], i) => ({ step: i, todo, done, completed: i < r.step, ...(r.steps.find(x => x.step === i) ? { by: r.steps.find(x => x.step === i).by, at: r.steps.find(x => x.step === i).at } : {}) })),
-    next, adjustments: r.adjustments.map(a => ({ id: String(a._id), ...T.person(dir.get(String(a.employee))), type: a.type, amount: a.amount, note: a.note || '', by: a.by })),
+    next, adjustments: r.adjustments.map(a => ({ id: String(a._id), ...T.person(dir.get(String(a.employee))), type: a.type, amount: a.amount, note: a.note || '', by: a.by, source: a.source || '' })),
     holds: (r.holds || []).map(h => ({ ...T.person(holdDir.get(String(h.employee))), reason: h.reason || '', by: h.by || '', at: h.at, released: !!h.releasedAt, releasedAt: h.releasedAt || null, releasedBy: h.releasedBy || '', releaseReason: h.releaseReason || '', afterPayment: !!h.releasedAfterPayment })),
     entries: entries.map(e => ({ ...entryOut(e), onHold: heldNow(r).has(String(e.employee)) })), excluded: (excluded || []).map(x => ({ name: x.name, employeeId: x.employeeId, reason: x.reason })), totals, journal: P.journal(entries), statutoryNotes: notes,
     settingsVerified: { pf: settings.pf.verified, pt: settings.pt.verified, overtime: !!(settings.overtime && settings.overtime.verified), esi: !!(settings.esi && settings.esi.verified) },
@@ -102,12 +105,46 @@ exports.startRun = async (req, res) => {
 /** GET /api/payroll/runs/:month (HR, Admin) */
 exports.getRun = async (req, res) => { const r = await loadRun(req, res); if (!r) return; ok(res, { item: await runDetail(r, req) }); };
 
+/**
+ * GET /api/payroll/runs/:month/variance?threshold=10 (HR, Admin) – HR-077: each person's gross and net against the previous month.
+ * Flags a change of threshold % or more (1–100, default 5, as the payroll screen used), people new this month and people paid last month but not now.
+ */
+exports.variance = async (req, res) => {
+  const r = await loadRun(req, res); if (!r) return;
+  const th = req.query.threshold === undefined ? 5 : Number(req.query.threshold);
+  if (!(th >= 1 && th <= 100)) return T.bad(res, [['threshold', 'Threshold: 1 to 100 per cent']]);
+  const [y, m] = r.month.split('-').map(Number), prevMonth = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+  const prevRun = await PayrollRun.findOne({ month: prevMonth });
+  if (!prevRun) return ok(res, { month: r.month, previous: prevMonth, threshold: th, available: false, message: `No payroll for ${prevMonth} to compare with.`, items: [], flagged: 0 });
+  const [cur, prev] = await Promise.all([runDetail(r, req), runDetail(prevRun, req)]);
+  const pm = new Map(prev.entries.map(e => [e.employeeId, e])), cm = new Map(cur.entries.map(e => [e.employeeId, e]));
+  const pct = (a, b) => (b ? Math.round(((a - b) / b) * 1000) / 10 : null);
+  const items = [];
+  for (const e of cur.entries) {
+    const p = pm.get(e.employeeId);
+    if (!p) { items.push({ employeeId: e.employeeId, name: e.name, department: e.department, gross: e.gross, net: e.net, prevGross: null, prevNet: null, grossPct: null, netPct: null, lopDays: e.lopDays, prevLopDays: null, flagged: true, reasons: ['New this month'] }); continue; }
+    const g = pct(e.gross, p.gross), n = pct(e.net, p.net), reasons = [];
+    if (g !== null && Math.abs(g) >= th) reasons.push(`Gross ${g > 0 ? '+' : ''}${g}%`);
+    if (n !== null && Math.abs(n) >= th) reasons.push(`Net ${n > 0 ? '+' : ''}${n}%`);
+    if ((p.gross === 0) !== (e.gross === 0)) reasons.push(e.gross === 0 ? 'Nothing paid this month' : 'Paid again this month');
+    if (reasons.length && (e.lopDays || 0) !== (p.lopDays || 0)) reasons.push(`LOP days ${p.lopDays || 0} → ${e.lopDays || 0}`);
+    items.push({ employeeId: e.employeeId, name: e.name, department: e.department, gross: e.gross, net: e.net, prevGross: p.gross, prevNet: p.net, grossPct: g, netPct: n, lopDays: e.lopDays, prevLopDays: p.lopDays, flagged: reasons.length > 0, reasons });
+  }
+  for (const p of prev.entries) if (!cm.has(p.employeeId)) items.push({ employeeId: p.employeeId, name: p.name, department: p.department, gross: null, net: null, prevGross: p.gross, prevNet: p.net, grossPct: null, netPct: null, lopDays: null, prevLopDays: p.lopDays, flagged: true, reasons: ['Paid last month, not in this payroll'] });
+  items.sort((a, b) => (b.flagged - a.flagged) || Math.abs(b.netPct || 0) - Math.abs(a.netPct || 0) || a.name.localeCompare(b.name));
+  const tg = cur.entries.reduce((s, e) => s + (e.gross || 0), 0), pg = prev.entries.reduce((s, e) => s + (e.gross || 0), 0);
+  const tn = cur.entries.reduce((s, e) => s + (e.net || 0), 0), pn = prev.entries.reduce((s, e) => s + (e.net || 0), 0);
+  ok(res, { month: r.month, previous: prevMonth, threshold: th, available: true, flagged: items.filter(i => i.flagged).length,
+    totals: { gross: tg, prevGross: pg, grossPct: pct(tg, pg), net: tn, prevNet: pn, netPct: pct(tn, pn), people: cur.entries.length, prevPeople: prev.entries.length }, items });
+};
+
 /** POST /api/payroll/runs/:month/adjustments (HR, Admin) { employeeId, type, amount, note } – until HR review */
 exports.addAdjustment = async (req, res) => {
   const r = await loadRun(req, res); if (!r) return;
   if (r.step > 2) return T.fail(res, 409, 'This payroll is frozen after HR review.');
   const b = req.body || {}, amount = Number(b.amount), errs = [];
   if (!ADJ_TYPES.includes(b.type)) errs.push(['type', 'Choose a type']);
+  else if (r.step >= 2 && BONUS_TYPES.includes(b.type)) return T.fail(res, 409, BONUS_LOCKED);
   const lop = b.type === 'Loss of pay (days)';
   if (lop ? !(amount >= 0.5 && amount <= 31 && amount * 2 === Math.round(amount * 2)) : !(amount >= 1 && amount <= 1000000)) errs.push(['amount', lop ? 'Loss of pay: 0.5 to 31 days, in half days' : 'Amount: ₹1 to ₹10,00,000']);
   if (errs.length) return T.bad(res, errs);
@@ -126,9 +163,58 @@ exports.removeAdjustment = async (req, res) => {
   if (r.step > 2) return T.fail(res, 409, 'This payroll is frozen after HR review.');
   const a = r.adjustments.id(String(req.params.adjId || ''));
   if (!a) return T.fail(res, 404, 'Not found');
+  if (r.step >= 2 && BONUS_TYPES.includes(a.type)) return T.fail(res, 409, BONUS_LOCKED);
   await PayrollRun.updateOne({ _id: r._id, step: { $lte: 2 } }, { $pull: { adjustments: { _id: a._id } } });
   await S.audit(req, 'Payroll', `${r.month}: removed ${a.type.toLowerCase()}`, 'PAY-' + r.month);
   ok(res, { message: 'Removed' });
+};
+
+/* ───────────── HR-085: TDS suggested from the tax projection; HR accepts (an ordinary "TDS (entered by HR)" line) ───────────── */
+
+const TDS = 'TDS (entered by HR)';
+async function tdsYear(month) { const X = require('./taxController'), y = await X.yearOf(X.fyOf(month + '-01')); return { X, y, active: X.tdsActive(y) }; }
+const tdsOff = (y, month) => !y ? `There are no tax rules for the year of ${month}.` : y.status !== 'Verified' ? `The ${y.fy} tax rules are not confirmed by the CA yet, so payroll does not suggest TDS. TDS stays as HR enters it.` : `TDS suggestions are switched off for ${y.fy} (Admin switches them on under Income tax › Tax rules). TDS stays as HR enters it.`;
+async function suggestionsFor(r, X, y, only) {
+  const { entries } = await P.computeRun(r), out = [];
+  for (const e of entries) {
+    if (only && !only.has(e.employeeId)) continue;
+    const emp = await Employee.findById(e.employee); if (!emp) continue;
+    const p = await X.projectionFor(y, emp, r.month); if (p.noSalary) continue;
+    const adj = r.adjustments.filter(a => a.type === TDS && a.employee.equals(emp._id)), entered = adj.reduce((t, a) => t + a.amount, 0);
+    out.push({ emp, employeeId: emp.employeeId, name: emp.name, suggested: p.suggested, entered, manual: adj.some(a => a.source !== 'projection'), differs: p.suggested !== entered, regime: p.regime, basis: p.basis, tax: p.tax, tdsSoFar: p.tdsSoFar, previousEmployerTds: p.previousEmployerTds, monthsLeft: p.monthsLeft, projectedGross: p.projectedGross, notes: p.notes });
+  }
+  return out;
+}
+
+/** GET /api/payroll/runs/:month/tds-suggestions (HR, Admin) – the projection's TDS for everyone in the run, next to what is entered */
+exports.tdsSuggestions = async (req, res) => {
+  const r = await loadRun(req, res); if (!r) return;
+  const { X, y, active } = await tdsYear(r.month);
+  if (!active) return ok(res, { active: false, reason: tdsOff(y, r.month), items: [] });
+  if (r.step > 2) return ok(res, { active: true, frozen: true, reason: 'This payroll is frozen after HR review; TDS can no longer change.', items: [] });
+  const items = await suggestionsFor(r, X, y);
+  ok(res, { active: true, fy: y.fy, rulesVersion: y.version, items: items.map(({ emp, ...x }) => x) });
+};
+
+/** POST /api/payroll/runs/:month/tds-suggestions/accept (HR, Admin) { employeeIds, replaceManual } – until HR review */
+exports.acceptTds = async (req, res) => {
+  const r = await loadRun(req, res); if (!r) return;
+  if (r.step > 2) return T.fail(res, 409, 'This payroll is frozen after HR review.');
+  const { X, y, active } = await tdsYear(r.month); if (!active) return T.fail(res, 409, tdsOff(y, r.month));
+  const b = req.body || {}, ids = Array.isArray(b.employeeIds) ? b.employeeIds.map(String).filter(Boolean) : [];
+  if (!ids.length) return T.bad(res, [['employeeIds', 'Choose the employees whose suggested TDS you accept']]);
+  const items = await suggestionsFor(r, X, y, new Set(ids)), by = await S.actorName(req), done = [], skipped = ids.filter(i => !items.some(x => x.employeeId === i)).map(i => ({ employeeId: i, reason: 'Not in this payroll' }));
+  for (const x of items) {
+    if (x.manual && b.replaceManual !== true) { skipped.push({ employeeId: x.employeeId, reason: `HR already entered ${inr(x.entered)} by hand; tick “replace” to use the suggestion` }); continue; }
+    if (!x.differs && !x.manual) { skipped.push({ employeeId: x.employeeId, reason: 'Already the suggested figure' }); continue; }
+    const gone = await PayrollRun.updateOne({ _id: r._id, step: { $lte: 2 } }, { $pull: { adjustments: { employee: x.emp._id, type: TDS } } });
+    if (!gone.matchedCount) return T.fail(res, 409, 'This payroll was frozen just now.');
+    if (x.suggested >= 1) await PayrollRun.updateOne({ _id: r._id, step: { $lte: 2 } }, { $push: { adjustments: { employee: x.emp._id, type: TDS, amount: x.suggested, source: 'projection', by,
+      note: `Tax projection ${y.fy} v${y.version} (${x.basis}): (${inr(x.tax)} − ${inr(x.tdsSoFar + x.previousEmployerTds)}) ÷ ${x.monthsLeft} month(s)`.slice(0, 200) } } });
+    done.push(`${x.name} ${inr(x.suggested)}${x.entered ? ` (was ${inr(x.entered)})` : ''}`);
+  }
+  if (done.length) await S.audit(req, 'Payroll', `${r.month}: accepted the suggested TDS for ${done.length} employee(s): ${done.join(', ')}`.slice(0, 1000), 'PAY-' + r.month);
+  ok(res, { message: done.length ? `Suggested TDS accepted for ${done.length} employee(s)${skipped.length ? `; ${skipped.length} skipped` : ''}` : 'Nothing changed', accepted: done.length, skipped });
 };
 
 /**
@@ -141,6 +227,20 @@ exports.advance = async (req, res) => {
   if (from !== r.step) return T.fail(res, 409, `${r.month} payroll has already moved on. Refresh to see it.`);
   if (r.step >= 5) return T.fail(res, 409, `${r.month} salaries are already paid.`);
   if (r.step >= 3 && req.role !== 'ADMIN') return T.fail(res, 403, 'Finance approval and payment are done by Admin.');
+  // HR-074 (decided 16 Dec 2026): Finance approval comes from someone other than the person who completed HR review
+  if (r.step === 3) { const rev = (r.steps || []).find(x => x.step === 2); if (rev && rev.byId && rev.byId.equals(req.user._id)) return T.fail(res, 409, 'You completed HR review for this payroll, so another Admin gives Finance approval.'); }
+  // HR-074 (decided 16 Dec 2026): salaries are marked paid only once a live salary file covers everyone being paid (people on hold excepted)
+  if (r.step === 4) {
+    const { SalaryExport, SalaryExportLine } = require('../models/SalaryExport');
+    const ready = await SalaryExport.find({ run: r._id, status: 'Ready' }, 'exportId').lean();
+    const covered = new Set((await SalaryExportLine.find({ run: r._id, active: true, exportId: { $in: ready.map(x => x.exportId) } }, 'employee').lean()).map(l => String(l.employee)));
+    const held = heldNow(r), due = (await PayrollEntry.find({ run: r._id, net: { $gt: 0 } }, 'employee name').lean()).filter(e => !held.has(String(e.employee)));
+    // HR-075 (decided 16 Dec 2026): a live file that still pays someone now on hold is cancelled and made again first
+    const heldIn = (await SalaryExportLine.find({ run: r._id, active: true, exportId: { $in: ready.map(x => x.exportId) } }, 'employee name exportId').lean()).filter(l => held.has(String(l.employee)));
+    if (heldIn.length) return T.fail(res, 409, `Salary file ${[...new Set(heldIn.map(l => l.exportId))].join(', ')} still pays ${heldIn.map(l => l.name).join(', ')}, whose salary is now on hold. Admin cancels that file and a new one is made before salaries are marked paid.`);
+    const missing = due.filter(e => !covered.has(String(e.employee)));
+    if (missing.length) return T.fail(res, 409, ready.length ? `The salary file does not cover ${missing.length} employee(s): ${missing.slice(0, 10).map(e => e.name).join(', ')}${missing.length > 10 ? ' …' : ''}. Generate a file for them (or put them on hold) first.` : 'Generate the bank salary file for this payroll before marking salaries paid.');
+  }
   const by = await S.actorName(req), stepLog = { step: r.step, label: STEPS[r.step][1], by, byId: req.user._id, at: new Date() };
   if (r.step === 2) {
     // HR review: freeze every employee's figures
@@ -148,6 +248,9 @@ exports.advance = async (req, res) => {
     if (!entries.length) return T.fail(res, 409, `Nobody can be paid: ${excluded.length} employee(s) have no salary information. Add their CTC or a salary revision first.`);
     const neg = entries.filter(e => e.net < 0);
     if (neg.length) return T.fail(res, 409, `Deductions are more than the pay for ${neg.map(e => e.name).join(', ')}. Fix them before completing HR review.`);
+    // HR-092 (decided 16 Dec 2026): nobody is paid without professional tax unless an exception with a reason is recorded
+    const noPt = entries.filter(e => e.ptMissing);
+    if (noPt.length) return T.fail(res, 409, `No professional tax for ${noPt.slice(0, 10).map(e => `${e.name} (${e.ptMissing})`).join(', ')}${noPt.length > 10 ? ' …' : ''}. Fix the office or its state, add the state's slabs, or record a PT exception with the reason (Settings › Payroll) before completing HR review.`, { noPt: noPt.map(e => ({ employeeId: e.employeeId, name: e.name, why: e.ptMissing })) });
     const done = await withTransaction(async session => {
       const opt = session ? { session } : {};
       const claimed = await PayrollRun.findOneAndUpdate({ _id: r._id, step: 2 }, { $set: { step: 3, totals, excluded }, $push: { steps: stepLog } }, { new: true, ...opt });
@@ -169,6 +272,9 @@ exports.advance = async (req, res) => {
     const loans = await Loan.find({ status: 'Active' }).lean(), bal = await P.loanBalances(loans);
     const closed = loans.filter(l => bal.get(String(l._id)) === 0).map(l => l._id);
     if (closed.length) await Loan.updateMany({ _id: { $in: closed } }, { $set: { status: 'Closed' } });
+    // HR-089: claims added to this salary are paid now (not for anyone whose salary is on hold: they follow the release)
+    const held = heldNow(done), paidTo = (await PayrollEntry.distinct('employee', { run: r._id })).filter(id => !held.has(String(id)));
+    await require('./claimController').markPaidWithPayroll(r.month, paidTo, await S.actorName(req));
   }
   await S.audit(req, 'Payroll', `${r.month}: ${STEPS[r.step][1].toLowerCase()}`, 'PAY-' + r.month);
   if (r.step === 4) await inbox.toEmployees(await PayrollEntry.distinct('employee', { run: r._id }), { icon: 'wallet', text: `Your payslip for ${r.month} is ready`, link: 'hr-me' });
@@ -195,7 +301,7 @@ exports.hold = async (req, res) => {
   if (!done) return T.fail(res, 409, 'The payroll moved on or the salary was held just now. Refresh.');
   await S.audit(req, 'Payroll', `${r.month}: held the salary of ${emp.name}: ${reason}`, 'PAY-' + r.month);
   await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your ${r.month} salary is on hold. HR will contact you.`, link: 'hr-me' });
-  ok(res, { message: `${emp.name}'s salary is on hold${r.step >= 4 ? '. If the bank file was already downloaded, download it again.' : ''}` }, 201);
+  ok(res, { message: `${emp.name}'s salary is on hold${r.step >= 4 ? '. If a salary file was already made, Admin cancels it and a new one is made.' : ''}` }, 201);
 };
 
 /** POST /api/payroll/runs/:month/holds/:employeeId/release (HR, Admin) { reason } */
@@ -210,27 +316,10 @@ exports.release = async (req, res) => {
   const done = await PayrollRun.findOneAndUpdate({ _id: r._id, holds: { $elemMatch: { employee: emp._id, releasedAt: null } } },
     { $set: { 'holds.$.releasedAt': new Date(), 'holds.$.releasedBy': by, 'holds.$.releaseReason': reason, 'holds.$.releasedAfterPayment': after } }, { new: true });
   if (!done) return T.fail(res, 409, `${emp.name}'s salary is not on hold.`);
-  await S.audit(req, 'Payroll', `${r.month}: released the held salary of ${emp.name}${after ? ' (after payment: separate bank file)' : ''}: ${reason}`, 'PAY-' + r.month);
+  if (after) await require('./claimController').markPaidWithPayroll(r.month, [emp._id], by); // HR-089: paid with the released salary
+  await S.audit(req, 'Payroll', `${r.month}: released the held salary of ${emp.name}${after ? ' (after payment: goes into a new salary file)' : ''}: ${reason}`, 'PAY-' + r.month);
   await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your ${r.month} salary has been released`, link: 'hr-me' });
-  ok(res, { message: `${emp.name}'s salary released${after ? '. It is in the "released salaries" bank file for this month.' : ' and will be paid with this month.'}` });
-};
-
-/**
- * GET /api/payroll/runs/:month/bank-file (Admin, after Finance approval) – CSV with full account numbers.
- * Held salaries are left out. ?released=1: the salaries released after this month was paid (to pay separately).
- */
-exports.bankFile = async (req, res) => {
-  const r = await loadRun(req, res); if (!r) return;
-  if (r.step < 4) return T.fail(res, 409, 'The bank file is available after Finance approval.');
-  const released = req.query.released === '1', held = heldNow(r);
-  const lateIds = new Set((r.holds || []).filter(h => h.releasedAfterPayment).map(h => String(h.employee)));
-  if (released && !lateIds.size) return T.fail(res, 404, 'No held salary of this month has been released after payment.');
-  const entries = (await PayrollEntry.find({ run: r._id }).sort({ name: 1 }).lean()).filter(e => released ? lateIds.has(String(e.employee)) : !held.has(String(e.employee)) && !lateIds.has(String(e.employee)));
-  const emps = new Map((await Employee.find({ _id: { $in: entries.map(e => e.employee) } }, 'bank').lean()).map(e => [String(e._id), e.bank || {}]));
-  const rows = entries.map(e => { const b = emps.get(String(e.employee)) || {}; const acc = b.accountNumber ? decrypt(b.accountNumber) : ''; return [e.employeeId, e.name, b.accountHolder || e.name, acc || 'MISSING', b.ifsc || 'MISSING', b.bankName || '', e.net]; });
-  const missing = rows.filter(x => x[3] === 'MISSING' || x[4] === 'MISSING').length;
-  await S.audit(req, 'Payroll', `${r.month}: downloaded the ${released ? 'released salaries ' : ''}bank file (${rows.length} rows${missing ? `, ${missing} without bank details` : ''}${!released && held.size ? `, ${held.size} on hold left out` : ''})`, 'PAY-' + r.month);
-  sendCsv(res, `bank-transfer-${r.month}${released ? '-released' : ''}.csv`, [['Employee ID', 'Name', 'Account holder', 'Account number', 'IFSC', 'Bank', 'Net pay (INR)'], ...rows]);
+  ok(res, { message: `${emp.name}'s salary released${after ? '. Make a new salary file to pay it.' : ' and will be paid with this month.'}` });
 };
 
 /** GET /api/payroll/runs/:month/register (HR, Admin) – CSV of every employee's figures */
@@ -256,27 +345,111 @@ exports.myPayslips = async (req, res) => {
 };
 
 /** GET /api/payroll/payslips/:month/:employeeId – HR/Admin any (draft before HR review); everyone else their own, once paid */
-exports.payslip = async (req, res) => {
+/** The payslip a request may see, or null after sending the error. Used for the page and for the PDF. */
+async function loadPayslip(req, res, asPdf) {
   const month = String(req.params.month || ''), r = MONTH_RX.test(month) ? await PayrollRun.findOne({ month }) : null;
-  const emp = await S.findEmployee(req, res, req.params.employeeId); if (!emp) return;
+  const emp = await S.findEmployee(req, res, req.params.employeeId); if (!emp) return null;
   const hr = isHR(req), me = await selfEmployee(req), own = me && me._id.equals(emp._id);
   // someone who may not see it gets the same answer as for a payslip that does not exist
-  if (!r || (!hr && (!own || r.step < 5))) return T.fail(res, 404, 'No payslip for that month');
+  if (!r || (!hr && (!own || r.step < 5))) { T.fail(res, 404, 'No payslip for that month'); return null; }
   let e = await PayrollEntry.findOne({ run: r._id, employee: emp._id }).lean(), draft = false;
   if (!e && hr && r.step < 3) { e = (await P.computeRun(r)).entries.find(x => x.employee.equals(emp._id)); draft = true; }
-  if (!e) return T.fail(res, 404, `${emp.name} is not in the ${month} payroll.`);
-  if (hr && !own) await S.audit(req, 'Payroll', `Opened the ${month} payslip of ${emp.name}`, emp.employeeId);
-  ok(res, {
-    item: { ...entryOut(e), month, paidOn: r.paidOn || '', status: heldNow(r).has(String(emp._id)) ? 'On hold' : r.step >= 5 ? 'Paid' : draft ? 'Draft' : 'Not yet released',
+  if (!e) { T.fail(res, 404, `${emp.name} is not in the ${month} payroll.`); return null; }
+  if (hr && !own) await S.audit(req, 'Payroll', `${asPdf ? 'Downloaded' : 'Opened'} the ${month} payslip of ${emp.name}${asPdf ? ' (PDF)' : ''}`, emp.employeeId);
+  return { item: { ...entryOut(e), company: (await P.getSettings()).company, month, paidOn: r.paidOn || '', status: heldNow(r).has(String(emp._id)) ? 'On hold' : r.step >= 5 ? 'Paid' : draft ? 'Draft' : 'Not yet released',
       bank: emp.bank ? { bankName: emp.bank.bankName || '', account: mask(emp.bank.accountNumber), uan: mask(emp.bank.uan) } : null, pan: mask(emp.personal && emp.personal.pan) },
-  });
+  };
+}
+
+/** GET /api/payroll/payslips/:month/:employeeId – the employee once paid; HR and Admin any time */
+exports.payslip = async (req, res) => { const x = await loadPayslip(req, res, false); if (x) ok(res, x); };
+
+/** GET /api/payroll/payslips/:month/:employeeId/pdf – the same payslip as a PDF file (HRM-011) */
+exports.payslipPdf = async (req, res) => {
+  const x = await loadPayslip(req, res, true); if (!x) return;
+  const pdf = await require('../services/payslipPdf').payslipPdf(x.item);
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="Payslip-${x.item.month}-${x.item.employeeId}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }).send(pdf);
 };
 
 /* ───────────── loans ───────────── */
 
+/** HR-076: HR does not record or change their own loan (Admin may). */
+async function ownLoan(req, empId) { const me = await selfEmployee(req); return !!me && me._id.equals(empId) && req.role !== 'ADMIN'; }
+/** HR-076: the EMIs of a person's other active loans with a balance, in a month. */
+async function otherEmis(empId, month, exceptId) {
+  const ls = await Loan.find({ employee: empId, status: 'Active', ...(exceptId ? { _id: { $ne: exceptId } } : {}) }).lean(), bal = await P.loanBalances(ls);
+  return ls.filter(l => bal.get(String(l._id)) > 0).reduce((a, l) => a + Math.min(P.emiFor({ ...l, pauses: [] }, month < l.startMonth ? l.startMonth : month), bal.get(String(l._id))), 0);
+}
+async function loadLoan(req, res) {
+  const l = await Loan.findOne({ loanId: String(req.params.loanId || '').toUpperCase() });
+  if (!l) { T.fail(res, 404, 'Loan not found'); return null; }
+  if (await ownLoan(req, l.employee)) { T.fail(res, 403, 'You cannot record or change your own loan. Another HR user or Admin can.'); return null; }
+  if (l.status !== 'Active') { T.fail(res, 409, 'This loan is already closed.'); return null; }
+  return l;
+}
+/** A future month that payroll has not frozen yet, or an error message. */
+async function openMonth(m) {
+  if (!MONTH_RX.test(String(m || ''))) return 'Month must look like 2027-02';
+  if (m < thisMonth()) return 'Choose this month or a later one';
+  if (await PayrollRun.exists({ month: m, step: { $gte: 3 } })) return `${m} payroll is already frozen; choose a later month`;
+  return '';
+}
+
+/** PUT /api/payroll/loans/:loanId/emi (HR, Admin) { emi, fromMonth, reason } – HR-076 */
+exports.changeEmi = async (req, res) => {
+  const l = await loadLoan(req, res); if (!l) return;
+  const b = req.body || {}, emi = Math.round(Number(b.emi)), reason = T.clean(b.reason, 300), errs = [];
+  const me = await openMonth(b.fromMonth); if (me) errs.push(['fromMonth', me]);
+  if (!(emi >= 1)) errs.push(['emi', 'Monthly EMI in rupees']); else if (emi > l.amount) errs.push(['emi', 'EMI cannot be more than the loan']);
+  if (reason.length < 3) errs.push(['reason', 'Give the reason for the change']);
+  if (errs.length) return T.bad(res, errs);
+  const emp = await Employee.findById(l.employee), g = await P.monthlyGross(emp, b.fromMonth), others = await otherEmis(l.employee, b.fromMonth, l._id);
+  if (!g) return T.fail(res, 409, `${emp.name} has no salary information for ${b.fromMonth}.`);
+  if (emi + others > g.amount / 2) return T.bad(res, [['emi', `EMIs together can be at most half of the monthly gross (${inr(g.amount / 2)})${others ? `; other loans already take ${inr(others)}` : ''}`]]);
+  const by = await S.actorName(req);
+  await Loan.updateOne({ _id: l._id }, { $pull: { emiChanges: { fromMonth: b.fromMonth } } });
+  await Loan.updateOne({ _id: l._id }, { $push: { emiChanges: { fromMonth: b.fromMonth, emi, reason, by, at: new Date() } } });
+  await S.audit(req, 'Payroll', `${l.loanId}: EMI for ${emp.name} changed to ${inr(emi)} from ${b.fromMonth}: ${reason}`, l.loanId);
+  await inbox.toEmployees([l.employee], { icon: 'wallet', text: `Your ${l.type.toLowerCase()} EMI is ${inr(emi)} from ${b.fromMonth}`, link: 'hr-me' });
+  ok(res, { message: `EMI changed to ${inr(emi)} from ${b.fromMonth}` });
+};
+
+/** POST /api/payroll/loans/:loanId/pause (HR, Admin) { month, reason } – no EMI that month; the loan runs a month longer */
+exports.pauseLoan = async (req, res) => {
+  const l = await loadLoan(req, res); if (!l) return;
+  const b = req.body || {}, reason = T.clean(b.reason, 300), errs = [];
+  const me = await openMonth(b.month); if (me) errs.push(['month', me]);
+  if (reason.length < 3) errs.push(['reason', 'Give the reason for skipping the EMI']);
+  if (errs.length) return T.bad(res, errs);
+  if ((l.pauses || []).some(x => x.month === b.month)) return T.fail(res, 409, `The ${b.month} EMI is already skipped.`);
+  const by = await S.actorName(req), emp = await Employee.findById(l.employee, 'name');
+  await Loan.updateOne({ _id: l._id }, { $push: { pauses: { month: b.month, reason, by, at: new Date() } } });
+  await S.audit(req, 'Payroll', `${l.loanId}: no EMI for ${emp.name} in ${b.month}: ${reason}`, l.loanId);
+  await inbox.toEmployees([l.employee], { icon: 'wallet', text: `No ${l.type.toLowerCase()} EMI is deducted in ${b.month}`, link: 'hr-me' });
+  ok(res, { message: `No EMI in ${b.month}; the loan runs a month longer` });
+};
+
+/** POST /api/payroll/loans/:loanId/close (HR, Admin) { reason, date? } – repaid outside payroll: the balance is recorded as repaid */
+exports.closeLoan = async (req, res) => {
+  const l = await loadLoan(req, res); if (!l) return;
+  const b = req.body || {}, reason = T.clean(b.reason, 300), date = b.date || T.today(), errs = [];
+  if (reason.length < 3) errs.push(['reason', 'How was it repaid (e.g. cash, bank transfer)?']);
+  if (!T.isoOk(date) || date > T.today()) errs.push(['date', 'Repaid on: today or earlier']);
+  if (errs.length) return T.bad(res, errs);
+  const bal = (await P.loanBalances([l.toObject()])).get(String(l._id));
+  const by = await S.actorName(req), emp = await Employee.findById(l.employee, 'name');
+  const done = await Loan.findOneAndUpdate({ _id: l._id, status: 'Active' }, { $set: { status: 'Closed' }, ...(bal > 0 ? { $push: { repayments: { amount: bal, date, reason, by, at: new Date() } } } : {}) });
+  if (!done) return T.fail(res, 409, 'This loan was closed just now.');
+  await S.audit(req, 'Payroll', `${l.loanId}: closed for ${emp.name}; ${inr(bal)} repaid outside payroll on ${date}: ${reason}`, l.loanId);
+  await inbox.toEmployees([l.employee], { icon: 'wallet', text: `Your ${l.type.toLowerCase()} is closed${bal ? ` (${inr(bal)} repaid on ${date})` : ''}; no more EMIs`, link: 'hr-me' });
+  ok(res, { message: `${l.loanId} closed${bal ? `: ${inr(bal)} recorded as repaid` : ''}` });
+};
+
 async function loansOut(rows) {
   const dir = await T.directory(rows.map(l => l.employee)), bal = await P.loanBalances(rows);
-  return rows.map(l => ({ id: l.loanId, ...T.person(dir.get(String(l.employee))), type: l.type, amount: l.amount, emi: l.emi, startMonth: l.startMonth, purpose: l.purpose || '', status: l.status, balance: bal.get(String(l._id)) }));
+  const now = thisMonth();
+  return rows.map(l => ({ id: l.loanId, ...T.person(dir.get(String(l.employee))), type: l.type, amount: l.amount, emi: P.emiFor({ ...l, pauses: [] }, now < l.startMonth ? l.startMonth : now), firstEmi: l.emi, startMonth: l.startMonth, purpose: l.purpose || '', status: l.status, balance: bal.get(String(l._id)),
+    emiChanges: l.emiChanges || [], pauses: (l.pauses || []).map(x => ({ month: x.month, reason: x.reason, by: x.by })), repayments: l.repayments || [] }));
 }
 
 /** GET /api/payroll/loans?status= (HR, Admin) */
@@ -300,9 +473,12 @@ exports.createLoan = async (req, res) => {
   if (!MONTH_RX.test(String(b.startMonth || '')) || b.startMonth < thisMonth()) errs.push(['startMonth', 'First deduction: this month or later']);
   if (errs.length) return T.bad(res, errs);
   const emp = await S.findEmployee(req, res, b.employeeId); if (!emp) return;
+  if (await ownLoan(req, emp._id)) return T.fail(res, 403, 'You cannot record or change your own loan. Another HR user or Admin can.');
   const g = await P.monthlyGross(emp, b.startMonth);
   if (!g) return T.fail(res, 409, `${emp.name} has no salary information, so an EMI cannot be deducted.`);
-  if (emi > g.amount / 2) return T.bad(res, [['emi', `EMI can be at most half of the monthly gross (${inr(g.amount / 2)})`]]);
+  // HR-076 (decided 16 Dec 2026): all active EMIs of the person together stay within half the monthly gross
+  const others = await otherEmis(emp._id, b.startMonth);
+  if (emi + others > g.amount / 2) return T.bad(res, [['emi', others ? `EMIs together can be at most half of the monthly gross (${inr(g.amount / 2)}). ${emp.name} already repays ${inr(others)} a month, so at most ${inr(Math.max(0, g.amount / 2 - others))} is left.` : `EMI can be at most half of the monthly gross (${inr(g.amount / 2)})`]]);
   const frozen = await PayrollRun.exists({ month: b.startMonth, step: { $gte: 3 } });
   if (frozen) return T.bad(res, [['startMonth', `${b.startMonth} payroll is already frozen; start from the next month`]]);
   const by = await S.actorName(req), loanId = 'LN' + (await Counter.next('loan', 100));
@@ -314,15 +490,35 @@ exports.createLoan = async (req, res) => {
 /* ───────────── settings ───────────── */
 
 function settingsOut(s) {
-  return { structure: s.structure, pf: s.pf, pt: { slabs: Object.fromEntries(s.pt.slabs || []), verified: s.pt.verified }, overtime: s.overtime, esi: s.esi, gratuity: s.gratuity, absenceLop: s.absenceLop !== false, lopBasis: s.lopBasis, updatedBy: s.updatedByName || '', updatedAt: s.updatedAt, statutoryNotes: P.statutoryNotes(s) };
+  return { structure: s.structure, pf: s.pf, pt: { slabs: Object.fromEntries(s.pt.slabs || []), verified: s.pt.verified }, overtime: s.overtime, esi: s.esi, gratuity: s.gratuity, company: s.company, absenceLop: s.absenceLop !== false, lopBasis: s.lopBasis, updatedBy: s.updatedByName || '', updatedAt: s.updatedAt, statutoryNotes: P.statutoryNotes(s) };
 }
 
 /** GET /api/payroll/settings (HR, Admin) */
 exports.getSettings = async (req, res) => ok(res, { item: settingsOut(await P.getSettings()) });
 
 /** PUT /api/payroll/settings (Admin) { structure?, pf?, pt? } – only frozen and paid payroll keep the old rules */
+// HR-091 (decided 16 Dec 2026): settings are compared field by field; only real changes are saved and audited (old → new)
+const SET_LABEL = { 'structure.basicPct': 'Basic %', 'structure.hraPct': 'HRA %', 'structure.conveyance': 'Conveyance', 'pf.enabled': 'PF on', 'pf.ratePct': 'PF rate %', 'pf.wageCeiling': 'PF wage ceiling', 'pf.verified': 'PF checked',
+  'pt.verified': 'PT checked', 'overtime.enabled': 'Overtime on', 'overtime.multiplier': 'Overtime multiplier', 'overtime.base': 'Overtime base', 'overtime.daysDivisor': 'Overtime days divisor', 'overtime.hoursPerDay': 'Overtime hours a day', 'overtime.excludeGrades': 'Grades without overtime', 'overtime.verified': 'Overtime checked',
+  'esi.enabled': 'ESI on', 'esi.employeeRatePct': 'ESI employee %', 'esi.employerRatePct': 'ESI employer %', 'esi.wageCeiling': 'ESI wage ceiling', 'esi.lowWagePerDay': 'ESI low daily wage', 'esi.verified': 'ESI checked',
+  'gratuity.enabled': 'Gratuity on', 'gratuity.minYears': 'Gratuity minimum years', 'gratuity.daysPerYear': 'Gratuity days a year', 'gratuity.divisor': 'Gratuity divisor', 'gratuity.cap': 'Gratuity cap', 'gratuity.verified': 'Gratuity checked',
+  lopBasis: 'Loss of pay basis', absenceLop: 'Absences as loss of pay', 'company.name': 'Company name', 'company.city': 'City', 'company.address': 'Address', 'company.gstin': 'GSTIN', 'company.pan': 'PAN', 'company.tan': 'TAN', 'company.signatoryName': 'Form 16 signatory', 'company.signatoryDesignation': 'Signatory designation', 'company.signatoryPlace': 'Signatory place' };
+const MONEY = /wageCeiling|conveyance|cap|lowWagePerDay/;
+const slabText = rows => (rows && rows.length ? rows.map(r => `${r.upTo === null ? 'above' : '≤' + inr(r.upTo)} ${inr(r.amount)}`).join('; ') : 'none');
+function settingsFlat(s) {
+  const o = s.toObject ? s.toObject() : s, out = {};
+  for (const sec of ['structure', 'pf', 'overtime', 'esi', 'gratuity', 'company']) for (const [k, v] of Object.entries(o[sec] || {})) if (!['verifiedBy', 'verifiedAt'].includes(k)) out[`${sec}.${k}`] = Array.isArray(v) ? v.join(', ') : v;
+  out['pt.verified'] = o.pt && o.pt.verified; out.lopBasis = o.lopBasis; out.absenceLop = o.absenceLop !== false;
+  const slabs = o.pt && o.pt.slabs ? (o.pt.slabs instanceof Map ? Object.fromEntries(o.pt.slabs) : o.pt.slabs) : {};
+  for (const [st, rows] of Object.entries(slabs)) out[`pt.slabs.${st}`] = slabText(rows);
+  return out;
+}
+const showVal = (k, v) => (v === undefined || v === null || v === '' ? '—' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : MONEY.test(k) && typeof v === 'number' ? inr(v) : String(v));
+// statutory / structure settings that change the figures of an open payroll
+const LOCKED_IN_REVIEW = /^(structure|pf|pt|esi|overtime)\.|^lopBasis$|^absenceLop$/;
+
 exports.updateSettings = async (req, res) => {
-  const s = await P.getSettings(), b = req.body || {}, errs = [], changed = [];
+  const s = await P.getSettings(), b = req.body || {}, errs = [], changed = [], before = settingsFlat(s);
   const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
   if (b.structure) {
     const st = b.structure;
@@ -347,6 +543,15 @@ exports.updateSettings = async (req, res) => {
         const okSlabs = Array.isArray(slabs) && slabs.length && slabs.length <= 10 && slabs.every((x, i) => num(x.amount, 0, 2500) && (x.upTo === null ? i === slabs.length - 1 : num(x.upTo, 0, 10000000) && (!i || x.upTo > slabs[i - 1].upTo)));
         if (!okSlabs) errs.push(['pt.slabs', `${state}: rising limits, the last one open (upTo null), amounts ₹0 to ₹2,500`]);
         else { if (!s.pt.slabs) s.pt.slabs = new Map(); s.pt.slabs.set(state, slabs.map(x => ({ upTo: x.upTo, amount: x.amount }))); }
+      }
+    }
+    // HR-092: remove a state's slabs, only when no active office is in that state
+    if (b.pt.remove !== undefined) {
+      if (!Array.isArray(b.pt.remove) || b.pt.remove.some(x => typeof x !== 'string')) errs.push(['pt.remove', 'A list of states']);
+      else for (const st of b.pt.remove) {
+        if (!s.pt.slabs || !s.pt.slabs.has(st)) continue;
+        const used = await require('../models/Office').find({ state: st, active: true }, 'name').lean();
+        if (used.length) errs.push(['pt.remove', `${st} is the state of ${used.map(o => o.name).join(', ')}; its slabs cannot be removed`]); else s.pt.slabs.delete(st);
       }
     }
     if (b.pt.verified !== undefined) { if (typeof b.pt.verified !== 'boolean') errs.push(['pt.verified', 'true or false']); else s.pt.verified = b.pt.verified; }
@@ -383,11 +588,66 @@ exports.updateSettings = async (req, res) => {
     bool(g.verified, 'gratuity.verified', v => { s.gratuity.verified = v; });
     changed.push('gratuity');
   }
+  if (b.lopBasis !== undefined) { if (!['Days in month', 'Working days', '26 days'].includes(b.lopBasis)) errs.push(['lopBasis', 'Loss of pay basis: Days in month, Working days or 26 days']); else if (b.lopBasis !== s.lopBasis) { s.lopBasis = b.lopBasis; changed.push('loss of pay basis'); } }
+  if (b.company) {
+    const c = b.company, cl = (v, n) => T.clean(v, n);
+    if (c.name !== undefined) { if (cl(c.name, 120).length < 2) errs.push(['company.name', 'Company name']); else s.company.name = cl(c.name, 120); }
+    for (const [k, n] of [['city', 80], ['address', 300], ['signatoryName', 100], ['signatoryDesignation', 100], ['signatoryPlace', 80]]) if (c[k] !== undefined) s.company[k] = cl(c[k], n);
+    if (c.gstin !== undefined) { const v = cl(c.gstin, 15).toUpperCase(); if (v && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v)) errs.push(['company.gstin', 'GSTIN is 15 characters, like 36ABCDE1234F1Z5']); else s.company.gstin = v; }
+    if (c.pan !== undefined) { const v = cl(c.pan, 10).toUpperCase(); if (v && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) errs.push(['company.pan', 'PAN is 10 characters, like ABCDE1234F']); else s.company.pan = v; }
+    if (c.tan !== undefined) { const v = cl(c.tan, 10).toUpperCase(); if (v && !/^[A-Z]{4}\d{5}[A-Z]$/.test(v)) errs.push(['company.tan', 'TAN is 10 characters, like HYDA12345B']); else s.company.tan = v; }
+    changed.push('company details');
+  }
   if (b.absenceLop !== undefined) { bool(b.absenceLop, 'absenceLop', v => { s.absenceLop = v; }); changed.push('absence loss of pay'); }
   if (errs.length) return T.bad(res, errs);
-  if (!changed.length) return ok(res, { message: 'Nothing changed', item: settingsOut(s) });
-  s.updatedBy = req.user._id; s.updatedByName = await S.actorName(req);
+  const after = settingsFlat(s), diff = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(k => String(before[k]) !== String(after[k]));
+  if (!diff.length) return ok(res, { message: 'Nothing changed', item: settingsOut(await P.getSettings()) });
+  // HR-091 (decided 16 Dec 2026): once a payroll is in HR review (incentives confirmed, review not done) its statutory and
+  // structure settings are locked; company details can always change
+  const review = await PayrollRun.findOne({ step: 2 }, 'month').lean(), lockedKeys = diff.filter(k => LOCKED_IN_REVIEW.test(k));
+  if (review && lockedKeys.length) return T.fail(res, 409, `The ${review.month} payroll is in HR review, so ${lockedKeys.map(k => SET_LABEL[k] || k.replace('pt.slabs.', 'PT slabs ')).join(', ')} cannot change now. Complete HR review first (company details can still change).`);
+  const by = await S.actorName(req);
+  // who ticked "checked against the current rules", and when
+  for (const sec of ['pf', 'pt', 'overtime', 'esi', 'gratuity']) if (diff.includes(`${sec}.verified`)) { s[sec].verifiedBy = s[sec].verified ? by : undefined; s[sec].verifiedAt = s[sec].verified ? new Date() : undefined; }
+  s.updatedBy = req.user._id; s.updatedByName = by;
   await s.save();
-  await S.audit(req, 'Payroll', `Changed payroll settings: ${changed.join(', ')}`, 'PAYSET');
-  ok(res, { message: 'Payroll settings saved. They apply to payroll not yet frozen.', item: settingsOut(s) });
+  const words = diff.map(k => `${SET_LABEL[k] || k.replace('pt.slabs.', 'PT slabs ')}: ${showVal(k, before[k])} → ${showVal(k, after[k])}`);
+  await S.audit(req, 'Payroll', `Changed payroll settings: ${words.join('; ')}`.slice(0, 2000), 'PAYSET');
+  const open = lockedKeys.length ? await PayrollRun.findOne({ step: { $lt: 2 } }, 'month').lean() : null;
+  ok(res, { message: `Payroll settings saved (${diff.length} change${diff.length === 1 ? '' : 's'}).${open ? ` They also apply to the open ${open.month} payroll.` : ' They apply to payroll not yet frozen.'}`, changes: words, item: settingsOut(s) });
+};
+
+/* ───────────── HR-092: who would get no professional tax, and recorded exceptions ───────────── */
+
+/** Active people with no PT: office not in the list, office without a state, or a state without slabs (exceptions apart). */
+async function ptGaps() {
+  const SC = require('../services/schedule'), Office = require('../models/Office'), s = await P.getSettings(), have = s.pt && s.pt.slabs ? [...s.pt.slabs.keys()] : [];
+  const offices = await Office.find({ active: true }, 'name nameKey state').lean(), byKey = new Map(offices.map(o => [o.nameKey, o]));
+  const emps = await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, 'employeeId name office ptExempt').lean(), people = [], exempt = [];
+  for (const e of emps) {
+    if (e.ptExempt && e.ptExempt.reason) { exempt.push({ employeeId: e.employeeId, name: e.name, office: e.office || '', reason: e.ptExempt.reason, by: e.ptExempt.by || '', at: e.ptExempt.at || null }); continue; }
+    const o = byKey.get(String(e.office || '').trim().toLowerCase());
+    const why = !o ? `office “${e.office || '—'}” is not in the office list` : !o.state ? `office ${o.name} has no state` : !have.includes(o.state) ? `no professional tax slabs for ${o.state}` : '';
+    if (why) people.push({ employeeId: e.employeeId, name: e.name, office: e.office || '', why });
+  }
+  void SC;
+  return { people, exempt, officesWithoutState: offices.filter(o => !o.state).map(o => o.name), statesWithoutSlabs: [...new Set(offices.filter(o => o.state && !have.includes(o.state)).map(o => o.state))] };
+}
+exports.ptGaps = ptGaps;
+
+/** GET /api/payroll/pt-gaps (HR, Admin) */
+exports.getPtGaps = async (req, res) => ok(res, await ptGaps());
+
+/** PUT /api/payroll/pt-exemptions/:employeeId (HR, Admin) { exempt, reason } – no PT for this person, with the reason; never your own */
+exports.setPtExemption = async (req, res) => {
+  const emp = await S.findEmployee(req, res, req.params.employeeId); if (!emp) return;
+  const me = await selfEmployee(req); if (me && me._id.equals(emp._id)) return T.fail(res, 403, 'Someone else in HR records your own professional tax exception.');
+  const b = req.body || {}, reason = T.clean(b.reason, 300);
+  if (typeof b.exempt !== 'boolean') return T.bad(res, [['exempt', 'true or false']]);
+  if (b.exempt && reason.length < 5) return T.bad(res, [['reason', 'Say why no professional tax is deducted (e.g. exempt by law, state without PT)']]);
+  if (!b.exempt && !(emp.ptExempt && emp.ptExempt.reason)) return ok(res, { message: 'Nothing changed' });
+  const by = await S.actorName(req), was = emp.ptExempt && emp.ptExempt.reason;
+  await Employee.updateOne({ _id: emp._id }, b.exempt ? { $set: { ptExempt: { reason, by, at: new Date() } } } : { $unset: { ptExempt: 1 } });
+  await S.audit(req, 'Payroll', b.exempt ? `Professional tax exception for ${emp.name}: ${reason}${was ? ` (was: ${was})` : ''}` : `Removed the professional tax exception of ${emp.name} (was: ${was})`, emp.employeeId);
+  ok(res, { message: b.exempt ? `${emp.name}: no professional tax (${reason})` : `${emp.name}: professional tax deducted again` });
 };

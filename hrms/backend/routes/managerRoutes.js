@@ -54,6 +54,7 @@ manager.post('/leaves/:requestId/approve', a(TI.approveLeave));
 manager.post('/leaves/:requestId/reject', a(TI.rejectLeave));
 
 manager.get('/timesheets', a(TI.timesheets));
+manager.get('/timesheets/activity', a(TI.activity));                       // HR-055: shift vs attended vs logged
 manager.post('/timesheets/:id/approve', a(TI.approveEntry));
 manager.post('/timesheets/:id/reject', a(TI.rejectEntry));
 
@@ -69,11 +70,15 @@ const leaves = base();
 leaves.get('/mine', a(SS.myLeaves));
 leaves.get('/policy', a(LX.getPolicy));
 leaves.put('/policy', HR, a(LX.setPolicy));
+leaves.get('/ledger', a(LX.ledger));               // HR-060: own; with an ID: HR/Admin anyone, a manager their team
+leaves.get('/ledger/:employeeId', a(LX.ledger));
 leaves.get('/delegations', a(LX.listDelegations));
 leaves.post('/delegations', a(LX.addDelegation));
 leaves.delete('/delegations/:id', a(LX.removeDelegation));
 leaves.get('/year-end', HR, a(LX.yearEndPreview));
 leaves.post('/year-end', HR, a(LX.yearEndRun));
+leaves.get('/preview', a(LX.preview));                    // HR-057: days, balance and lock before applying
+leaves.post('/record', HR, a(LX.record));                 // HR-057: HR records approved leave (locked days: arrears)
 leaves.post('/', uploadDoc, a(SS.applyLeave));            // JSON, or multipart with an optional file (document)
 leaves.put('/:requestId', a(LX.edit));
 leaves.get('/:requestId/attachment', a(LX.attachment));
@@ -89,10 +94,13 @@ const attendance = base();
 attendance.get('/mine', a(SS.myAttendance));
 attendance.get('/settings', a(AX.settings));
 attendance.put('/lock', HR, a(AX.setLock));
+attendance.get('/arrears', HR, a(AX.listArrears));                       // HR-051: locked days Admin changed
+attendance.post('/arrears/:id/settle', HR, a(AX.settleArrears));
 attendance.get('/today', a(AX.today));
 attendance.post('/punch', a(AX.punch));
 attendance.put('/records', HR, a(AX.editTimes));
 attendance.get('/overtime', a(AX.listOvertime));
+attendance.get('/overtime/report', a(AX.overtimeReport));               // HR-052: month report (pay for HR/Admin)
 attendance.post('/overtime', a(AX.addOvertime));
 attendance.post('/overtime/:otId/approve', a(AX.decideOvertime(true)));
 attendance.post('/overtime/:otId/reject', a(AX.decideOvertime(false)));
@@ -100,6 +108,10 @@ attendance.get('/corrections/mine', a(SS.myCorrections));
 attendance.post('/corrections', a(SS.raiseCorrection));
 attendance.post('/corrections/:requestId/apply', HR, a(SS.applyCorrection));
 attendance.post('/corrections/:requestId/reject', HR, a(SS.hrRejectCorrection));
+
+/* /api/me – HR-013: the My workspace page in one call */
+const self = base();
+self.get('/workspace', a(require('../controllers/workspaceController').workspace));
 
 /* /api/worklogs – own timesheet entries */
 const worklogs = base();
@@ -123,6 +135,7 @@ performance.patch('/goals/:goalId', a(PF.updateGoal));
 performance.delete('/goals/:goalId', a(PF.removeGoal));
 performance.get('/cycles', a(PF.cycles));
 performance.post('/cycles', HR, a(PF.startCycle));
+performance.put('/reviews/:reviewId/reviewer', HR, a(PF.assignReviewer)); // HR-038: reviewer for anyone without a manager
 performance.get('/plans', a(PF.listPlans));
 performance.post('/plans', a(PF.addPlan));
 performance.post('/plans/:pipId/checkins', a(PF.checkin));
@@ -131,4 +144,4 @@ performance.get('/development', a(PF.listDev));
 performance.post('/development', a(PF.addDev));
 performance.patch('/development/:devId', a(PF.devStatus));
 
-module.exports = { performance, manager, leaves, attendance, worklogs, tasks };
+module.exports = { performance, manager, leaves, attendance, worklogs, tasks, self };

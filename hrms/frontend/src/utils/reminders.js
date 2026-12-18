@@ -1,7 +1,7 @@
 // Reminders shown on the People overview: [icon, colour, title, note, screen, kind, record]. With a `kind`, "Send reminder"
 // asks the server (POST /api/notifications/remind) to notify the people who have to act; the others are information only.
 import { getDB, getUser } from '../store/store.js';
-import { canApproveFor, inScope, isHR, canOpen } from './hr.js';
+import { canApproveFor, inScope, isHR, canOpen, probEnd } from './hr.js';
 import { corrStep } from './attendance.js';
 import { needsMe } from '../pages/Leave/leaveActions.js';
 import { MON, PAY_STEPS, TODAY } from '../data/constants.js';
@@ -15,7 +15,7 @@ export function reminders() {
   if (lv) R.push(['plane', 'pink', `${plural(lv, 'leave request')} waiting for approval`, 'Waiting for the manager or HR to decide', 'hr-leave', 'leave']);
   const co = DB.corrections.filter(c => corrStep(c)).length;
   if (co) R.push(['clock', 'orange', `${plural(co, 'attendance correction')} to review`, DB.settings.attLock ? `Attendance locks on ${fmtD(DB.settings.attLock)} for payroll` : 'Approve before the month is processed for payroll', 'hr-attendance', 'correction']);
-  DB.emp.filter(e => e.st === 'Probation' && inScope(e.name) && e.j).forEach(e => { const [m, y] = e.j.split(' '); const end = new Date(+y, MON.indexOf(m) + (+e.probMonths || 6), 1); R.push(['user-check', 'blue', `${e.name}: probation ends ${MON[end.getMonth()]} ${end.getFullYear()}`, 'Manager confirmation review is due two weeks before', 'hr-employees', 'probation', e.id]); });
+  DB.emp.filter(e => e.st === 'Probation' && inScope(e.name) && e.j).forEach(e => { R.push(['user-check', 'blue', `${e.name}: probation ends ${probEnd(e)}`, 'Manager confirmation review is due two weeks before', 'hr-employees', 'probation', e.id]); });
   DB.exits.filter(x => x.status === 'Serving notice' && inScope(x.name) && daysBetween(TODAY, x.lwd) <= 21).forEach(x => R.push(['door-open', 'red', `${x.name} leaves on ${fmtD(x.lwd)} · ${x.checklist.filter(c => !c.done).length} exit tasks open`, 'Handover, access and settlement must close before the last day', 'hr-exit', 'exit', x.id]));
   if (isHR()) { const run = DB.payruns.slice().sort((a, b) => b.ym.localeCompare(a.ym))[0]; if (run && run.step < 5) R.push(['wallet', 'green', `${fmtMY(run.ym)} payroll: next step is “${PAY_STEPS[run.step][0].toLowerCase()}”`, 'Salaries are credited on the last working day', 'hr-payroll', 'payroll']); }
   const MM = MON[+TODAY.slice(5, 7) - 1], YY = +TODAY.slice(0, 4);

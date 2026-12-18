@@ -9,6 +9,7 @@ import { saveResponse } from '../../utils/docs.js';
 import { policiesApi } from '../../api/services.js';
 import { errorText } from '../../api/client.js';
 import { act, submit } from '../../utils/act.js';
+import { reload } from '../../store/sync.js';
 import PageHead from '../../components/common/PageHead.jsx';
 import Card from '../../components/common/Card.jsx';
 import Pill from '../../components/common/Pill.jsx';
@@ -37,14 +38,34 @@ function AddPolicyModal() {
   );
 }
 
-function AckListModal({ p, acks, people }) {
-  const not = people.filter(n => !acks.includes(n));
+// HR-033: both lists come from the server (current, active employees only), so the counts match the reminder.
+// HR-109: who signed which version, when and as what; earlier versions can be downloaded; CSV of every signature.
+function AckListModal({ p, acks, not }) {
+  const sig = new Map((p.signatures || []).map(x => [x.name, x]));
+  const when = d => (d ? new Date(d).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+  const csv = async () => { try { toast('Downloading ' + await saveResponse(await policiesApi.acknowledgementsCsv(p.id), `${p.id}-acknowledgements.csv`)); } catch (err) { toast(errorText(err)); } };
+  const old = async v => { try { toast('Downloading ' + await saveResponse(await policiesApi.downloadVersion(p.id, v), `${p.title} v${v}`)); } catch (err) { toast(errorText(err)); } };
   return (
-    <Modal title={`${p.title} · v${p.ver || 1}`} sub={`${acks.length} of ${people.length} have acknowledged`}>
-      <div className="grid sm:grid-cols-2 gap-4 text-[12.5px]">
-        <div><div className="font-semibold mb-1.5">Acknowledged ({acks.length})</div><ul className="flex flex-col gap-1">{acks.length ? acks.map(n => <li key={n}>{n}</li>) : <li className="text-muted">Nobody yet</li>}</ul></div>
-        <div><div className="font-semibold mb-1.5">Not yet ({not.length})</div><ul className="flex flex-col gap-1">{not.length ? not.map(n => <li key={n}>{n}</li>) : <li className="text-muted">Everyone has acknowledged</li>}</ul></div>
+    <Modal wide title={`${p.title} · v${p.ver || 1}`} sub={`${acks.length} of ${acks.length + not.length} have signed this version`}>
+      <div className="grid sm:grid-cols-2 gap-4 text-[12.5px]" data-ack-lists>
+        <div><div className="font-semibold mb-1.5">Signed ({acks.length})</div><ul className="flex flex-col gap-1">{acks.length ? acks.map(n => { const x = sig.get(n); return <li key={n} data-signed={n}>{n}{x ? <span className="text-muted">{` · ${when(x.at)}${x.signedName ? '' : ' · one click (before signatures)'}`}</span> : null}</li>; }) : <li className="text-muted">Nobody yet</li>}</ul></div>
+        <div><div className="font-semibold mb-1.5">Not yet ({not.length})</div><ul className="flex flex-col gap-1">{not.length ? not.map(n => <li key={n}>{n}</li>) : <li className="text-muted">Everyone has signed</li>}</ul></div>
       </div>
+      <div className="mt-5 text-[12.5px]" data-versions><div className="font-semibold mb-1.5">Versions</div>
+        <ul className="divide-y divide-line">{(p.versions || []).slice().reverse().map(v => <li key={v.v} className="flex items-center gap-3 py-1.5"><span className="font-semibold w-10">{`v${v.v}`}</span><span className="flex-1 text-muted">{`${v.date ? when(v.date) : ''}${v.by ? ' · ' + v.by : ''}${v.note ? ' · ' + v.note : ''}`}</span><span className="num">{`${v.signed} signed`}</span><button type="button" className="text-acc hover:underline" onClick={() => old(v.v)}>Download</button></li>)}</ul>
+      </div>
+      <div className="mt-4 flex justify-end"><Button icon="download" onClick={csv}>Who signed which version (CSV)</Button></div>
+    </Modal>
+  );
+}
+
+// HR-109 (decided 17 Dec 2026): sign by typing your full name, after opening this version
+function SignModal({ p }) {
+  const onSubmit = d => submit(() => policiesApi.acknowledge(p.id, { version: p.ver || 1, name: (d.name || '').trim(), agree: d.agree === 'on' || d.agree === true }), { reload: ['policies'] });
+  return (
+    <Modal title={`Sign ${p.title} · v${p.ver || 1}`} sub="Your typed name, the date and time are recorded as your signature on this version." submit="Sign" onSubmit={onSubmit}>
+      <FieldGrid><Field name="name" label="Your full name" req span ph="As on your employee record" /></FieldGrid>
+      <label className="flex items-start gap-2 mt-3 text-[12.5px]"><input type="checkbox" name="agree" required className="mt-0.5" />{`I have read version ${p.ver || 1} of ${p.title} and agree to follow it.`}</label>
     </Modal>
   );
 }
@@ -53,13 +74,14 @@ export default function PoliciesPage() {
   const { db, user } = useStore();
   const me = user.name, hr = isHR();
   const [q, setQ] = useState('');
-  const people = db.emp.filter(e => e.st !== 'Exited').map(e => e.name);
+  const notOf = p => p.notYet || [];
   const pols = db.policyDocs.filter(p => matches(q, p.title, p.by)).sort((a, b) => a.title.localeCompare(b.title));
-  const ackOf = p => (db.acks[p.id] || []).filter(n => !hr || people.includes(n));
+  const ackOf = p => db.acks[p.id] || [];
   const pending = db.policyDocs.filter(p => !ackOf(p).includes(me)).length;
 
-  const download = async p => { try { toast('Downloading ' + await saveResponse(await policiesApi.download(p.id), p.fileName)); } catch (err) { toast(errorText(err)); } };
-  const ack = p => act(() => policiesApi.acknowledge(p.id), { reload: ['policies'] });
+  // HR-109: opening the policy is recorded on the server; then it can be signed
+  const download = async p => { try { toast('Downloading ' + await saveResponse(await policiesApi.download(p.id), p.fileName)); if (!p.opened) await reload('policies'); } catch (err) { toast(errorText(err)); } };
+  const ack = p => openModal(<SignModal p={p} />);
   const remind = p => act(() => policiesApi.remind(p.id));
   const remove = p => { if (window.confirm(`Remove “${p.title}”? People will no longer see it.`)) act(() => policiesApi.remove(p.id), { reload: ['policies'] }); };
 
@@ -78,10 +100,10 @@ export default function PoliciesPage() {
               <div className="flex-1 min-w-[220px]">
                 <div className="text-[13px] font-semibold">{p.title} <span className="text-[11px] font-normal text-muted">v{p.ver || 1} · {fmtDY(p.date)}{p.by ? ` · ${p.by}` : ''}</span></div>
                 {p.lastNote ? <div className="text-[11.5px] text-muted mt-0.5">What changed: {p.lastNote}</div> : null}
-                {hr ? <button type="button" className="mt-1.5 flex items-center gap-2 text-left" onClick={() => openModal(<AckListModal p={p} acks={acks} people={people} />)}><div className="w-40"><Progress pct={people.length ? Math.round(acks.length / people.length * 100) : 0} /></div><span className="text-[11.5px] text-muted underline-offset-2 hover:underline">{acks.length} of {people.length} acknowledged</span></button> : null}
+                {hr ? <button type="button" className="mt-1.5 flex items-center gap-2 text-left" onClick={() => openModal(<AckListModal p={p} acks={acks} not={notOf(p)} />)}><div className="w-40"><Progress pct={acks.length + notOf(p).length ? Math.round(acks.length / (acks.length + notOf(p).length) * 100) : 0} /></div><span className="text-[11.5px] text-muted underline-offset-2 hover:underline" data-ack-count={p.id}>{acks.length} of {acks.length + notOf(p).length} acknowledged</span></button> : null}
               </div>
               <Button icon="download" onClick={() => download(p)}>Download</Button>
-              {mine ? <Pill tone="good" icon="check">Acknowledged</Pill> : <Button kind="p" icon="check" onClick={() => ack(p)}>I have read this</Button>}
+              {mine ? <Pill tone="good" icon="check">Signed</Pill> : p.opened ? <Button kind="p" icon="pen-line" onClick={() => ack(p)}>Sign</Button> : <span title="Open (download) the policy first, then sign it" data-sign-locked><Button kind="p" icon="pen-line" disabled>Sign</Button></span>}
               {hr ? <><IconButton icon="bell-ring" label="Remind people who have not acknowledged" onClick={() => remind(p)} /><IconButton icon="upload" label="Upload a new version" onClick={() => openModal(<DocVersionModal id={p.id} />)} /><IconButton icon="trash-2" label="Remove policy" onClick={() => remove(p)} /></> : null}
             </li>
           );

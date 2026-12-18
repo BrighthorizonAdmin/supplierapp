@@ -17,6 +17,7 @@ access.get('/users', a(A.listUsers));
 access.post('/users/invite', a(A.invite));
 access.put('/users/:userId', a(A.updateUser));
 access.put('/users/:userId/role', a(A.setRole));
+access.put('/users/:userId/employee', a(A.setEmployee));
 access.post('/users/:userId/deactivate', a(A.setActive(false)));
 access.post('/users/:userId/activate', a(A.setActive(true)));
 access.delete('/users/:userId', a(A.removeUser));

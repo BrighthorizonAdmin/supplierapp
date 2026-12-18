@@ -48,6 +48,9 @@ exports.upload = async (req, res) => {
   if (!emp) return;
   if (!(await docAccess(req, emp)).canWrite) return forbid(res, 'Only HR, Admin or the employee can add documents.');
   if (!req.file) return S.sendErrors(res, [['file', 'Choose a file']]);
+  // HR-032: uploading against a document request takes the request's category and title
+  let dr = null;
+  if (req.body.requestId) { const x = await require('./docRequestController').openFor(String(req.body.requestId), emp); if (x.error) return S.sendErrors(res, [['requestId', x.error]]); dr = x.r; req.body.cat = dr.category; if (!F.clean(req.body.title, 160)) req.body.title = dr.title; }
   const cat = String(req.body.cat || '');
   if (!CATEGORIES.includes(cat)) return S.sendErrors(res, [['cat', 'Choose a category: ' + CATEGORIES.join(', ')]]);
   const expiry = String(req.body.expiry || '');
@@ -60,7 +63,8 @@ exports.upload = async (req, res) => {
     current: { ...stored, uploadedBy: req.user._id, uploadedByName: by, version: 1 },
   });
   await S.audit(req, 'Documents', `Uploaded "${doc.title}" for ${emp.name}`, docId);
-  return res.status(201).json({ success: true, message: `${doc.title} uploaded`, document: docRow(doc, emp) });
+  if (dr) await require('./docRequestController').fulfil(req, dr, emp, docId);
+  return res.status(201).json({ success: true, message: `${doc.title} uploaded${dr ? ' and sent to HR' : ''}`, document: docRow(doc, emp), ...(dr ? { requestId: dr.requestId } : {}) });
 };
 
 /** PUT /api/documents/:docId/file  multipart: file, note?, expiry?  (replace; the old file moves to the history) */
@@ -92,7 +96,7 @@ exports.download = async (req, res) => {
     file = doc.versions.find(x => String(x.version) === String(req.params.v));
     if (!file) return res.status(404).json({ success: false, message: 'Version not found' });
   }
-  if (doc.restricted && a.lv !== 'self') await S.audit(req, 'Documents', `Opened restricted document: ${doc.title} (${emp.name})`, doc.docId);
+  if (doc.restricted && a.lv !== 'self') await S.audit(req, 'Documents', `Opened restricted document: ${doc.title} (${emp.name})${req.params.v !== undefined ? `, older version ${file.version}` : ''}`, doc.docId); // HR-031: the version is named
   return sendStored(res, file, file.originalName || doc.title);
 };
 

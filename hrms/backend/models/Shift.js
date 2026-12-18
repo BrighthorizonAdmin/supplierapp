@@ -12,6 +12,8 @@ const schema = new mongoose.Schema(
     end: { type: String, required: true, match: HM },
     days: { type: String, enum: WORK_DAYS, default: 'Mon–Sat' },
     grace: { type: Number, min: 0, max: 120, default: 10 },
+    // HR-068 (decided 15 Dec 2026): break allowance; a day whose breaks go over it is flagged (attendance.overBreakMinutes). Pay is not affected
+    breakMinutes: { type: Number, min: 0, max: 240, default: 0 },
     color: { type: String, enum: SHIFT_COLORS, default: 'blue' },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

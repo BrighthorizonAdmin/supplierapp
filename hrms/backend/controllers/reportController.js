@@ -122,9 +122,18 @@ exports.download = async (req, res) => {
   const key = String(req.params.key || '');
   if (!Object.hasOwn(R.NAMES, key)) return T.fail(res, 404, 'Unknown report');
   if (!mayReceive(req.role, key, await offList())) return T.fail(res, 403, 'This module is switched off for your role. Ask your Admin.');
-  const rows = await R.build(key, { admin: req.role === 'ADMIN' });
+  const rows = await R.build(key, { admin: req.role === 'ADMIN', hr: ['ADMIN', 'HR'].includes(req.role), month: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month || '')) ? req.query.month : '', year: /^20\d{2}$/.test(String(req.query.year || '')) && +req.query.year <= new Date().getFullYear() ? +req.query.year : '' }); // HR-117: ?year= for leave, turnover, joiners
   await S.audit(req, 'Export', `Downloaded the ${R.NAMES[key]} report`, key);
   res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="${key}-report.csv"` }); res.send(R.csv(rows));
+};
+
+/** GET /api/reports/:key.json – HR-117: the same rows as the CSV, for the Reports page (same permissions, not logged as an export) */
+exports.rows = async (req, res) => {
+  const key = String(req.params.key || '');
+  if (!Object.hasOwn(R.NAMES, key)) return T.fail(res, 404, 'Unknown report');
+  if (!mayReceive(req.role, key, await offList())) return T.fail(res, 403, 'This module is switched off for your role. Ask your Admin.');
+  const rows = await R.build(key, { admin: req.role === 'ADMIN', hr: ['ADMIN', 'HR'].includes(req.role), month: /^\d{4}-(0[1-9]|1[0-2])$/.test(String(req.query.month || '')) ? req.query.month : '', year: /^20\d{2}$/.test(String(req.query.year || '')) && +req.query.year <= new Date().getFullYear() ? +req.query.year : '' });
+  res.json({ success: true, key, name: R.NAMES[key], rows });
 };
 
 exports.startScheduler = startScheduler;

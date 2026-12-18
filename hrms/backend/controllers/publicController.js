@@ -10,7 +10,7 @@ const T = require('../services/teamScope');
 const inbox = require('../services/inbox');
 const { saveUpload, detectType } = require('../services/fileStore');
 const { verifyCaptcha, siteKey, configured } = require('../services/captcha');
-const { readCand, IN_PROCESS } = require('./recruitmentController');
+const { readCand, duplicateOf, oneAtATime } = require('./recruitmentController');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
 const COMPANY = () => process.env.COMPANY_NAME || 'Bhave Technologies';
@@ -18,10 +18,11 @@ const LISTED = { status: 'Open', 'post.published': { $ne: false } };
 
 /** GET /api/public/jobs – only what a visitor may see: no hiring manager, notes or candidate counts */
 exports.jobs = async (req, res) => {
-  const jobs = await RecruitmentJob.find(LISTED, 'jobId title department location openings band description').sort({ postedOn: -1, createdAt: -1 }).limit(200).lean();
+  // HR-096: the salary band stays internal. HR-097: newest first, at most 200 (a comment had cut off the sort and limit)
+  const jobs = await RecruitmentJob.find(LISTED, 'jobId title department location openings description').sort({ postedOn: -1, createdAt: -1 }).limit(200).lean();
   ok(res, {
     company: COMPANY(),
-    items: jobs.map(j => ({ id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, band: j.band || '', description: j.description || '' })),
+    items: jobs.map(j => ({ id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, description: j.description || '' })),
     captcha: { provider: 'recaptcha-v2', siteKey: siteKey() || null }, applicationsOpen: configured(),
   });
 };
@@ -39,10 +40,16 @@ exports.apply = async (req, res) => {
   if (!req.file) errs.push(['file', 'Attach your resume']);
   else if (!detectType(req.file)) errs.push(['file', 'The resume must be a PDF, JPG or PNG file']);
   if (errs.length) return T.bad(res, errs);
-  if (await Candidate.exists({ job: j._id, phoneKey: v.phoneKey, stage: { $in: [...IN_PROCESS, 'Hired'] } })) return T.fail(res, 409, `You have already applied for ${j.title}. Our HR team will contact you.`);
-  const resume = saveUpload(req.file), candId = 'C' + (await Counter.next('candidate', 100));
-  try { await Candidate.create({ candId, job: j._id, ...v, appliedOn: T.today(), resume, history: [{ by: 'Careers page', action: `Applied online for ${j.title}` }] }); }
-  catch (e) { if (e.code === 11000) return T.fail(res, 409, `You have already applied for ${j.title}. Our HR team will contact you.`); throw e; }
+  // HR-097 (decided 17 Dec 2026): the same mobile number OR email already in process for this role is a repeat
+  const already = `You have already applied for ${j.title}. Our HR team will contact you.`;
+  const candId = await oneAtATime(j._id, async () => {
+    if (await duplicateOf(j._id, v)) { T.fail(res, 409, already); return null; }
+    const resume = saveUpload(req.file), id = 'C' + (await Counter.next('candidate', 100));
+    try { await Candidate.create({ candId: id, job: j._id, ...v, appliedOn: T.today(), resume, history: [{ by: 'Careers page', action: `Applied online for ${j.title}` }] }); }
+    catch (e) { if (e.code === 11000) { T.fail(res, 409, already); return null; } throw e; }
+    return id;
+  });
+  if (!candId) return;
   try { await AuditLog.create({ actorName: 'Careers page (public)', actorRole: 'PUBLIC', area: 'Recruitment', action: `Online application from ${v.name} for ${j.title}`, target: candId, ip: req.ip }); } catch (e) { /* never lose an application over the log */ }
   await inbox.toRoles(['HR'], { icon: 'briefcase', text: `New application from ${v.name} for ${j.title} (careers page)`, link: 'hr-recruit' }).catch(() => {});
   ok(res, { message: 'Thank you. Your application has been sent.' }, 201);

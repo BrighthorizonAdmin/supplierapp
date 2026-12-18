@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PageHead from '../../components/common/PageHead.jsx';
 import Card from '../../components/common/Card.jsx';
@@ -7,40 +7,34 @@ import Avatar from '../../components/common/Avatar.jsx';
 import Seg from '../../components/common/Seg.jsx';
 import Button from '../../components/common/Button.jsx';
 import { openEmployee } from '../../components/modals/EmployeeProfileModal.jsx';
-import { useStore } from '../../store/store.js';
+import { employeesApi } from '../../api/services.js';
+import { errorText } from '../../api/client.js';
 import { isHR } from '../../utils/hr.js';
 import { openModal } from '../../utils/ui.js';
 
-// Builds the reporting tree from each employee's "Reports to". Top-level nodes: no manager, or a manager who is not
-// an active employee. A loop in saved data (A → B → A) is cut where it repeats, so the page always renders.
-export function buildTree(emp) {
-  const byMgr = new Map();
-  emp.forEach(e => { if (!byMgr.has(e.mgr)) byMgr.set(e.mgr, []); byMgr.get(e.mgr).push(e); });
-  const names = new Set(emp.map(e => e.name));
-  const seen = new Set();
-  const node = e => { seen.add(e.name); const kids = (byMgr.get(e.name) || []).filter(k => !seen.has(k.name)).map(node); return { e, kids, size: kids.reduce((a, k) => a + 1 + k.size, 0) }; };
-  const roots = emp.filter(e => e.mgr === '—' || !names.has(e.mgr)).map(node);
-  // anyone still unseen sits in a loop: show them as top-level so nobody disappears
-  emp.forEach(e => { if (!seen.has(e.name)) roots.push(node(e)); });
-  return roots;
-}
+// HR-029: the reporting tree comes from the server (GET /api/employees/org-tree), built from "Reports to" by record, with the
+// office / department filter applied there. A loop already in the data is cut by the server and listed in `loops`.
+const toNode = n => ({ e: { id: n.id, name: n.name, des: n.des, dep: n.dep, loc: n.loc }, kids: n.reports.map(toNode), size: n.size, root: !!n.root, loop: !!n.loop });
 
 export default function OrgChartPage() {
-  const { db } = useStore();
   const [view, setView] = useState('Reporting lines');
   const [closed, setClosed] = useState(() => new Set());
   const [office, setOffice] = useState(''), [dept, setDept] = useState('');
-  const everyone = db.emp.filter(e => e.st !== 'Exited');
-  const opts = k => [...new Set(everyone.map(e => e[k]))].filter(Boolean).sort();
-  // filtered: anyone whose manager is filtered out becomes a top-level box (buildTree does this)
-  const emp = everyone.filter(e => (!office || e.loc === office) && (!dept || e.dep === dept));
-  const roots = buildTree(emp);
+  const [data, setData] = useState(null);
+  useEffect(() => {
+    let live = true;
+    employeesApi.orgTree({ office, dep: dept }).then(r => live && setData(r)).catch(err => live && setData({ error: errorText(err) }));
+    return () => { live = false; };
+  }, [office, dept]);
+  const opts = k => (data && (k === 'loc' ? data.offices : data.departments)) || [];
+  const emp = (data && data.people) || [];
+  const roots = data && data.roots ? data.roots.map(toNode) : [];
   const open = e => openEmployee(e.id);
   const toggle = n => setClosed(s => { const x = new Set(s); x.has(n) ? x.delete(n) : x.add(n); return x; });
   const managers = emp.filter(e => emp.some(x => x.mgr === e.name)).map(e => e.name);
 
   const Tree = ({ t }) => {
-    const { e, kids, size } = t, root = e.mgr === '—', shut = closed.has(e.name);
+    const { e, kids, size, root } = t, shut = closed.has(e.name);
     return (
       <li>
         <button className={`w-[140px] panel ${root ? 'ring-2 ring-acc' : ''} p-2.5 flex flex-col items-center text-center gap-1.5 hover:ring-2 hover:ring-acc/40`} onClick={() => open(e)}>
@@ -73,7 +67,8 @@ export default function OrgChartPage() {
         <Seg uiKey="org-view" options={['Reporting lines', 'Departments', 'Locations']} value={view} onChange={setView} />
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
-      {emp.length ? body : <div className="panel p-10 text-center text-muted text-[12.5px]">Nobody matches these filters.</div>}
+      {data && data.loops && data.loops.length && isHR() ? <div className="rounded-[10px] t-warn p-3 text-[12.5px] mb-3" data-org-loops="">{`${data.loops.length} ${data.loops.length === 1 ? 'person is' : 'people are'} in a reporting loop (${data.loops.join(', ')}). Fix "Reports to" on their records.`}</div> : null}
+      {!data ? <div className="panel p-10 text-center text-muted text-[12.5px]" role="status">Loading…</div> : data.error ? <div className="panel p-10 text-center text-[12.5px]">{data.error}</div> : emp.length ? body : <div className="panel p-10 text-center text-muted text-[12.5px]">Nobody matches these filters.</div>}
       <div className="grid sm:grid-cols-3 gap-3 mt-3">{[['Super Admin', 'Full access to every workspace and setting', 'shield'], ['Managers', 'See and approve for everyone under them', 'git-fork'], ['Employees', 'Self-service: own leave, attendance and payslips', 'user']].map(([a, b, ic]) => <div key={a} className="panel p-4 flex gap-3"><span className="w-9 h-9 rounded-[8px] grid place-items-center bg-acc/10 text-acc"><Icon name={ic} /></span><div><div className="text-[13px] font-semibold">{a}</div><div className="text-[12px] text-muted">{b}</div></div></div>)}</div>
     </>
   );

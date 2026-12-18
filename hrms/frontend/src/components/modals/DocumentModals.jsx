@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import Modal, { FieldGrid } from '../common/Modal.jsx';
 import Field from '../common/Field.jsx';
 import { getDB, getUser, getRole } from '../../store/store.js';
-import { employeesApi, announcementsApi, policiesApi, documentsApi } from '../../api/services.js';
+import { employeesApi, announcementsApi, policiesApi, documentsApi, docRequestsApi } from '../../api/services.js';
 import { errorText } from '../../api/client.js';
 import { fmtD } from '../../utils/format.js';
 import { submit } from '../../utils/act.js';
@@ -12,8 +12,42 @@ import { OFFER_DEFAULTS, offerLetterHTML, openLetter, durationLabel } from '../.
 
 // POST /api/employees/:id/documents (multipart: file, cat, title, expiry). HR and Admin for anyone, an employee for themselves.
 // "Everyone" publishes a company policy (POST /api/policies): everyone is asked to acknowledge it.
-export function UploadDocModal({ emp }) {
+// HR-032: HR asks one employee for a document; they are notified and upload it against the request
+export function DocRequestModal({ onDone }) {
+  const people = getDB().emp.filter(e => e.st !== 'Exited');
+  const onSubmit = d => submit(() => docRequestsApi.create(d.emp, { cat: d.cat, title: (d.title || '').trim(), due: d.due || '', note: (d.note || '').trim() })).then(m => { if (onDone) onDone(); return m; });
+  return (
+    <Modal title="Request a document" sub="The employee is notified and uploads it from Documents. Overdue requests are reminded daily." submit="Send request" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="emp" label="Employee" type="select" req span options={people.map(e => [e.id, `${e.name} (${e.id})`])} />
+        <Field name="cat" label="Category" type="select" options={DOC_CATS.filter(c => c !== 'Company policies')} />
+        <Field name="title" label="Document needed" req ph="e.g. Updated PAN card" />
+        <Field name="due" label="Due by" type="date" min={TODAY} />
+        <Field name="note" label="Note for the employee" type="textarea" span />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
+export function UploadDocModal({ emp, req: dr, onDone }) {
   const db = getDB(), me = getUser().name, hr = getRole() === 'admin' || getRole() === 'hr';
+  if (dr) {
+    // uploading against a document request: employee, category and name come from the request
+    const onSub = d => {
+      const f = d.file; if (!f || !f.name) { toast('Choose a file'); return false; }
+      const fd = new FormData(); fd.append('file', f); fd.append('requestId', dr.id); if (d.expiry) fd.append('expiry', d.expiry);
+      return submit(() => employeesApi.uploadDocument(dr.employeeId, fd), { reload: ['core'] }).then(m => { if (onDone) onDone(); return m; });
+    };
+    return (
+      <Modal title={`Upload: ${dr.title}`} sub={`Requested by ${dr.by}${dr.due ? ` · due ${fmtD(dr.due)}` : ''} · ${dr.cat}`} submit="Upload" onSubmit={onSub}>
+        <FieldGrid>
+          {dr.note ? <div className="col-span-2 text-[12.5px] rounded-[10px] t-neu p-3">{dr.note}</div> : null}
+          <Field name="file" label="File" type="file" req span hint="PDF, JPG or PNG. Stored on the server." />
+          <Field name="expiry" label="Expiry date" type="date" hint="Optional" />
+        </FieldGrid>
+      </Modal>
+    );
+  }
   const people = hr ? db.emp.filter(e => e.st !== 'Exited') : db.emp.filter(e => e.name === me);
   const onSubmit = d => {
     const f = d.file; if (!f || !f.name) { toast('Choose a file'); return false; }
@@ -67,7 +101,7 @@ export function AnnouncementModal({ id }) {
       <FieldGrid>
         <Field name="title" label="Title" req span value={x.title} />
         <Field name="cat" label="Category" type="select" options={Object.keys(ANN_CATS)} value={x.cat || 'General'} />
-        <Field name="aud" label="Audience" type="select" options={['All company', ...deps]} value={x.aud || 'All company'} />
+        <Field name="aud" label="Audience" type="select" options={['All company', ...deps, ...((getDB().masters && getDB().masters.offices) || []).map(o => [`Office: ${o}`, `Office: ${o}`])]} value={x.aud || 'All company'} />
         <Field name="body" label="Message" type="textarea" req span value={x.body} />
         {id ? null : <><Field name="pinned" label="Pin to the top" type="select" options={[['no', 'No'], ['yes', 'Yes']]} />
           <Field name="notify" label="Also email the audience" type="select" options={[['no', 'No'], ['yes', 'Yes']]} hint="Only when email is switched on for the server" /></>}

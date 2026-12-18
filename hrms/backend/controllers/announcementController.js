@@ -24,11 +24,12 @@ const ACTIVE_EMP = { isActive: true, status: { $ne: 'Exited' } };
 async function audiences(req) {
   if (isHR(req)) return null;
   const me = await selfEmployee(req);
-  return me ? [ALL, me.department] : [ALL];
+  return me ? [ALL, me.department, OFFICE + me.office] : [ALL];
 }
 
 /** Active employees an audience reaches (for "Seen by X of Y" and email). */
-const audienceFilter = aud => ({ ...ACTIVE_EMP, ...(aud === ALL ? {} : { department: aud }) });
+const OFFICE = 'Office: ';
+const audienceFilter = aud => ({ ...ACTIVE_EMP, ...(aud === ALL ? {} : aud.startsWith(OFFICE) ? { office: new RegExp('^' + T.esc(aud.slice(OFFICE.length)) + '$', 'i') } : { department: aud }) });
 
 async function stats(list) {
   const out = new Map();
@@ -47,6 +48,28 @@ function out(a, read, st) {
     pinned: a.pinned, edited: !!a.editedAt, read: !!read, ...(st ? { seenBy: st.seen, audienceSize: st.total } : {}),
   };
 }
+
+/**
+ * GET /api/announcements/celebrations – HR-107 (decided 17 Dec 2026): today's and the next 6 days' work anniversaries of
+ * colleagues (same department or office; HR/Admin: everyone) and birthdays – only your own, or everyone's for HR/Admin.
+ * Never the year of birth or an age.
+ */
+exports.celebrations = async (req, res) => {
+  const { onDay } = require('../services/celebrate'), hr = isHR(req), me = await selfEmployee(req), today = T.today();
+  const days = Array.from({ length: 7 }, (_, i) => T.addDays(today, i));
+  const f = hr ? ACTIVE_EMP : { ...ACTIVE_EMP, ...(me ? { $or: [{ department: me.department }, { office: me.office }, { _id: me._id }] } : { _id: null }) };
+  const emps = await Employee.find(f, 'employeeId name department office dateOfJoining personal.dob').lean(), items = [];
+  for (const e of emps) {
+    const mine = !!(me && me._id.equals(e._id)), doj = e.dateOfJoining ? new Date(e.dateOfJoining).toISOString().slice(0, 10) : '';
+    const dob = (hr || mine) && e.personal && /^\d{4}-\d{2}-\d{2}/.test(String(e.personal.dob || '')) ? String(e.personal.dob).slice(0, 10) : '';
+    for (const d of days) {
+      if (doj && +doj.slice(0, 4) < +d.slice(0, 4) && onDay(doj.slice(5, 10), d)) items.push({ kind: 'anniversary', date: d, employeeId: e.employeeId, name: e.name, department: e.department, years: +d.slice(0, 4) - +doj.slice(0, 4), me: mine });
+      if (dob && onDay(dob.slice(5, 10), d)) items.push({ kind: 'birthday', date: d, employeeId: e.employeeId, name: e.name, department: e.department, me: mine });
+    }
+  }
+  items.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
+  ok(res, { today, items });
+};
 
 /** GET /api/announcements?category=&audience=&q=&unread=true&page=&limit= */
 exports.list = async (req, res) => {
@@ -85,7 +108,8 @@ async function readBody(b, partial) {
   if (!partial || b.category !== undefined) { v.category = b.category || 'General'; if (!CATEGORIES.includes(v.category)) errs.push(['category', `Category must be one of: ${CATEGORIES.join(', ')}`]); }
   if (!partial || b.audience !== undefined) {
     v.audience = T.clean(b.audience, 60) || ALL;
-    if (v.audience !== ALL && !(await S.getMasters()).departments.includes(v.audience)) errs.push(['audience', 'Choose All company or a department']);
+    const ms = await S.getMasters();
+    if (v.audience !== ALL && !ms.departments.includes(v.audience) && !(v.audience.startsWith(OFFICE) && ms.offices.includes(v.audience.slice(OFFICE.length)))) errs.push(['audience', 'Choose All company, a department or an office']);
   }
   if (!partial || b.body !== undefined) { v.body = String(b.body == null ? '' : b.body).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, 4000); if (v.body.length < 3) errs.push(['body', 'Write the message']); }
   if (b.pinned !== undefined) v.pinned = b.pinned === true || b.pinned === 'true' || b.pinned === 'yes';
@@ -114,7 +138,7 @@ exports.create = async (req, res) => {
   await AnnouncementRead.updateOne({ announcement: a._id, user: req.user._id }, { $setOnInsert: { employee: me ? me._id : undefined, readAt: new Date() } }, { upsert: true });
   await S.audit(req, 'Announcements', `Published "${a.title}" to ${a.audience}`, annId);
   const note = b.notify === true || b.notify === 'true' || b.notify === 'yes' ? await emailAudience(req, a) : '';
-  ok(res, { message: `Announcement published to ${a.audience === ALL ? 'the whole company' : a.audience}.${note}`, id: annId }, 201);
+  ok(res, { message: `Announcement published to ${a.audience === ALL ? 'the whole company' : a.audience.startsWith(OFFICE) ? 'the ' + a.audience.slice(OFFICE.length) + ' office' : a.audience}.${note}`, id: annId }, 201);
 };
 
 /** PUT /api/announcements/:annId (HR, Admin) { title?, category?, audience?, body? } */

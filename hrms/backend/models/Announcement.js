@@ -8,7 +8,7 @@ const schema = new mongoose.Schema(
     annId: { type: String, required: true, unique: true }, // A101
     title: { type: String, required: true, trim: true, maxlength: 150 },
     category: { type: String, enum: CATEGORIES, required: true },
-    audience: { type: String, required: true, trim: true, maxlength: 60 }, // 'All company' or a department name
+    audience: { type: String, required: true, trim: true, maxlength: 60 }, // 'All company', a department name or 'Office: <office name>'
     body: { type: String, required: true, trim: true, maxlength: 4000 },
     pinned: { type: Boolean, default: false },
     author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

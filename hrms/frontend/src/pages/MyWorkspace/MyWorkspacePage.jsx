@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../store/store.js';
+import { reload } from '../../store/sync.js';
 import { empByName, leaveBal, onLeave, payslipFor, shiftOf, loanBal, canOpen } from '../../utils/hr.js';
 import { ANN_CATS, COND_TONE, MON, ST_TONE, TK_ST, TODAY, assetIcon } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD, fmtHM, fmtMY, fmt12, inr, nowHM, toMin } from '../../utils/format.js';
 import { openModal, toast } from '../../utils/ui.js';
 import AttCalendar from '../../components/common/AttCalendar.jsx';
-import { WEEK, OT_TONE, breakMin, holidayOn, exportMyAttendance } from '../../utils/attendance.js';
+import { WEEK, atOffice, OT_TONE, breakMin, holidayOn, exportMyAttendance } from '../../utils/attendance.js';
 import { attendanceApi, assetsApi } from '../../api/services.js';
 import Modal, { FieldGrid } from '../../components/common/Modal.jsx';
 import Field from '../../components/common/Field.jsx';
@@ -27,11 +28,19 @@ import { CorrectionModal, OtRequestModal } from '../../components/modals/Attenda
 import { TicketModal, TicketViewModal } from '../../components/modals/HelpdeskModals.jsx';
 import { CorrectionRequestModal } from '../../components/modals/EmployeeChangeModals.jsx';
 import { ShiftChip, AttRow } from '../../components/attendance/AttendanceBits.jsx';
+import Celebrations from '../../components/common/Celebrations.jsx';
 
-export const annFor = (db, n) => { const e = empByName(n) || {}; return db.ann.filter(a => a.aud === 'All company' || a.aud === e.dep).sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); };
+export const annFor = (db, n) => { const e = empByName(n) || {}; return db.ann.filter(a => a.aud === 'All company' || a.aud === e.dep || a.aud === `Office: ${e.loc}`).sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); };
 
-// check in, break, check out at the server's time (POST /api/attendance/punch)
-const punch = kind => act(() => attendanceApi.punch(kind), { reload: ['attendance'] });
+// check in, break, check out at the server's time (POST /api/attendance/punch).
+// HRM-008 / HR-045: check-in and check-out send the device location (GPS on a phone; up to 15 s to find it).
+// The server refuses the punch without a location unless HR or Admin made it optional in Data & security.
+const here = () => new Promise(res => {
+  if (!navigator.geolocation) return res({ error: 'unsupported' });
+  navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
+    e => res({ error: e.code === 1 ? 'denied' : e.code === 3 ? 'timeout' : 'unavailable' }), { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+});
+const punch = kind => act(async () => attendanceApi.punch(kind, kind === 'break' ? undefined : await here()), { reload: ['attendance'] });
 
 // "Today" card: shift, check-in / break / check-out and the live worked timer
 function TodayCard({ e, me, db }) {
@@ -43,18 +52,18 @@ function TodayCard({ e, me, db }) {
   const late = p && sh.start ? toMin(p.in) - toMin(sh.start) : 0;
   const worked = p ? (p.out ? toMin(p.out) : toMin(nowHM())) - toMin(p.in) - breakMin(p) : 0;
   let status, action;
-  if (!p) { status = onLeave(me, TODAY) ? <Pill tone="warn" icon="plane">On leave today</Pill> : <Pill tone="neu">Not checked in</Pill>; action = <Button kind="p" icon="log-in" onClick={() => punch('in')}>Check in</Button>; }
+  if (!p) { status = onLeave(me, TODAY) ? <Pill tone="warn" icon="plane">On leave today</Pill> : <Pill tone="neu">Not checked in</Pill>; action = <Button kind="p" icon="log-in" data-punch="" onClick={() => punch('in')}>Check in</Button>; }
   else if (!p.out) {
     const onBrk = (p.breaks || []).some(b => !b.e);
     status = onBrk ? <Pill tone="info" icon="coffee">On break</Pill> : late > sh.grace ? <Pill tone="warn" icon="clock">{`Late by ${late} min`}</Pill> : <Pill tone="good" icon="circle-check">Checked in</Pill>;
-    action = <><Button kind="p" icon="log-out" onClick={() => punch('out')}>Check out</Button><Button icon="coffee" onClick={() => punch('break')}>{onBrk ? 'End break' : 'Start break'}</Button></>;
+    action = <><Button kind="p" icon="log-out" data-punch="" onClick={() => punch('out')}>Check out</Button><Button icon="coffee" data-punch="" onClick={() => punch('break')}>{onBrk ? 'End break' : 'Start break'}</Button></>;
   } else { const early = sh.end ? toMin(sh.end) - toMin(p.out) : 0; status = early > 0 ? <Pill tone="warn" icon="clock">{`Left ${early} min early`}</Pill> : <Pill tone="good" icon="circle-check">Day complete</Pill>; action = <Button icon="check" disabled>Checked out</Button>; }
   return (
     <Card title="Today" sub={new Date(TODAY + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}>
       <div className="flex items-start justify-between gap-3"><div><div className="text-[11.5px] text-muted">{sh.name} shift</div><div className="font-display text-[17px] font-semibold num">{sh.start ? `${fmt12(sh.start)} – ${fmt12(sh.end)}` : 'Timings not set'}</div></div>{status}</div>
       <div className="grid grid-cols-3 gap-2 mt-4">{[['Check-in', p ? fmt12(p.in) : '—'], ['Check-out', p && p.out ? fmt12(p.out) : '—'], ['Worked', p ? <span id="workedNow">{fmtHM(worked)}</span> : '—']].map(([a, b]) => <div key={a} className="rounded-[10px] bg-[rgb(var(--fill))] p-2.5"><div className="text-[11px] text-muted">{a}</div><div className="text-[14px] font-semibold num mt-0.5">{b}</div></div>)}</div>
       <div className="flex flex-wrap gap-2 mt-4">{action}<Button icon="pencil" onClick={() => openModal(<CorrectionModal />)}>Request correction</Button></div>
-      <p className="text-[11px] text-muted mt-3">{`Breaks today ${p ? breakMin(p) : 0} min · grace period ${sh.grace} min. Field staff check in from the mobile app with location.`}</p>
+      <p className="text-[11px] text-muted mt-3">{`Breaks today ${p ? breakMin(p) : 0} min · grace period ${sh.grace} min. ${db.settings.requireLocation === false ? 'Check in and out from your phone\'s browser too: your location is recorded when the phone allows it.' : 'Your location is needed to check in and out: allow location for this site, and switch on GPS on a phone.'}`}</p>
     </Card>
   );
 }
@@ -62,7 +71,9 @@ function TodayCard({ e, me, db }) {
 const Li = ({ a, b, s, extra }) => <li className="flex items-center gap-3 py-2"><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold truncate">{a}</div><div className="text-[11.5px] text-muted">{b}</div>{extra}</div>{s}</li>;
 
 export default function MyWorkspacePage() {
-  const { db, user } = useStore();
+  const { db, user, loading } = useStore();
+  // HR-013: coming back to the page refreshes all of it with one call (at sign-in the store has just loaded it)
+  useEffect(() => { if (!loading) reload('workspace'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const me = user.name;
   const e = empByName(me) || { name: me, des: user.role, dep: '—', mgr: '—', id: '—' };
   const sh = shiftOf(e);
@@ -78,10 +89,10 @@ export default function MyWorkspacePage() {
     ...db.tickets.filter(t => t.mine && t.status !== 'Closed').map(t => ({ k: t.id, ic: 'life-buoy', a: `${t.id} · ${t.subj}`, b: `${t.cat} · ${t.assignee}`, s: <Pill tone={TK_ST[t.status]}>{t.status}</Pill>, tid: t.id }))
   ];
   const anns = annFor(db, me).slice(0, 3);
-  const hols = [...db.holidays].filter(x => x.date >= TODAY && (!db.myState || x.state === db.myState)).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
+  const hols = [...db.holidays].filter(x => x.date >= TODAY && (!db.myState || x.state === db.myState) && atOffice(x, e.loc) && (!x.dept || x.dept === 'All departments' || x.dept === e.dep)).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
   const mine = db.attLog.filter(a => a.name === me).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7);
   const ots = db.ot.filter(o => o.name === me), loans = db.myLoans, pcs = db.corrReqs.filter(r => r.name === me);
-  const slip = ym => downloadPayslip(e.id, ym).then(() => toast('Payslip downloaded. Open it to print or save as PDF')).catch(err => toast(errorText(err)));
+  const slip = ym => downloadPayslip(e.id, ym).then(() => toast('Payslip PDF downloaded')).catch(err => toast(errorText(err)));
 
   return (
     <>
@@ -104,13 +115,18 @@ export default function MyWorkspacePage() {
         <Card title="My requests" sub="Leave, attendance corrections and helpdesk requests still open" className="lg:col-span-2" action={<MoreLink to="hr-helpdesk">Helpdesk</MoreLink>}>
           {reqs.length ? <ul className="divide-y divide-line -my-1">{reqs.map(r => <li key={r.k} className={`flex items-center gap-3 py-2 ${r.tid ? 'cursor-pointer hover:bg-ink/[.02] -mx-2 px-2 rounded-[8px]' : ''}`} onClick={r.tid ? () => openModal(<TicketViewModal id={r.tid} />) : undefined}><Tile icon={r.ic} color="blue" /><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold truncate">{r.a}</div><div className="text-[11.5px] text-muted">{r.b}</div></div>{r.s}</li>)}</ul> : <div className="py-6 text-center text-muted text-[12.5px]">No open requests.</div>}
         </Card>
+        <Celebrations />
         <Card title="Announcements" action={<MoreLink to="hr-announce">All</MoreLink>}>
           {anns.length ? <ul className="flex flex-col gap-3">{anns.map(a => <li key={a.id}><div className="flex items-center gap-1.5"><Pill tone={ANN_CATS[a.cat] || 'neu'}>{a.cat}</Pill><span className="text-[11px] text-muted">{fmtD(a.date)}</span></div><div className="text-[12.5px] font-semibold mt-1">{a.title}</div><div className="text-[11.5px] text-muted line-clamp-2">{a.body}</div></li>)}</ul> : <div className="text-muted text-[12.5px]">No announcements.</div>}
         </Card>
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
         <Card title="My shift this week">
-          <ul className="flex flex-col gap-1.5">{WEEK.map(iso => { const hol = holidayOn(iso), lv = onLeave(me, iso); return <li key={iso} className={`flex items-center justify-between gap-3 text-[12.5px] ${iso === TODAY ? 'font-semibold text-acc' : ''}`}><span className="num">{`${dowOf(iso)} ${+iso.slice(8)} ${MON[+iso.slice(5, 7) - 1]}`}</span>{hol ? <Pill tone="vio">{hol.name}</Pill> : dowOf(iso) === 'Sun' ? <span className="text-[11.5px] text-muted">Weekly off</span> : lv ? <Pill tone="warn">{lv.type + (lv.status === 'Pending' ? ' (pending)' : '')}</Pill> : <ShiftChip s={sh} />}</li>; })}</ul>
+          <ul className="flex flex-col gap-1.5">{WEEK.map(iso => {
+            // HR-013: the server's roster for me (shift by date, my shift's weekly offs, holidays of my office, leave); the old local guess only until it arrives
+            const w = db.myWeek && db.myWeek.find(x => x.date === iso), cls = `flex items-center justify-between gap-3 text-[12.5px] ${iso === TODAY ? 'font-semibold text-acc' : ''}`, day = <span className="num">{`${dowOf(iso)} ${+iso.slice(8)} ${MON[+iso.slice(5, 7) - 1]}`}</span>;
+            if (w) return <li key={iso} className={cls} data-week={w.kind}>{day}{w.kind === 'hol' ? <Pill tone="vio">{w.label}</Pill> : w.kind === 'off' ? <span className="text-[11.5px] text-muted">Weekly off</span> : w.kind === 'leave' ? <Pill tone="warn">{w.label}</Pill> : <ShiftChip s={db.shifts.find(s => s.id === w.shiftId) || sh} />}</li>;
+            const hol = holidayOn(iso), lv = onLeave(me, iso); return <li key={iso} className={`flex items-center justify-between gap-3 text-[12.5px] ${iso === TODAY ? 'font-semibold text-acc' : ''}`}><span className="num">{`${dowOf(iso)} ${+iso.slice(8)} ${MON[+iso.slice(5, 7) - 1]}`}</span>{hol ? <Pill tone="vio">{hol.name}</Pill> : dowOf(iso) === 'Sun' ? <span className="text-[11.5px] text-muted">Weekly off</span> : lv ? <Pill tone="warn">{lv.type + (lv.status === 'Pending' ? ' (pending)' : '')}</Pill> : <ShiftChip s={sh} />}</li>; })}</ul>
         </Card>
         <Card title="Upcoming holidays" action={<MoreLink to="hr-holidays">Calendar</MoreLink>}>
           {hols.length ? <ul className="flex flex-col gap-2.5">{hols.map(x => <li key={x.id} className="flex items-center gap-3"><span className="w-10 h-10 rounded-[9px] bg-acc/10 grid place-items-center leading-none text-center"><span><span className="block text-[9.5px] font-semibold uppercase text-acc">{MON[+x.date.slice(5, 7) - 1]}</span><span className="block font-display text-[14px] font-semibold num">{+x.date.slice(8)}</span></span></span><span className="flex-1"><span className="block text-[12.5px] font-semibold">{x.name}</span><span className="block text-[11px] text-muted">{dowOf(x.date)} · {x.type}</span></span></li>)}</ul> : <div className="text-muted text-[12.5px]">No upcoming holidays.</div>}
@@ -135,7 +151,7 @@ export default function MyWorkspacePage() {
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
         <Card title="Overtime" action={<Button icon="plus" onClick={() => openModal(<OtRequestModal />)}>Claim</Button>}>
-          {ots.length ? <ul className="divide-y divide-line -my-1">{ots.map(o => <Li key={o.id} a={`${fmtD(o.date)} · ${o.hrs} h`} b={o.reason} s={<Pill tone={OT_TONE[o.status]}>{o.status}</Pill>} extra={<RejNote reason={o.rejReason} />} />)}</ul> : <div className="text-[12.5px] text-muted">No overtime claimed.</div>}
+          {ots.length ? <ul className="divide-y divide-line -my-1">{ots.map(o => <Li key={o.id} a={`${fmtD(o.date)} · ${o.hrs} h${o.comp ? ` · ${o.comp} day comp-off, use by ${fmtD(o.compBy)}` : ''}`} b={o.reason} s={<Pill tone={OT_TONE[o.status]}>{o.status}</Pill>} extra={<RejNote reason={o.rejReason} />} />)}</ul> : <div className="text-[12.5px] text-muted">No overtime claimed.</div>}
         </Card>
         <Card title="Loans and advances" action={<Button icon="life-buoy" onClick={() => openModal(<TicketModal cat="Payroll query" subj="Request for a salary advance" />)}>Ask HR</Button>}>
           {loans.length ? <ul className="divide-y divide-line -my-1">{loans.map(l => <Li key={l.id} a={l.type} b={`${inr(l.emi)} a month from ${fmtMY(l.start)}`} s={<span className="text-right"><span className="block text-[12.5px] font-semibold num">{inr(loanBal(l))}</span><span className="block text-[10.5px] text-muted">left of {inr(l.amt)}</span></span>} />)}</ul> : <div className="text-[12.5px] text-muted">None.</div>}

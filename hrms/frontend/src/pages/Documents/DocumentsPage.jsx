@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useStore } from '../../store/store.js';
 import { isHR, canUseTemplates } from '../../utils/hr.js';
 import { DOC_CATS, PAL, TODAY } from '../../data/constants.js';
 import { addDays, daysBetween, fmtD, fmtDY } from '../../utils/format.js';
 import { openModal, toast, useUiKey } from '../../utils/ui.js';
 import { downloadDoc, saveResponse } from '../../utils/docs.js';
-import { documentsApi, policiesApi } from '../../api/services.js';
+import { documentsApi, policiesApi, docRequestsApi } from '../../api/services.js';
 import { errorText } from '../../api/client.js';
 import { act } from '../../utils/act.js';
 import PageHead from '../../components/common/PageHead.jsx';
@@ -19,7 +19,9 @@ import Icon from '../../components/common/Icon.jsx';
 import Button, { IconButton } from '../../components/common/Button.jsx';
 import SearchBox, { matches } from '../../components/common/SearchBox.jsx';
 import { Progress } from '../../components/common/misc.jsx';
-import { UploadDocModal, DocVersionModal, OfferLetterModal } from '../../components/modals/DocumentModals.jsx';
+import { UploadDocModal, DocVersionModal, OfferLetterModal, DocRequestModal } from '../../components/modals/DocumentModals.jsx';
+import RejectModal from '../../components/modals/RejectModal.jsx';
+import { submit } from '../../utils/act.js';
 import { TicketModal } from '../../components/modals/HelpdeskModals.jsx';
 
 const ICONS = [['file-pen', 'blue'], ['contact', 'red'], ['award', 'green'], ['book-open', 'indigo'], ['receipt', 'orange']];
@@ -53,6 +55,7 @@ export default function DocumentsPage({ embedded }) {
         {isHR() ? <Button kind="p" icon="upload" onClick={() => openModal(<UploadDocModal />)}>Upload document</Button> : <Button icon="file-plus" onClick={() => openModal(<TicketModal cat="HR assistance" subj="Request: experience or salary letter" />)}>Request a document</Button>}
       </PageHead>}
       {canUseTemplates() ? <Templates /> : null}
+      <DocRequests />
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-3">
         {DOC_CATS.map((c, i) => <button key={c} type="button" className={`panel p-3.5 text-left hover:ring-2 hover:ring-acc/30 ${cat === c ? 'ring-2 ring-acc' : ''}`} onClick={() => setCat(cat === c ? 'All' : c)}><Tile icon={ICONS[i][0]} color={ICONS[i][1]} /><div className="text-[12.5px] font-semibold mt-2">{c}</div><div className="text-[11.5px] text-muted num">{cnt(c)} file{cnt(c) === 1 ? '' : 's'}</div></button>)}
       </div>
@@ -87,6 +90,32 @@ export default function DocumentsPage({ embedded }) {
         </Card>
       </div>
     </>
+  );
+}
+
+// HR-032: document requests. HR sees everyone's and can ask for more or cancel; an employee sees their own and uploads against them.
+function DocRequests() {
+  const hr = isHR();
+  const [items, setItems] = useState(null), [err, setErr] = useState('');
+  const load = useCallback(() => docRequestsApi.list().then(r => setItems(r.items || [])).catch(e => setErr(errorText(e))), []);
+  useEffect(() => { load(); }, [load]);
+  if (!hr && !(items || []).some(r => r.status === 'Open')) return null;
+  const shown = (items || []).filter(r => r.status === 'Open' || (hr && r.submittedAt && daysBetween(String(r.submittedAt).slice(0, 10), TODAY) <= 30));
+  const cancel = r => openModal(<RejectModal title={`Cancel the request for ${r.title}`} submit="Cancel request" onReject={reason => submit(() => docRequestsApi.cancel(r.id, reason)).then(m => { load(); return m; })} />);
+  return (
+    <Card title={hr ? 'Document requests' : 'Documents HR asked you for'} sub={hr ? 'Open requests and those submitted in the last 30 days' : 'Upload each one here; HR is told when it arrives'} className="mb-3" flush
+      action={hr ? <Button kind="p" icon="file-plus" onClick={() => openModal(<DocRequestModal onDone={load} />)}>Request from employee</Button> : null}>
+      {err ? <EmptyRow><span className="x-bad">{err}</span></EmptyRow> : items === null ? <EmptyRow>Loading…</EmptyRow> : shown.length ? <Table cols={[...(hr ? ['Employee'] : []), 'Document', 'Category', 'Due', 'Status', '']}>
+        {shown.map(r => <tr key={r.id} data-docreq={r.id}>
+          {hr ? <Td><PersonCell name={r.name} /></Td> : null}
+          <Td><div className="font-semibold text-[12.5px]">{r.title}</div>{r.note ? <div className="text-[11.5px] text-muted">{r.note}</div> : null}</Td>
+          <Td><Pill tone="neu">{r.cat}</Pill></Td>
+          <Td className="num whitespace-nowrap">{r.due ? `${fmtD(r.due)} ${r.due.slice(0, 4)}` : '—'}</Td>
+          <Td>{r.status === 'Submitted' ? <Pill tone="good" icon="check">Submitted</Pill> : r.overdue ? <Pill tone="bad">Overdue</Pill> : <Pill tone="warn">Waiting</Pill>}</Td>
+          <Td className="text-right whitespace-nowrap">{r.status === 'Open' ? (hr ? <Button kind="s !h-7" icon="x" onClick={() => cancel(r)}>Cancel</Button> : <Button kind="p !h-7" icon="upload" onClick={() => openModal(<UploadDocModal req={r} onDone={load} />)}>Upload</Button>) : null}</Td>
+        </tr>)}
+      </Table> : <EmptyRow>No open requests.</EmptyRow>}
+    </Card>
   );
 }
 

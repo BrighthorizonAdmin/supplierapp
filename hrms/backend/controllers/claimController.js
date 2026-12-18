@@ -19,6 +19,8 @@ const { saveUpload, sendStored, detectType } = require('../services/fileStore');
 const { LIMITS, MAX_AGE_DAYS } = require('../config/claims');
 const { approverOf } = require('../services/approver');
 const PayrollRun = require('../models/PayrollRun');
+const P = require('../services/payrollCalc');
+const FNF = require('../services/fnf');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
 const inr = n => '₹' + Number(n).toLocaleString('en-IN');
@@ -29,14 +31,16 @@ async function ctx(req) {
   if (req._claimCtx) return req._claimCtx;
   const me = await selfEmployee(req);
   const tree = me && req.role === 'MANAGER' ? [...await reportsUnder(me._id), ...await require('../services/delegation').delegatedTree(me._id, T.today())] : [];
-  req._claimCtx = { me, tree, hr: isHR(req) };
+  req._claimCtx = { me, tree, hr: isHR(req), userId: req.user._id };
   return req._claimCtx;
 }
 const own = (c, x) => x.me && c.employee.equals(x.me._id);
 const inTree = (c, x) => x.tree.some(id => id.equals(c.employee));
 const canView = (c, x) => x.hr || own(c, x) || inTree(c, x);
 const canManagerStep = (c, x) => c.status === 'Manager approval' && !own(c, x) && (x.hr || inTree(c, x));
-const canFinanceStep = (c, x) => c.status === 'Finance approval' && !own(c, x) && x.hr;
+// HR-089 (decided 16 Dec 2026): the Finance step is always someone other than whoever approved the manager step
+const meUser = x => x.userId;
+const canFinanceStep = (c, x) => c.status === 'Finance approval' && !own(c, x) && x.hr && !(c.managerDecision && c.managerDecision.by && String(c.managerDecision.by) === String(meUser(x)));
 
 const dayLabel = d => new Date(d).toLocaleDateString('en-CA');
 function out(c, x, dir) {
@@ -44,9 +48,9 @@ function out(c, x, dir) {
   return {
     id: c.claimId, ...p, category: c.category, date: c.expenseDate, amount: c.amount, description: c.description,
     bill: c.receipt && c.receipt.originalName || '', status: c.status, rejectReason: c.rejectReason || '',
-    payrollMonth: c.payment && c.payment.payrollMonth || '', submittedAt: c.createdAt,
+    payrollMonth: c.payment && c.payment.payrollMonth || '', paidIn: c.payment && c.payment.exitId ? `Full and final settlement ${c.payment.exitId}` : c.payment && c.payment.payrollMonth ? `${c.payment.payrollMonth} salary` : '', submittedAt: c.createdAt,
     history: (c.history || []).map(h => `${dayLabel(h.at)} · ${h.action}${h.by ? ' by ' + h.by : ''}`),
-    canApprove: canManagerStep(c, x) || canFinanceStep(c, x), canPay: x.hr && c.status === 'Approved',
+    canApprove: canManagerStep(c, x) || canFinanceStep(c, x), canPay: x.hr && c.status === 'Approved' && !own(c, x),
     canWithdraw: own(c, x) && OPEN.includes(c.status),
   };
 }
@@ -66,7 +70,7 @@ exports.list = async (req, res) => {
   } else if (view === 'approve') {
     // waiting for this person: the first step for their team (HR/Admin: anyone), the Finance step for HR/Admin; never their own
     const or = [];
-    if (x.hr) or.push({ status: { $in: OPEN } });
+    if (x.hr) or.push({ status: 'Manager approval' }, { status: 'Finance approval', 'managerDecision.by': { $ne: req.user._id } });
     else if (x.tree.length) or.push({ status: 'Manager approval', employee: { $in: x.tree } });
     if (!or.length) return ok(res, { items: [], pagination: T.pageMeta(T.page(q), 0) });
     f = { $or: or };
@@ -131,7 +135,8 @@ exports.create = async (req, res) => {
   if (errs.length) return T.bad(res, errs);
   // the same bill twice: refused before anything is stored
   const sha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
-  const dup = await Reimbursement.findOne({ employee: me._id, 'receipt.sha256': sha256, status: { $in: [...OPEN, 'Approved', 'Paid'] } }, 'claimId').lean();
+  await Reimbursement.ensureBillIndex();
+  const dup = await Reimbursement.findOne({ employee: me._id, 'receipt.sha256': sha256, status: { $in: Reimbursement.LIVE } }, 'claimId').lean();
   if (dup) return T.fail(res, 409, `This bill is already on claim ${dup.claimId}.`);
   const receipt = saveUpload(req.file);
   const by = await S.actorName(req), claimId = 'EXP-' + (await Counter.next('claim', 100));
@@ -166,10 +171,10 @@ exports.approve = async (req, res) => {
   const by = await S.actorName(req), comment = T.clean((req.body || {}).comment, 500), d = { by: req.user._id, byName: by, role: req.role, at: new Date(), outcome: 'Approved', comment };
   let set, action, next;
   if (canManagerStep(c, x)) {
-    // HR or Admin approving the first step is also Finance: the claim is fully approved
-    if (x.hr) { set = { status: 'Approved', managerDecision: d, financeDecision: d }; action = 'Approved (manager and Finance step)'; next = 'Approved'; }
-    else { set = { status: 'Finance approval', managerDecision: d }; action = 'Approved by manager'; next = 'Finance approval'; }
+    // HR-089 (decided 16 Dec 2026): HR or Admin approving the first step does only that step; Finance is someone else
+    set = { status: 'Finance approval', managerDecision: d }; action = x.hr ? `Approved (manager step) by ${req.role === 'ADMIN' ? 'Admin' : 'HR'}` : 'Approved by manager'; next = 'Finance approval';
   } else if (canFinanceStep(c, x)) { set = { status: 'Approved', financeDecision: d }; action = 'Approved by Finance'; next = 'Approved'; }
+  else if (c.status === 'Finance approval' && x.hr && !own(c, x)) return T.fail(res, 403, 'You approved the manager step of this claim; someone else in HR or Admin does the Finance step.');
   else return T.fail(res, c.status === 'Finance approval' || c.status === 'Manager approval' ? 403 : 409, OPEN.includes(c.status) ? 'This claim is not waiting for you.' : `This claim is already ${c.status.toLowerCase()}.`);
   const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: c.status }, { $set: set, $push: { history: { by, action } } }, { new: true });
   if (!done) return T.fail(res, 409, 'Someone else decided this claim just now. Refresh to see it.');
@@ -186,6 +191,7 @@ exports.reject = async (req, res) => {
   const { c, x } = await loadClaim(req, res); if (!c) return;
   if (own(c, x)) return T.fail(res, 403, 'You cannot decide your own claim.');
   const step = canManagerStep(c, x) ? 'managerDecision' : canFinanceStep(c, x) ? 'financeDecision' : null;
+  if (!step && c.status === 'Finance approval' && x.hr) return T.fail(res, 403, 'You approved the manager step of this claim; someone else in HR or Admin does the Finance step.');
   if (!step) return T.fail(res, OPEN.includes(c.status) ? 403 : 409, OPEN.includes(c.status) ? 'This claim is not waiting for you.' : `This claim is already ${c.status.toLowerCase()}.`);
   const by = await S.actorName(req);
   const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: c.status }, { $set: { status: 'Rejected', rejectReason: reason, [step]: { by: req.user._id, byName: by, role: req.role, at: new Date(), outcome: 'Rejected', comment: reason } }, $push: { history: { by, action: 'Rejected: ' + reason } } }, { new: true });
@@ -195,19 +201,43 @@ exports.reject = async (req, res) => {
   ok(res, { message: `${c.claimId} rejected` });
 };
 
-/** POST /api/claims/:claimId/pay (HR, Admin) { month? } – adds an approved claim to a month's salary (default: this month) */
+const addMonth = (m, n) => { const d = new Date(Date.UTC(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+/** HR-089 (decided 16 Dec 2026): the months a claim may be added to: the next payroll that is not frozen, or the one after it. */
+async function payMonths() {
+  let m = T.today().slice(0, 7);
+  for (let i = 0; i < 24; i++) { const r = await PayrollRun.findOne({ month: m }, 'step').lean(); if (!r || r.step < 3) break; m = addMonth(m, 1); }
+  return [m, addMonth(m, 1)];
+}
+
+/** GET /api/claims/pay-months (HR, Admin) – the salaries an approved claim can be added to */
+exports.payMonths = async (req, res) => ok(res, { months: await payMonths() });
+
+/**
+ * POST /api/claims/:claimId/pay (HR, Admin) { month? } – adds an approved claim to a salary: the next payroll that is not frozen
+ * (default) or the month after it. Status "Added to salary" until that payroll is marked paid. Never your own claim, and never
+ * a salary the person is not in (no salary information; a leaver's last month is in the full and final settlement).
+ */
 exports.pay = async (req, res) => {
   const { c, x } = await loadClaim(req, res); if (!c) return;
   if (!x.hr) return T.fail(res, 403, 'Only HR or Admin can pay claims.');
-  const cur = T.today().slice(0, 7), month = (req.body || {}).month || cur;
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month < cur) return T.bad(res, [['month', 'Choose this month or a later one, like ' + cur]]);
-  // a frozen payroll (HR review done) would never pick the claim up
-  const run = await PayrollRun.findOne({ month }, 'step').lean();
-  if (run && run.step >= 3) return T.fail(res, 409, `The ${month} payroll is already frozen. Choose the next month.`);
+  if (own(c, x)) return T.fail(res, 403, 'Someone else in HR or Admin adds your own claim to a salary.');
+  if (c.status !== 'Approved') return T.fail(res, 409, ['Added to salary', 'Paid'].includes(c.status) ? `${c.claimId} is already ${c.status === 'Paid' ? 'paid' : 'added to the ' + c.payment.payrollMonth + ' salary'}.` : 'Only an approved claim can be paid.');
+  const months = await payMonths(), month = (req.body || {}).month || months[0];
+  if (!months.includes(month)) return T.bad(res, [['month', `Choose ${months[0]} (the next payroll not yet frozen) or ${months[1]}`]]);
+  const emp = await Employee.findById(c.employee);
+  const leaving = await FNF.leaversFor(month, [c.employee]);
+  if (leaving.size) { const lx = leaving.get(String(c.employee)); return T.fail(res, 409, `${emp.name}'s last working day is ${lx.lastWorkingDay}: the claim is paid in the full and final settlement (${lx.exitId}), not with a salary.`); }
+  if (!emp || emp.status === 'Exited' || !(await P.monthlyGross(emp, month))) return T.fail(res, 409, `${emp ? emp.name : 'This person'} is not in the ${month} payroll (${emp && emp.status === 'Exited' ? 'exited' : 'no salary information'}), so the claim cannot be added to it.`);
   const by = await S.actorName(req);
-  const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: 'Approved' }, { $set: { status: 'Paid', payment: { method: 'With salary', payrollMonth: month, by: req.user._id, byName: by, at: new Date() } }, $push: { history: { by, action: `Added to the ${month} salary` } } }, { new: true });
-  if (!done) return T.fail(res, 409, c.status === 'Paid' ? `${c.claimId} is already paid.` : 'Only an approved claim can be paid.');
+  const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: 'Approved' }, { $set: { status: 'Added to salary', payment: { method: 'With salary', payrollMonth: month, by: req.user._id, byName: by, at: new Date() } }, $push: { history: { by, action: `Added to the ${month} salary` } } }, { new: true });
+  if (!done) return T.fail(res, 409, 'This claim changed just now. Refresh to see it.');
   await S.audit(req, 'Reimbursements', `${c.claimId} (${inr(c.amount)}) added to the ${month} salary`, c.claimId);
   await inbox.toEmployees([c.employee], { icon: 'banknote', text: `${c.claimId} (${inr(c.amount)}) will be paid with the ${month} salary`, link: 'hr-claims' });
-  ok(res, { message: `${c.claimId} added to the ${month} salary` });
+  ok(res, { message: `${c.claimId} added to the ${month} salary; it shows as paid once that payroll is paid` });
+};
+
+/** HR-089: claims in a month's salary become Paid when that payroll is marked paid (not for people whose salary is on hold). */
+exports.markPaidWithPayroll = async (month, employeeIds, by) => {
+  const r = await Reimbursement.updateMany({ status: 'Added to salary', 'payment.payrollMonth': month, employee: { $in: employeeIds } }, { $set: { status: 'Paid', 'payment.paidAt': new Date() }, $push: { history: { by, action: `Paid with the ${month} salary` } } });
+  return r.modifiedCount || 0;
 };

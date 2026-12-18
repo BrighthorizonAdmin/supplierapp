@@ -38,6 +38,17 @@ function InviteModal({ users, onDone }) {
   );
 }
 
+// HRM-002: which employee record a login belongs to
+function LinkModal({ u, users, onDone }) {
+  const taken = new Set(users.filter(x => x.id !== u.id).map(x => x.employeeId).filter(Boolean));
+  const people = getDB().emp.filter(e => e.id === u.employeeId || (e.st !== 'Exited' && e.isActive !== false && !taken.has(e.id)));
+  return (
+    <Modal title={`Employee of ${u.name}`} sub="The person sees this employee's profile, leave, attendance and payslips as their own. They are signed out and sign in again." submit="Save" onSubmit={d => submit(() => accessApi.setEmployee(u.id, d.emp), { reload: ['core'] }).then(m => { onDone(); return m; })}>
+      <Field name="emp" label="Employee record" type="select" options={[['', 'Not linked to an employee'], ...people.map(e => [e.id, `${e.name} · ${e.id}`])]} value={u.employeeId || ''} hint="People who already have a login are not listed" />
+    </Modal>
+  );
+}
+
 function ActivityModal({ id }) {
   const [d, setD] = useState({ loading: true });
   useEffect(() => { accessApi.activity(id).then(setD).catch(err => setD({ error: errorText(err) })); }, [id]);
@@ -84,6 +95,7 @@ export default function AccessPage() {
             <div className="flex-1 min-w-0"><button type="button" className="text-[12.5px] font-semibold hover:text-acc text-left" onClick={() => openModal(<ActivityModal id={u.id} />)}>{u.name}{u.me ? ' (you)' : ''}</button><div className="text-[11.5px] text-muted truncate">{u.email}{u.employeeId ? ` · ${u.employeeId}` : ''}</div></div>
             {u.invited ? <Pill tone="warn">Invited</Pill> : !u.isActive ? <Pill tone="neu">Deactivated</Pill> : null}
             {u.me ? <span className="text-[11.5px] text-muted">{ROLE_LABEL[u.role]}</span> : <select aria-label={`Role of ${u.name}`} className="field !h-7 !w-[104px] text-[12px]" value={u.role} onChange={ev => setRole(u, ev.target.value)}>{Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>}
+            {u.me ? null : <button type="button" className="icon-btn !shadow-none" aria-label={`Employee of ${u.name}`} title={u.employeeId ? `Linked to ${u.employeeId}. Change` : 'Not linked to an employee. Link'} onClick={() => openModal(<LinkModal u={u} users={d.users} onDone={load} />)}><Icon name={u.employeeId ? 'link' : 'unlink'} className={u.employeeId ? '' : 'x-warn'} /></button>}
             {u.me ? null : <button type="button" className="icon-btn !shadow-none" aria-label={`${u.isActive ? 'Deactivate' : 'Activate'} ${u.name}`} title={u.isActive ? 'Deactivate (signs them out everywhere)' : 'Activate'} onClick={() => run(() => accessApi.setActive(u.id, !u.isActive))}><Icon name={u.isActive ? 'user-x' : 'user-check'} /></button>}
             {u.invited && !u.me ? <button type="button" className="icon-btn !shadow-none" aria-label={`Remove ${u.name}`} title="Remove the unused invitation" onClick={() => run(() => accessApi.remove(u.id))}><Icon name="user-minus" /></button> : null}
           </li>)}</ul>

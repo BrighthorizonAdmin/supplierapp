@@ -124,3 +124,5 @@ exports.commit = async (req, res) => {
 };
 
 exports.COLS = COLS;
+
+exports.parseCSV = parseCSV; // HR-048: also reads biometric device exports

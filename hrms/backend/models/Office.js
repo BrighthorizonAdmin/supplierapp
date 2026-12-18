@@ -7,6 +7,8 @@ const schema = new mongoose.Schema(
     name: { type: String, required: true, trim: true, maxlength: 80 },
     nameKey: { type: String, required: true, unique: true }, // lower-case name, for the duplicate check
     state: { type: String, enum: [...STATES, null], default: null }, // null: not set yet (an office HR still has to place)
+    city: { type: String, trim: true, maxlength: 80, default: '' },   // HR-126
+    address: { type: String, trim: true, maxlength: 300, default: '' },
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

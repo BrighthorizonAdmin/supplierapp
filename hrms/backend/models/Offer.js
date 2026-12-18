@@ -13,6 +13,8 @@ const schema = new mongoose.Schema(
     decidedVia: { type: String, enum: ['HR', 'Candidate link'] },
     // candidate accept link: only the SHA-256 of the token is stored; the link works until it expires or the offer is decided
     link: { hash: { type: String, index: true }, expiresAt: Date, createdAt: Date, openedAt: Date },
+    // HR-105 (decided 17 Dec 2026): earlier terms when HR revises an open offer (a new accept link replaces the old one)
+    revisions: [{ _id: false, at: Date, by: String, ctc: Number, joiningDate: String, reason: String }],
   },
   { timestamps: true, collection: 'offers' }
 );

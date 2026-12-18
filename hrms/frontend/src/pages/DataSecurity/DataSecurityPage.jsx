@@ -22,6 +22,7 @@ import Field from '../../components/common/Field.jsx';
 // Scheduled jobs (Admin): run time, on/off, escalation days, last runs, run now
 function JobsCard() {
   const [jobs, setJobs] = useState(null), [err, setErr] = useState('');
+  const SURE = 'This removes personal details of exited employees past the retention period. A copy of each record is kept on the server, but it cannot be undone in the app. Continue?';
   const load = useCallback(() => securityApi.jobs().then(r => setJobs(r.items)).catch(e => setErr(errorText(e))), []);
   useEffect(() => { load(); }, [load]);
   const save = (name, body) => act(() => securityApi.saveJob(name, body)).then(load);
@@ -31,11 +32,14 @@ function JobsCard() {
       {err ? <p className="text-[12.5px] x-bad">{err}</p> : !jobs ? <p className="text-[12.5px] text-muted">Loading…</p> : <ul className="divide-y divide-line -my-1">{jobs.map(j => (
         <li key={j.name} className="py-2.5 text-[12.5px]">
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-2 font-semibold flex-1 min-w-[180px]"><input type="checkbox" checked={j.enabled} onChange={ev => save(j.name, { enabled: ev.target.checked })} />{j.label}</label>
+            <label className="inline-flex items-center gap-2 font-semibold flex-1 min-w-[180px]"><input type="checkbox" checked={j.enabled} onChange={ev => (!(j.name === 'retention' && ev.target.checked) || window.confirm(SURE)) && save(j.name, { enabled: ev.target.checked })} />{j.label}</label>
             <input type="time" className="field !h-8 !w-[110px]" defaultValue={j.time} aria-label={`${j.label} time`} onBlur={ev => ev.target.value && ev.target.value !== j.time && save(j.name, { time: ev.target.value })} />
             {j.name === 'approval-escalation' ? <label className="inline-flex items-center gap-1.5 text-[12px]">after<input type="number" min={1} max={30} className="field !h-8 !w-[64px]" defaultValue={j.params.afterDays} onBlur={ev => +ev.target.value !== j.params.afterDays && save(j.name, { params: { afterDays: +ev.target.value } })} />days</label> : null}
-            <Button kind="s !h-8" icon="play" onClick={() => run(j.name)}>Run now</Button>
+            {j.name === 'backup' ? <label className="inline-flex items-center gap-1.5 text-[12px]">keep<input type="number" min={1} max={90} className="field !h-8 !w-[64px]" aria-label="Scheduled backups to keep" defaultValue={j.params.keep} onBlur={ev => +ev.target.value !== j.params.keep && save(j.name, { params: { keep: +ev.target.value } })} />latest</label> : null}
+            <Button kind="s !h-8" icon="play" onClick={() => (j.name !== 'retention' || window.confirm(SURE)) && run(j.name)}>Run now</Button>
           </div>
+          {j.name === 'retention' ? <div className="text-[11.5px] x-warn mt-1">Removes personal details of people who left more than the retention period ago (Retention setting). A copy of each record is kept on the server first. It cannot be undone in the app.</div> : null}
+          {j.name === 'backup' ? <div className="text-[11.5px] text-muted mt-1">Saved in the server's backup folder (never downloadable from the web). Only scheduled copies are removed; manual and pre-restore copies are kept.</div> : null}
           <div className="text-[11.5px] text-muted mt-1">{`Next: ${j.nextRunAt ? new Date(j.nextRunAt).toLocaleString() : '—'} · Last: ${j.lastRunAt ? `${new Date(j.lastRunAt).toLocaleString()} · ${j.lastStatus}${j.lastStatus === 'Failed' ? ' · ' + j.lastError : j.lastResult ? ' · ' + j.lastResult : ''}` : 'never'}`}</div>
         </li>))}</ul>}
     </Card>
@@ -126,8 +130,9 @@ export default function DataSecurityPage() {
               <div className="flex gap-2 mt-3">{okN ? <Button kind="p" icon="upload" onClick={impRun}>{`Import ${okN} employees`}</Button> : null}<Button icon="x" onClick={() => setImp(null)}>Clear</Button></div>
             </>}
         </Card>
-        {!admin ? <Card title="Overtime">
+        {!admin ? <Card title="Attendance">
           <label className="text-[12px] block max-w-xs"><span className="block font-medium mb-1">Overtime starts after</span><select className="field !h-8 text-[12.5px]" value={+s.overtimeMinutes} onChange={ev => save({ overtimeMinutes: +ev.target.value })}>{[15, 30, 60].map(m => <option key={m} value={m}>{`${m} minutes`}</option>)}</select></label>
+          <label className="flex items-start gap-3 text-[12.5px] mt-3" data-req-loc=""><input type="checkbox" className="w-4 h-4 mt-0.5 accent-[rgb(var(--acc))]" checked={s.requireLocation !== false} onChange={ev => save({ requireLocation: ev.target.checked })} /><span><b className="font-semibold">Location required at check-in and check-out</b><span className="block text-muted text-[11.5px]">A punch without the device's location is refused. Turn off only if staff cannot share a location.</span></span></label>
         </Card> : null}
       </div>
       {admin ? <div className="grid lg:grid-cols-[1.4fr_1fr] gap-3 mt-3 items-start">
@@ -144,10 +149,12 @@ export default function DataSecurityPage() {
         <div className="flex flex-col gap-3">
           <Card title="Sign-in and data settings">
             <label className="flex items-start gap-3 text-[12.5px]"><input type="checkbox" className="w-4 h-4 mt-0.5 accent-[rgb(var(--acc))]" checked={!!s.mfa.enabled} onChange={ev => mfaToggle(ev.target.checked)} /><span><b className="font-semibold">Two-step verification</b><span className="block text-muted text-[11.5px]">A 6-digit code from email is required after the password at sign-in.{s.mfa.emailConfigured ? '' : ' Email is not configured on the server, so it cannot be turned on.'}{s.mfa.emergencyOff ? ' The emergency switch SECURITY_MFA_OFF is set on the server: codes are not asked.' : ''}</span></span></label>
+            {s.mfa.enabled && s.mfa.roles ? <div className="mt-2 ml-7 text-[12px]" data-mfa-roles=""><span className="block text-muted mb-1">Ask for the code from</span><div className="flex flex-wrap gap-3">{[['ADMIN', 'Admin'], ['HR', 'HR'], ['MANAGER', 'Managers'], ['EMPLOYEE', 'Employees']].map(([r, l]) => <label key={r} className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label={`Two-step for ${l}`} checked={s.mfa.roles.includes(r)} onChange={ev => save({ mfaRoles: ev.target.checked ? [...s.mfa.roles, r] : s.mfa.roles.filter(x => x !== r) })} />{l}</label>)}</div></div> : null}
             <div className="grid grid-cols-2 gap-3 mt-4">
               <label className="text-[12px]"><span className="block font-medium mb-1">Keep exited employee records</span><select className="field !h-8 text-[12.5px]" value={+s.retentionYears} onChange={ev => save({ retentionYears: +ev.target.value })}>{[3, 5, 7, 8, 10].map(y => <option key={y} value={y}>{`${y} years`}</option>)}</select></label>
               <label className="text-[12px]"><span className="block font-medium mb-1">Overtime starts after</span><select className="field !h-8 text-[12.5px]" value={+s.overtimeMinutes} onChange={ev => save({ overtimeMinutes: +ev.target.value })}>{[15, 30, 60].map(m => <option key={m} value={m}>{`${m} minutes`}</option>)}</select></label>
             </div>
+            <label className="flex items-start gap-3 text-[12.5px] mt-3" data-req-loc=""><input type="checkbox" className="w-4 h-4 mt-0.5 accent-[rgb(var(--acc))]" checked={s.requireLocation !== false} onChange={ev => save({ requireLocation: ev.target.checked })} /><span><b className="font-semibold">Location required at check-in and check-out</b><span className="block text-muted text-[11.5px]">A punch without the device's location is refused. Turn off only if staff cannot share a location.</span></span></label>
           </Card>
           <Card title="Record retention" sub={`Personal details of people who left are anonymised after ${s.retentionYears} years`}>
             {d.ret.items.length ? <ul className="divide-y divide-line -my-1">{d.ret.items.map(r => <li key={r.employeeId} className="flex items-center gap-3 py-2"><PersonCell name={r.name} /><span className="flex-1 text-[11.5px] text-muted">{r.anonymised ? 'Anonymised' : r.lastWorkingDay ? `Left ${fmtDY(r.lastWorkingDay)} · keep until ${fmtDY(r.keepUntil)}` : 'Exit date not recorded'}</span>{r.eligible ? <Button kind="s !h-7" icon="eraser" onClick={() => openModal(<AnonymiseModal r={r} onDone={load} />)}>Anonymise</Button> : null}</li>)}</ul> : <div className="text-[12.5px] text-muted">Nobody has left yet.</div>}

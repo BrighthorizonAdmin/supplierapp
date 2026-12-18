@@ -20,20 +20,26 @@ const depts = () => { const m = getDB().masters; return m && m.departments && m.
 export function HolidayModal({ id, state }) {
   const db = getDB(), h = db.holidays.find(x => x.id === id) || {};
   const states = db.holStates.length ? db.holStates : db.states;
+  const [st, setSt] = useState(h.state || (state && state !== 'All' ? state : states[0])), [offs, setOffs] = useState(h.offices || []);
+  const branches = db.offices.filter(o => o.active && o.state === st).map(o => o.name);
+  const tick = (o, on) => setOffs(x => (on ? [...x, o] : x.filter(y => y !== o)));
   const onSubmit = d => {
-    const body = { name: d.name, date: d.date, type: d.type, department: d.dept, description: d.desc };
+    const body = { name: d.name, date: d.date, type: d.type, department: d.dept, description: d.desc, offices: offs.filter(o => branches.includes(o)) };
     if (id) return submit(() => holidaysApi.update(id, { ...body, state: d.st }), { reload: ['schedule'] });
     return submit(() => holidaysApi.create({ ...body, state: d.st, allStates: d.type === 'National' && d.all === 'yes', notify: d.notify === 'yes' }), { reload: ['schedule'] });
   };
   return (
-    <Modal title={id ? 'Edit holiday' : 'Add holiday'} sub="Each office follows the holiday list of its state." submit={id ? 'Save holiday' : 'Add holiday'} onSubmit={onSubmit}>
+    <Modal title={id ? 'Edit holiday' : 'Add holiday'} sub="Each office follows the holiday list of its state. Tick offices for a holiday that only they have." submit={id ? 'Save holiday' : 'Add holiday'} onSubmit={onSubmit}>
       <FieldGrid>
         <Field name="name" label="Holiday name" req span value={h.name} />
         <Field name="date" label="Date" type="date" req value={h.date || TODAY} />
         <Field name="type" label="Type" type="select" options={['National', 'State', 'Festival', 'Optional']} value={h.type || 'Festival'} />
-        <Field name="st" label="State list" type="select" options={states} value={h.state || (state && state !== 'All' ? state : states[0])} hint="Offices in this state follow it" />
+        <Field name="st" label="State list" type="select" options={states} value={st} hint="Offices in this state follow it" onChange={ev => { setSt(ev.target.value); setOffs([]); }} />
         {id ? null : <Field name="all" label="For a national holiday" type="select" options={[['yes', 'Add it to every state list'], ['no', 'Only this state']]} hint="Ignored for state, festival and optional holidays" />}
         <Field name="dept" label="Department" type="select" options={['All departments', ...depts()]} value={h.dept || 'All departments'} />
+        <fieldset className="sm:col-span-2" data-hol-offices=""><legend className="text-[12px] font-medium mb-1">Only for these offices</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px]">{branches.map(o => <label key={o} className="inline-flex items-center gap-1.5"><input type="checkbox" checked={offs.includes(o)} onChange={ev => tick(o, ev.target.checked)} aria-label={`Only for ${o}`} />{o}</label>)}</div>
+          <p className="text-[11px] text-muted mt-1">{offs.length ? `A holiday only in ${offs.join(', ')}.` : `Nothing ticked: every office in ${st}.`}</p></fieldset>
         <Field name="desc" label="Description" type="textarea" span value={h.desc || HOL_DESC[h.name] || ''} ph="e.g. Offices closed; support runs a skeleton shift" />
         {id ? null : <Field name="notify" label="Notify employees" type="select" options={YES_NO} value="yes" hint="By email, to everyone the holiday applies to" />}
       </FieldGrid>
@@ -58,7 +64,7 @@ export function OfficeModal() {
 export function ShiftModal({ id }) {
   const s = getDB().shifts.find(x => x.id === id) || {};
   const onSubmit = d => {
-    const body = { name: d.name, start: d.start, end: d.end, days: d.days, grace: +d.grace || 0, color: d.color };
+    const body = { name: d.name, start: d.start, end: d.end, days: d.days, grace: +d.grace || 0, breakMinutes: +d.breakMinutes || 0, color: d.color };
     return submit(() => (id ? shiftsApi.update(id, body) : shiftsApi.create(body)), { reload: ['schedule'] });
   };
   return (
@@ -69,6 +75,7 @@ export function ShiftModal({ id }) {
         <Field name="end" label="Ends" type="time" req value={s.end || '18:30'} />
         <Field name="days" label="Working days" type="select" options={['Mon–Sat', 'Mon–Fri', 'Rotational']} value={s.days || 'Mon–Sat'} />
         <Field name="grace" label="Grace period (minutes)" type="number" min={0} max={120} step={5} value={s.grace ?? 10} hint="Check-ins after this count as late" />
+        <Field name="breakMinutes" label="Break allowance (minutes)" type="number" min={0} max={240} step={5} value={s.breakMinutes ?? 0} hint="Days with longer breaks are flagged. 0 = no allowance" />
         <Field name="color" label="Colour" type="select" options={[['blue', 'Blue'], ['teal', 'Teal'], ['indigo', 'Indigo'], ['orange', 'Orange'], ['green', 'Green'], ['pink', 'Pink']]} value={s.color || 'blue'} />
       </FieldGrid>
     </Modal>
@@ -77,13 +84,30 @@ export function ShiftModal({ id }) {
 
 export function ShiftTeamModal() {
   const db = getDB();
-  const onSubmit = d => submit(() => shiftsApi.assignTeam({ department: d.dep, shiftId: d.shift, from: d.from }), { reload: ['schedule', 'core'] });
+  const onSubmit = d => submit(() => shiftsApi.assignTeam({ department: d.dep, shiftId: d.shift, from: d.from, ...(d.to ? { to: d.to } : {}), ...(d.office ? { office: d.office } : {}) }), { reload: ['schedule', 'core'] });
   return (
-    <Modal title="Assign a shift to a team" sub="Everyone active in the department moves to this shift from the date you pick." submit="Assign" onSubmit={onSubmit}>
+    <Modal title="Assign a shift to a team" sub="Everyone active in the department (or one office of it) moves to this shift from the date you pick. With an end date they go back to their own shift the day after." submit="Assign" onSubmit={onSubmit}>
       <FieldGrid>
         <Field name="dep" label="Department" type="select" options={depts().filter(d => db.emp.some(e => e.dep === d && e.st !== 'Exited'))} />
         <Field name="shift" label="Shift" type="select" options={db.shifts.map(s => [s.id, `${s.name} · ${s.start}–${s.end}`])} />
+        <Field name="office" label="Office (optional)" type="select" options={[['', 'All offices'], ...(db.offices || []).map(o => [o.name, o.name])]} />
         <Field name="from" label="From" type="date" req value={TODAY} />
+        <Field name="to" label="Until (optional)" type="date" hint="Empty = from then on" />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
+// HR-068: move one person to a shift from a chosen date, optionally until a date (then back to their own shift)
+export function ShiftMoveModal({ employee, shiftId, onDone }) {
+  const s = getDB().shifts.find(x => x.id === shiftId) || {};
+  const onSubmit = d => submit(() => shiftsApi.assign({ employeeId: employee.employeeId, shiftId, from: d.from, ...(d.to ? { to: d.to } : {}), ...(d.reason ? { reason: d.reason } : {}) }), { reload: ['schedule', 'core'] }).then(r => { if (onDone) onDone(r); return r; });
+  return (
+    <Modal title={`Move ${employee.name} to ${s.name || shiftId}`} sub="With an end date the person goes back to their own shift the day after." submit="Move" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="from" label="From" type="date" req value={TODAY} />
+        <Field name="to" label="Until (optional)" type="date" hint="Empty = from then on" />
+        <Field name="reason" label="Reason" span ph="e.g. Covering the night desk" />
       </FieldGrid>
     </Modal>
   );

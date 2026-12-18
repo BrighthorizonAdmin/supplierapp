@@ -4,7 +4,7 @@ import { useStore } from '../../store/store.js';
 import { empByName, isHR, payEmps } from '../../utils/hr.js';
 import { fmtD, fmtMY, inr } from '../../utils/format.js';
 import { toast } from '../../utils/ui.js';
-import { COMPANY, downloadSlip, fetchPayslip, paidRuns } from '../../utils/payslip.js';
+import { COMPANY, downloadPayslip, fetchPayslip, paidRuns } from '../../utils/payslip.js';
 import { errorText } from '../../api/client.js';
 import PageHead from '../../components/common/PageHead.jsx';
 import Pill from '../../components/common/Pill.jsx';
@@ -43,7 +43,7 @@ export default function PayslipPage() {
   const s = st.s, paid = s.status === 'Paid';
   const months = isHR() ? db.payruns.map(x => x.ym).sort().reverse() : paidRuns();
   const people = isHR() ? payEmps(ym) : [];
-  const dl = () => { downloadSlip(s, ym); toast('Payslip downloaded. Open it to print or save as PDF'); };
+  const dl = () => downloadPayslip(empId || s.empId, ym).then(() => toast('Payslip PDF downloaded')).catch(err => toast(errorText(err)));
   const kv = [['Employee', s.name], ['Employee ID', s.empId], ['Designation', s.des], ['Department', s.dep], ['Location', s.loc], ['Paid days', `${s.days} of ${s.dim}`], ['Bank', s.bank && s.bank.account ? `${s.bank.bankName} ${s.bank.account}` : ''], ['PAN', s.pan], ['UAN', s.bank && s.bank.uan]];
   return (
     <>
@@ -58,7 +58,7 @@ export default function PayslipPage() {
       </div>
       <article id="payslip" className="panel p-6 max-w-3xl">
         <header className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-line">
-          <div className="flex items-center gap-3"><Tile icon="building-2" color="blue" size="w-10 h-10" iconClass="w-5 h-5" /><div><div className="font-display text-[17px] font-semibold">{COMPANY.name}</div><div className="text-[11.5px] text-muted">{COMPANY.city}</div></div></div>
+          <div className="flex items-center gap-3"><Tile icon="building-2" color="blue" size="w-10 h-10" iconClass="w-5 h-5" /><div><div className="font-display text-[17px] font-semibold">{(s.company || COMPANY).name}</div><div className="text-[11.5px] text-muted">{[(s.company || COMPANY).city, (s.company || {}).gstin && `GSTIN ${s.company.gstin}`].filter(Boolean).join(' · ')}</div></div></div>
           <div className="text-right"><div className="text-[11px] font-semibold uppercase tracking-[.06em] text-muted">Payslip for</div><div className="font-display text-[17px] font-semibold">{fmtMY(ym)}</div>
             <div className="mt-1">{paid ? <Pill tone="good" icon="circle-check">Paid {fmtD(s.paidOn)}</Pill> : <Pill tone="warn">{s.status} · not yet released</Pill>}</div></div>
         </header>

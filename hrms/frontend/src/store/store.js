@@ -14,7 +14,7 @@ export function emptyDB() {
   return {
     // loaded from the API
     emp: [], history: [], exits: [], corrReqs: [], docs: [], salRev: [],
-    leaves: [], attLog: [], attDays: [], corrections: [], goals: [], reviews: [], pips: [], devs: [], goalSummaries: [], perfCycles: [], perfLoaded: false, audit: [], tasks: [], worklogs: [], teamLogs: [],
+    leaves: [], attLog: [], attDays: [], attSummary: null, corrections: [], goals: [], reviews: [], pips: [], devs: [], goalSummaries: [], perfCycles: [], perfLoaded: false, audit: [], tasks: [], worklogs: [], teamLogs: [],
     myBalance: null, dash: null, masters: null, attMonth: TODAY.slice(0, 7),
     // company configuration that mirrors the backend (backend/config/leavePolicy.js) or that the backend does not store
     leavePolicy: LEAVE_POLICY.map(p => ({ ...p })),

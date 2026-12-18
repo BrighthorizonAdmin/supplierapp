@@ -29,12 +29,19 @@ async function ctx(req) {
 const reportsToMe = (o, x) => !!(x.me && o.reportsTo && x.me._id.equals(o.reportsTo));
 const canTick = (o, t, x) => o.status === 'In progress' && (x.hr || (t.owner === 'Manager' && reportsToMe(o, x)));
 
+// HR-035: what would stop the employee record being created at the end (the same lists the Employees form checks)
+const blockers = (o, m) => [
+  !m.designations.includes(o.designation) && `Designation “${o.designation || '—'}” is not in the HR list`,
+  !m.departments.includes(o.department) && `Department “${o.department || '—'}” is not in the HR list`,
+  !m.offices.includes(o.location) && `Office “${o.location || '—'}” is not in the HR list`,
+].filter(Boolean);
+
 async function out(list, x) {
-  const dir = await T.directory(list.flatMap(o => [o.reportsTo, o.employee]).filter(Boolean));
+  const [dir, m] = await Promise.all([T.directory(list.flatMap(o => [o.reportsTo, o.employee]).filter(Boolean)), S.getMasters()]);
   return list.map(o => ({
     id: o.obId, name: o.name, designation: o.designation, department: o.department, location: o.location, joiningDate: o.joiningDate,
     reportsTo: (dir.get(String(o.reportsTo)) || {}).name || '', reportsToId: (dir.get(String(o.reportsTo)) || {}).employeeId || '',
-    status: o.status, progress: pct(o), fromRecruitment: !!o.candidate, employeeId: o.employee ? (dir.get(String(o.employee)) || {}).employeeId || '' : '',
+    status: o.status, progress: pct(o), open: o.tasks.filter(t => !t.done).length, needsFix: o.employee ? [] : blockers(o, m), fromRecruitment: !!o.candidate, employeeId: o.employee ? (dir.get(String(o.employee)) || {}).employeeId || '' : '',
     tasks: o.tasks.map((t, i) => ({ index: i, title: t.title, owner: t.owner, done: t.done, doneBy: t.doneBy || '', doneAt: t.doneAt || null, canTick: canTick(o, t, x) })),
     // pay and contact details for HR and Admin only
     ...(x.hr ? { ctc: o.ctc || 0, phone: o.phone || '', workEmail: o.email || '', history: (o.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })) } : {}),
@@ -65,7 +72,7 @@ exports.getOne = async (req, res) => { const { o, x } = await load(req, res); if
 async function readBody(b, partial) {
   const errs = [], v = {}, m = await S.getMasters();
   if (!partial || b.name !== undefined) { v.name = T.clean(b.name, 100); if (v.name.length < 2) errs.push(['name', 'Give the full name']); }
-  if (!partial || b.designation !== undefined) { v.designation = T.clean(b.designation, 80); if (v.designation.length < 2) errs.push(['designation', 'Give the designation']); }
+  if (!partial || b.designation !== undefined) { v.designation = T.clean(b.designation, 80); if (!m.designations.includes(v.designation)) errs.push(['designation', 'Choose a designation from the HR list']); } // HR-035: as on the Employees form
   if (!partial || b.department !== undefined) { v.department = T.clean(b.department, 60); if (!m.departments.includes(v.department)) errs.push(['department', 'Choose a department']); }
   if (!partial || b.location !== undefined) { v.location = T.clean(b.location, 80); if (!m.offices.includes(v.location)) errs.push(['location', 'Choose an office']); }
   if (!partial || b.joiningDate !== undefined) { v.joiningDate = String(b.joiningDate || ''); if (!T.isoOk(v.joiningDate)) errs.push(['joiningDate', 'Joining date must look like 2026-12-14']); }
@@ -142,7 +149,7 @@ exports.complete = async (req, res) => {
   const mgr = o.reportsTo ? await Employee.findById(o.reportsTo, 'name').lean() : null;
   let r;
   try {
-    r = await createEmployee(req, { name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: mgr ? mgr.name : '—', ctc: o.ctc || 0, phone: o.phone || '', email: o.email || '', source: `Onboarding ${o.obId}` });
+    r = await createEmployee(req, { name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: mgr ? mgr.name : '—', ctc: o.ctc || 0, phone: o.phone || '', email: o.email || '', source: `Onboarding ${o.obId}`, createLogin: (req.body || {}).createLogin === true });
   } catch (e) { await Onboarding.updateOne({ _id: o._id }, { $unset: { creating: 1 } }); throw e; }
   if (r.status >= 300) {
     await Onboarding.updateOne({ _id: o._id }, { $unset: { creating: 1 } });
@@ -153,10 +160,7 @@ exports.complete = async (req, res) => {
   const by = await S.actorName(req);
   await Onboarding.updateOne({ _id: o._id }, { $set: { employee: emp._id, status: 'Completed' }, $unset: { creating: 1 }, $push: { history: { by, action: `Employee record ${emp.employeeId} created` } } });
   await S.audit(req, 'Onboarding', `Created employee record ${emp.employeeId} for ${o.name}`, o.obId);
-  let login = null;
-  if ((req.body || {}).createLogin === true) {
-    login = await inviteLogin(emp, o.email);
-    await S.audit(req, 'Onboarding', `Login for ${o.name}: ${login.message}`, emp.employeeId);
-  }
+  // the login (when asked) is created by the Add employee step itself (HR-019)
+  const login = r.body.login || ((req.body || {}).createLogin === true && !o.email ? { ok: false, message: 'A work email is needed to create the login.' } : null);
   ok(res, { message: `${o.name} added as ${emp.employeeId}.${login ? ' ' + login.message : ''}`, employeeId: emp.employeeId, login });
 };

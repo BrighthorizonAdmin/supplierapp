@@ -1,7 +1,7 @@
 import { reload } from '../../store/sync.js';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore } from '../../store/store.js';
-import { empByName, leaveLiability, probEnd, runTotals, salary } from '../../utils/hr.js';
+import { empByName, leaveLiability, probEnd, runTotals } from '../../utils/hr.js';
 import { DEPTS, EMP_TYPES, GRADE_LIST, LOCS, MON, TODAY } from '../../data/constants.js';
 import { daysBetween, fmtDY, fmtMY, inr, pad2 } from '../../utils/format.js';
 import { openModal, useUiKey } from '../../utils/ui.js';
@@ -9,9 +9,10 @@ import { attFlags } from '../../utils/attendance.js';
 import { tkActive } from '../../utils/helpdesk.js';
 import { EX_TONE } from '../../utils/exit.js';
 import { REC_STAGES, jobOf, lk } from '../../utils/recruit.js';
-import { KPI_DEFS, REP_NAMES, TENURE, exportReport, leaveUtil, tenureYears } from '../../utils/reports.js';
+import { KPI_DEFS, REP_NAMES, TENURE, exportReport, tenureYears } from '../../utils/reports.js';
 import { act as run } from '../../utils/act.js';
-import { reportsApi } from '../../api/services.js';
+import { reportsApi, attendanceApi, payrollApi } from '../../api/services.js';
+import { errorText } from '../../api/client.js';
 import PageHead from '../../components/common/PageHead.jsx';
 import Card from '../../components/common/Card.jsx';
 import Seg from '../../components/common/Seg.jsx';
@@ -29,6 +30,47 @@ function BarList({ rows, max, cls = 'bg-acc' }) {
 }
 const X = ({ k }) => <IconButton icon="download" label="Export CSV" onClick={() => exportReport(k)} />;
 const mx = rows => Math.max(1, ...rows.map(r => r[1]));
+
+// HR-052: overtime for one month from the server (GET /api/attendance/overtime/report): paid hours and their cost by the
+// payroll rule (from the payslips once the month is frozen), comp-off kept apart (not paid), pending claims
+function OvertimeCard({ dep }) {
+  const [month, setMonth] = useState(TODAY.slice(0, 7)), [r, setR] = useState(null), [err, setErr] = useState('');
+  useEffect(() => { setR(null); setErr(''); attendanceApi.overtimeReport(month).then(setR).catch(e => setErr(errorText(e))); }, [month]);
+  const items = r ? r.items.filter(x => dep === 'All' || x.department === dep) : [];
+  const t = k => items.reduce((a, x) => a + (x[k] || 0), 0);
+  const deps = [...new Set(items.map(x => x.department || '—'))].map(d => [d, items.filter(x => (x.department || '—') === d).reduce((a, x) => a + x.paidHours, 0)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  const from = r && r.payroll.frozen ? 'from the payslips' : 'estimate by the payroll rule';
+  return (
+    <Card title="Overtime" sub={fmtMY(month + '-01')} action={<div className="flex items-center gap-1"><input type="month" aria-label="Overtime month" className="field !h-7 !w-[130px] text-[12px]" value={month} max={TODAY.slice(0, 7)} onChange={e => e.target.value && setMonth(e.target.value)} /><IconButton icon="download" label="Export CSV" onClick={() => exportReport('overtime', month)} /></div>}>
+      {err ? <div className="text-[12.5px] x-bad">{err}</div> : !r ? <div className="text-[12.5px] text-muted">Loading…</div> : <div data-ot-report>
+        <div className="font-display text-[21px] font-semibold num">{`${t('paidHours')} h`}</div>
+        <div className="text-[11.5px] text-muted">{`paid overtime · ${inr(t('amount'))} ${from}`}</div>
+        <div className="text-[11.5px] text-muted mt-1">{`Comp-off: ${t('compHours')} h (${t('compDays')} day${t('compDays') === 1 ? '' : 's'}, not paid) · Pending: ${t('pendingHours')} h in ${t('pending')} claim${t('pending') === 1 ? '' : 's'}`}</div>
+        {deps.length ? <div className="mt-3"><BarList rows={deps} max={mx(deps)} cls="bg-warn" /></div> : null}
+        {items.filter(x => x.paidHours).length ? <ul className="mt-3 divide-y divide-line text-[12px]">{items.filter(x => x.paidHours).slice(0, 8).map(x => <li key={x.employeeId} className="flex items-center gap-2 py-1.5" title={x.note || undefined}><span className="flex-1 truncate">{x.name}</span><span className="num text-muted">{x.paidHours} h</span><span className="num font-semibold w-20 text-right">{inr(x.amount)}</span></li>)}</ul> : <p className="text-[12px] text-muted mt-3">No paid overtime this month.</p>}
+      </div>}
+    </Card>
+  );
+}
+// HR-061: loss of pay by employee for a month (GET /api/payroll/lop): approved LOP leave and unauthorised absences, as payroll
+// counts them (from the payslips once the month is frozen; absences count once attendance is locked)
+function LopCard({ dep }) {
+  const [month, setMonth] = useState(TODAY.slice(0, 7)), [r, setR] = useState(null), [err, setErr] = useState('');
+  useEffect(() => { setR(null); setErr(''); payrollApi.lop(month).then(setR).catch(e => setErr(errorText(e))); }, [month]);
+  const items = r ? r.items.filter(x => dep === 'All' || x.department === dep) : [];
+  const t = k => Math.round(items.reduce((a, x) => a + (x[k] || 0), 0) * 100) / 100;
+  return (
+    <Card title="Loss of pay by employee" sub={fmtMY(month + '-01')} action={<div className="flex items-center gap-1"><input type="month" aria-label="Loss of pay month" className="field !h-7 !w-[130px] text-[12px]" value={month} onChange={e => e.target.value && setMonth(e.target.value)} /><IconButton icon="download" label="Export CSV" onClick={() => exportReport('lop', month)} /></div>}>
+      {err ? <div className="text-[12.5px] x-bad">{err}</div> : !r ? <div className="text-[12.5px] text-muted">Loading…</div> : <div data-lop-report>
+        <div className="font-display text-[21px] font-semibold num">{`${t('lopDays')} days`}</div>
+        <div className="text-[11.5px] text-muted">{`${items.length} employee${items.length === 1 ? '' : 's'} · ${inr(t('amount'))} ${r.payroll.frozen ? 'from the payslips' : 'estimate by the payroll engine'}`}</div>
+        <div className="text-[11.5px] text-muted mt-1">{`Approved LOP leave ${t('lopLeaveDays')} · Unauthorised absence ${t('absenceDays')} · Entered by HR ${t('hrDays')}`}</div>
+        {r.note ? <p className="text-[11.5px] text-amber-700 mt-1">{r.note}</p> : null}
+        {items.length ? <ul className="mt-3 divide-y divide-line text-[12px]">{items.slice(0, 8).map(x => <li key={x.employeeId} className="flex items-center gap-2 py-1.5" data-lop-row={x.employeeId} title={[x.leaveRequests && `Leave: ${x.leaveRequests}`, x.absenceDates.length && `Absent: ${x.absenceDates.join(', ')}`].filter(Boolean).join(' · ') || undefined}><span className="flex-1 truncate">{x.name}</span><span className="num text-muted">{`${x.lopLeaveDays ?? '–'} + ${x.absenceDays}${x.hrDays ? ` + ${x.hrDays}` : ''}`}</span><span className="num font-semibold w-14 text-right">{`${x.lopDays} d`}</span><span className="num w-20 text-right">{inr(x.amount)}</span></li>)}</ul> : <p className="text-[12px] text-muted mt-3">No loss of pay this month.</p>}
+      </div>}
+    </Card>
+  );
+}
 const stopSched = id => run(() => reportsApi.stopSchedule(id), { reload: ['reports'] });
 const sendNow = id => run(() => reportsApi.runSchedule(id), { reload: ['reports'] });
 const YEAR = TODAY.slice(0, 4);
@@ -43,13 +85,20 @@ function Standard({ db }) {
   const byDep = DEPTS.map(d => [d, act.filter(e => e.dep === d).length]).filter(x => x[1]);
   const byLoc = LOCS.map(l => [l, act.filter(e => e.loc === l).length]).filter(x => x[1]);
   const joiners = db.emp.filter(e => (e.j || '').endsWith(YEAR)).length, leavers = db.exits.filter(x => x.status === 'Completed' && x.lwd.startsWith(YEAR)).length;
-  const lu = leaveUtil();
-  const funnel = REC_STAGES.map((s, i) => [s, db.cands.filter(c => REC_STAGES.indexOf(c.stage) >= i || (c.stage === 'Rejected' && i === 0)).length]);
+  // HR-117: leave utilisation from the server (per-person balances), the same numbers as the CSV and the Leave page
+  const [luRows, setLu] = useState(null);
+  useEffect(() => { reportsApi.rows('leave').then(r => setLu(r.rows.slice(1).filter(x => typeof x[1] === 'number').map(x => [x[0], x[1], x[2]]))).catch(() => setLu([])); }, []);
+  const lu = luRows || [];
+  // HR-118: the funnel and turnover from the server (furthest stage reached; leavers ÷ average headcount), as the CSVs
+  const [fnRows, setFn] = useState(null), [tvRows, setTv] = useState(null);
+  useEffect(() => { reportsApi.rows('funnel').then(r => setFn(r.rows)).catch(() => setFn([])); reportsApi.rows('turnover').then(r => setTv(r.rows)).catch(() => setTv([])); }, []);
+  const funnel = REC_STAGES.map((st, i) => [st, (fnRows || []).slice(1).reduce((a, r) => a + (Number(r[2 + i]) || 0), 0)]);
+  const tvMonths = (tvRows || []).filter(r => /^\d{4}-\d{2}$/.test(String(r[0]))), tvYear = (tvRows || []).find(r => / total$/.test(String(r[0])));
   const runs = db.payruns.slice().sort((a, b) => a.ym.localeCompare(b.ym)).map(r => [r, runTotals(r)]);
   const pmax = Math.max(...runs.map(([, t]) => t.g));
   return (
     <>
-      <StatRow items={[['Active employees', act.length, `${act.filter(e => e.st === 'Probation').length} on probation`], [`Joined in ${YEAR}`, joiners], [`Left in ${YEAR}`, leavers], [`Attrition in ${YEAR}`, (leavers / Math.max(1, act.length) * 100).toFixed(1) + '%', 'Leavers ÷ current headcount']]} />
+      <StatRow items={[['Active employees', act.length, `${act.filter(e => e.st === 'Probation').length} on probation`], [`Joined in ${YEAR}`, joiners], [`Left in ${YEAR}`, leavers], [`Turnover in ${YEAR}`, tvYear && tvYear[8] !== '' ? tvYear[8] + '%' : '—', 'Leavers ÷ average headcount']]} />
       <div className="grid lg:grid-cols-3 gap-3">
         <Card title="Headcount by department" action={<X k="headcount" />}><BarList rows={byDep} max={Math.max(...byDep.map(d => d[1]))} /></Card>
         <Card title="Headcount by location" action={<X k="headcount" />}><BarList rows={byLoc} max={Math.max(...byLoc.map(d => d[1]))} cls="bg-good" /></Card>
@@ -64,10 +113,10 @@ function Standard({ db }) {
         <Card title="Payroll summary" sub="Last months, all employees" action={<X k="payroll" />}><BarList rows={runs.map(([r, t]) => [fmtMY(r.ym), t.g, `${lk(t.g)} gross · ${lk(t.net)} net${r.step < 5 ? ' · in progress' : ''}`])} max={pmax} cls="bg-info" /></Card>
       </div>
       <div className="mt-3">
-        <Card title="Turnover" flush action={<X k="turnover" />}>
-          {db.exits.length ? <Table cols={['Employee', 'Type', 'Reason', 'Last working day', 'Status']}>
-            {db.exits.map(e => <tr key={e.id}><Td><PersonCell name={e.name} /></Td><Td>{e.type}</Td><Td><span className="text-muted">{e.reason}</span></Td><Td className="num whitespace-nowrap">{fmtDY(e.lwd)}</Td><Td><Pill tone={EX_TONE[e.status]}>{e.status}</Pill></Td></tr>)}
-          </Table> : <EmptyRow>No exits recorded.</EmptyRow>}
+        <Card title="Turnover" sub={`${YEAR}: leavers ÷ average headcount each month`} flush action={<X k="turnover" />}>
+          {tvMonths.length ? <div data-turnover><Table cols={['Month', { t: 'Average headcount' }, { t: 'Leavers' }, { t: 'Voluntary' }, { t: 'Involuntary' }, { t: 'Turnover %' }]}>
+            {[...tvMonths, ...(tvYear ? [tvYear] : [])].map(r => <tr key={r[0]} className={/ total$/.test(r[0]) ? 'font-semibold' : ''}><Td>{/ total$/.test(r[0]) ? r[0] : fmtMY(r[0] + '-01')}</Td><Td className="num text-center">{r[3]}</Td><Td className="num text-center">{r[4]}</Td><Td className="num text-center">{r[5]}</Td><Td className="num text-center">{r[6]}</Td><Td className="num text-center">{r[8] === '' ? '—' : r[8] + '%'}</Td></tr>)}
+          </Table></div> : <EmptyRow>{tvRows ? 'No figures yet.' : 'Loading…'}</EmptyRow>}
         </Card>
       </div>
     </>
@@ -82,9 +131,6 @@ function More({ db }) {
   const byType = EMP_TYPES.map(t => [t, act.filter(e => e.type === t).length]).filter(r => r[1]);
   const ten = TENURE.map(([l, a, b]) => [l, act.filter(e => { const y = tenureYears(e); return y >= a && y < b; }).length]);
   const depOf = n => (empByName(n) || {}).dep;
-  const ots = db.ot.filter(o => o.status === 'Approved' && (dep === 'All' || depOf(o.name) === dep));
-  const otCost = ots.reduce((a, o) => a + Math.round(o.hrs * salary(o.name).g / 30 / 9 * 1.5), 0);
-  const otByDep = [...new Set(ots.map(o => depOf(o.name)))].map(d => [d, ots.filter(o => depOf(o.name) === d).reduce((a, o) => a + o.hrs, 0)]);
   const liab = leaveLiability().filter(l => dep === 'All' || l.e.dep === dep);
   const srcs = [...new Set(db.cands.map(c => c.src))].map(s => [s, db.cands.filter(c => c.src === s).length, db.cands.filter(c => c.src === s && c.stage === 'Hired').length]);
   const ttf = fillDays(db);
@@ -98,7 +144,8 @@ function More({ db }) {
       <div className="grid lg:grid-cols-3 gap-3">
         <Card title="Grade and employment type" action={<X k="grade" />}><BarList rows={byGrade} max={mx(byGrade)} /><div className="mt-4"><BarList rows={byType} max={mx(byType)} cls="bg-good" /></div></Card>
         <Card title="Tenure" sub={`Average ${(act.reduce((a, e) => a + tenureYears(e), 0) / Math.max(1, act.length)).toFixed(1)} years`} action={<X k="tenure" />}><BarList rows={ten} max={mx(ten)} cls="bg-vio" /></Card>
-        <Card title="Overtime" action={<X k="overtime" />}><div className="font-display text-[21px] font-semibold num">{`${ots.reduce((a, o) => a + o.hrs, 0)} h`}</div><div className="text-[11.5px] text-muted">{`approved · cost ${inr(otCost)}`}</div><div className="mt-3"><BarList rows={otByDep} max={mx(otByDep)} cls="bg-warn" /></div></Card>
+        <OvertimeCard dep={dep} />
+        <LopCard dep={dep} />
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
         <Card title="Leave liability" action={<X k="liability" />}><div className="font-display text-[21px] font-semibold num">{inr(liab.reduce((a, l) => a + l.amt, 0))}</div><div className="text-[11.5px] text-muted">{`${liab.reduce((a, l) => a + l.bal, 0)} unused earned-leave days`}</div></Card>

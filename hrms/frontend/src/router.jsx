@@ -12,6 +12,7 @@ import DocumentsPage from './pages/Documents/DocumentsPage.jsx';
 import AnnouncementsPage from './pages/Announcements/AnnouncementsPage.jsx';
 import HolidaysPage from './pages/Holidays/HolidaysPage.jsx';
 import ShiftsPage from './pages/Shifts/ShiftsPage.jsx';
+import BiometricPage from './pages/Biometric/BiometricPage.jsx'; // HR-048
 import ClaimsPage from './pages/Claims/ClaimsPage.jsx';
 import OnboardingPage from './pages/Onboarding/OnboardingPage.jsx';
 import AssetsPage from './pages/Assets/AssetsPage.jsx';
@@ -93,6 +94,7 @@ export const router = createHashRouter([
       { path: 'hr-helpdesk', handle: { nav: 'hr-helpdesk' }, element: <Guard id="hr-helpdesk"><HelpdeskPage /></Guard> },
       { path: 'hr-holidays', handle: { nav: 'hr-holidays' }, element: <Guard id="hr-holidays"><HolidaysPage /></Guard> },
       { path: 'hr-shifts', handle: { nav: 'hr-shifts' }, element: <Guard id="hr-shifts"><ShiftsPage /></Guard> },
+      { path: 'hr-biometric', handle: { nav: 'hr-biometric' }, element: <Guard id="hr-biometric"><BiometricPage /></Guard> },
       { path: 'hr-claims', handle: { nav: 'hr-claims' }, element: <Guard id="hr-claims"><ClaimsPage /></Guard> },
       { path: 'hr-onboard', handle: { nav: 'hr-onboard' }, element: <Guard id="hr-onboard"><OnboardingPage /></Guard> },
       { path: 'hr-assets', handle: { nav: 'hr-assets' }, element: <Guard id="hr-assets"><AssetsPage /></Guard> },

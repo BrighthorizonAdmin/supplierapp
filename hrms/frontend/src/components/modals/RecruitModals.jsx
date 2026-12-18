@@ -16,7 +16,7 @@ import { submit } from '../../utils/act.js';
 import { DEPTS, LOCS, TODAY } from '../../data/constants.js';
 import { addDays, dowOf, fmt12, fmtD, fmtDY, inr } from '../../utils/format.js';
 import { closeModal, openModal, setUiKey, toast } from '../../utils/ui.js';
-import { REC_TONE, jobOf, recJobs, ivIcon, candMove, candDecline, candAccept, offerLetter, downloadResume } from '../../utils/recruit.js';
+import { REC_TONE, jobOf, recJobs, ivIcon, candMove, candDecline, candAccept, offerLetter, downloadResume, downloadInvite } from '../../utils/recruit.js';
 
 const depts = () => { const m = getDB().masters; return m && m.departments && m.departments.length ? m.departments : DEPTS; };
 const offices = () => { const m = getDB().masters; return m && m.offices && m.offices.length ? m.offices : LOCS; };
@@ -27,7 +27,7 @@ const idOf = name => (getDB().emp.find(e => e.name === name) || {}).id;
 export function JobModal({ id }) {
   const j = getDB().jobs.find(x => x.id === id) || {};
   const onSubmit = d => {
-    const body = { title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, band: d.band, hiringManager: d.mgr, status: d.status, description: d.desc || '' };
+    const body = { title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, band: d.band, hiringManager: d.mgr, status: d.status, description: d.desc || '', ...(d.moreWhy ? { openingsReason: d.moreWhy } : {}) };
     return submit(() => (id ? recruitmentApi.updateJob(id, body) : recruitmentApi.createJob(body)), { reload: ['recruitment'] });
   };
   return (
@@ -36,11 +36,12 @@ export function JobModal({ id }) {
         <Field name="title" label="Role" req span value={j.title} ph="e.g. Sales Executive · field sales" />
         <Field name="dep" label="Department" type="select" options={depts()} value={j.dep || 'Sales'} />
         <Field name="loc" label="Location" type="select" options={offices()} value={j.loc} />
-        <Field name="open" label="Openings" type="number" req min={id ? 0 : 1} value={j.open ?? 1} />
+        <Field name="open" label="Openings" type="number" req min={id ? 0 : 1} value={j.open ?? 1} hint={j.openChange ? `An increase to ${j.openChange.to} is waiting for Admin` : 'More than approved needs Admin approval'} />
         <Field name="band" label="Salary band" value={j.band} ph="e.g. ₹3–6 L" />
         <Field name="mgr" label="Hiring manager" type="select" options={people()} value={j.mgrId || idOf(getUser().name)} />
         <Field name="status" label="Status" type="select" options={id ? ['Open', 'On hold', 'Filled', 'Closed'] : ['Open', 'On hold']} value={j.status || 'Open'} />
         <Field name="desc" label="Job description (shown on the job post and careers page)" type="textarea" span value={j.desc || ''} ph="What the role does, who we are looking for, and how to apply" />
+        {id ? <Field name="moreWhy" label="If you raise the openings: why (Admin approves the increase)" type="textarea" span /> : null}
       </FieldGrid>
     </Modal>
   );
@@ -96,19 +97,28 @@ export function useCandidate(id) {
   </>;
   const body = (
     <>
-      <div className="flex items-center gap-4 mb-4"><Avatar name={x.name} className="w-12 h-12 text-[14px]" /><div><div className="font-display text-[17px] font-semibold">{x.name}</div><div className="text-[12.5px] text-muted">{j.title} · {j.loc}</div><div className="mt-1.5"><Pill tone={REC_TONE[x.stage]}>{x.stage}</Pill></div></div></div>
+      <div className="flex items-center gap-4 mb-4"><Avatar name={x.name} className="w-12 h-12 text-[14px]" /><div><div className="font-display text-[17px] font-semibold">{x.name}</div><div className="text-[12.5px] text-muted">{j.title} · {j.loc}</div><div className="mt-1.5 flex gap-1.5 items-center"><Pill tone={REC_TONE[x.stage]}>{x.stage}</Pill>{x.ready && x.stage === 'Interview' ? <span data-ready-offer title={x.readyBy ? `Cleared by ${x.readyBy}` : undefined}><Pill tone="good">Ready for offer</Pill></span> : null}</div></div></div>
       <div className="grid sm:grid-cols-2 gap-x-8">
         <div className="divide-y divide-line"><KvRow label="Phone">{x.phone}</KvRow><KvRow label="Email">{x.email}</KvRow><KvRow label="Source">{x.src}</KvRow><KvRow label="Resume">{x.resume ? <button type="button" className="text-acc hover:underline" onClick={() => downloadResume(x.id, x.resume)}>{x.resume}</button> : ''}</KvRow></div>
         <div className="divide-y divide-line"><KvRow label="Experience">{x.exp + ' years'}</KvRow><KvRow label="Expected CTC">{x.ctc ? inr(x.ctc) : ''}</KvRow><KvRow label="Applied">{fmtDY(x.applied)}</KvRow><KvRow label="Hiring manager">{j.mgr}</KvRow></div>
       </div>
       <div className="mt-5"><SecLabel>Interviews</SecLabel>
-        {x.interviews.length ? <ul className="divide-y divide-line">{x.interviews.map((v, i) => <li key={i} className="flex gap-3 py-2.5"><Tile icon={ivIcon(v.mode)} color="indigo" size="w-8 h-8" iconClass="w-4 h-4" /><div className="flex-1 min-w-0"><div className="text-[12.5px] font-semibold">Round {i + 1} · {v.mode} with {v.by}</div><div className="text-[11.5px] text-muted">{dowOf(v.date)} {fmtD(v.date)}, {fmt12(v.time)}</div>{v.rating ? <><div className="mt-1"><Stars n={v.rating} /></div><div className="text-[12px] mt-1">{v.fb}</div></> : null}</div>
-          {!v.rating && (isHR() || v.mine) && !['Hired', 'Rejected'].includes(x.stage) ? <Button kind="s !h-7" icon="message-square" onClick={() => openModal(<FeedbackModal id={x.id} i={i} />)}>Add feedback</Button> : null}</li>)}</ul>
+        {x.interviews.length ? <ul className="divide-y divide-line">{x.interviews.map((v, i) => <li key={i} className="flex gap-3 py-2.5"><Tile icon={ivIcon(v.mode)} color="indigo" size="w-8 h-8" iconClass="w-4 h-4" /><div className={`flex-1 min-w-0 ${v.status === 'Cancelled' ? 'opacity-60' : ''}`}><div className="text-[12.5px] font-semibold">Round {v.round || i + 1} · {v.mode} with {v.by}</div><div className={`text-[11.5px] text-muted ${v.status === 'Cancelled' ? 'line-through' : ''}`}>{dowOf(v.date)} {fmtD(v.date)}, {fmt12(v.time)}</div>{v.rating ? <><div className="mt-1"><Stars n={v.rating} /></div><div className="text-[12px] mt-1">{v.fb}</div></> : null}
+          {v.status === 'Cancelled' ? <div className="text-[11.5px] x-bad mt-1">{`Cancelled${v.cancelReason ? ': ' + v.cancelReason : ''}`}</div> : v.changes ? <div className="text-[11px] text-muted mt-0.5">{`Rescheduled ${v.changes} time${v.changes === 1 ? '' : 's'}`}</div> : null}
+          </div>{/* HR-103: calendar invite, reschedule / cancel before feedback, feedback once the interview has started */}
+          <div className="flex flex-wrap gap-1.5 justify-end items-start" data-iv-actions={v.id}>
+          {v.status !== 'Cancelled' && (isHR() || v.mine) ? <Button kind="s !h-7" icon="calendar-plus" onClick={() => downloadInvite(v.id, `interview-${x.id}-round-${v.round || i + 1}.ics`)}>Add to calendar</Button> : null}
+          {v.status !== 'Cancelled' && !v.rating && isHR() && !['Hired', 'Rejected'].includes(x.stage) ? <><Button kind="s !h-7" icon="calendar-clock" onClick={() => openModal(<RescheduleModal id={x.id} i={i} />)}>Reschedule</Button><Button kind="s !h-7" icon="calendar-x" onClick={() => openModal(<CancelIvModal id={x.id} i={i} />)}>Cancel</Button></> : null}
+          {v.status !== 'Cancelled' && !v.rating && (isHR() || v.mine) && !['Hired', 'Rejected'].includes(x.stage) ? (`${v.date}T${v.time}` <= `${TODAY}T${new Date().toTimeString().slice(0, 5)}` ? <Button kind="s !h-7" icon="message-square" onClick={() => openModal(<FeedbackModal id={x.id} i={i} />)}>Add feedback</Button> : <span className="text-[11px] text-muted">Feedback after the interview</span>) : null}
+          </div></li>)}</ul>
           : <p className="text-[12.5px] text-muted py-2">No interviews yet.</p>}
       </div>
       {x.offer ? <div className="mt-4"><SecLabel>Offer</SecLabel><div className="rounded-[10px] bg-[rgb(var(--fill))] p-3 flex flex-wrap items-center gap-4 text-[12.5px]"><span>CTC <b className="font-semibold num">{inr(x.offer.ctc)}</b></span><span>Joining <b className="font-semibold">{fmtDY(x.offer.doj)}</b></span><Pill tone={x.offer.status === 'Accepted' ? 'good' : x.offer.status === 'Declined' ? 'bad' : 'warn'}>{x.offer.status}</Pill><span className="flex-1" /><Button kind="s !h-7" icon="file-down" onClick={() => offerLetter(x.id)}>Offer letter</Button></div></div> : null}
       <CandNotes x={x} />
-      {x.history && x.history.length ? <div className="mt-5"><SecLabel>Stage history</SecLabel><ol className="flex flex-col gap-2">{x.history.slice().reverse().map((h, i) => (
+      {x.stages && x.stages.length ? <div className="mt-5" data-cand-stages><SecLabel>Stage history</SecLabel><ol className="flex flex-col gap-1.5">{x.stages.map((g, i) => (
+        <li key={i} className="flex gap-3 text-[12.5px]"><span className="mt-1.5 w-2 h-2 rounded-full bg-acc shrink-0" /><div className="flex-1"><b className="font-semibold">{g.from ? `${g.from} → ${g.to}` : g.to}</b></div><div className="text-[11px] text-muted">{g.at ? fmtDY(String(g.at).slice(0, 10)) : g.on ? fmtDY(g.on) : ''}{g.by ? ' · ' + g.by : ''}</div></li>
+      ))}</ol></div> : null}
+      {x.history && x.history.length ? <div className="mt-5"><SecLabel>Activity</SecLabel><ol className="flex flex-col gap-2">{x.history.slice().reverse().map((h, i) => (
         <li key={i} className="flex gap-3 text-[12.5px]"><span className="mt-1.5 w-2 h-2 rounded-full bg-acc shrink-0" /><div><div>{h.action}</div><div className="text-[11px] text-muted">{h.at ? fmtDY(String(h.at).slice(0, 10)) : ''}{h.by ? ' · ' + h.by : ''}</div></div></li>
       ))}</ol></div> : null}
     </>
@@ -116,28 +126,43 @@ export function useCandidate(id) {
   return { x, body, footer };
 }
 
-// Notes on a candidate (HR, Admin, hiring manager). POST /api/recruitment/candidates/:id/notes is still to be added on the
-// server: until then the form says so and nothing is lost silently.
+// HR-099 (decided 17 Dec 2026): notes on a candidate. HR and Admin write; the opening's hiring manager reads (the server
+// sends notes only to them). Nothing is deleted: the author can correct a note (earlier wording kept) or withdraw it.
+function NoteEditModal({ x, n }) {
+  return <Modal title="Correct note" sub="The earlier wording stays on record." submit="Save" onSubmit={d => submit(() => recruitmentApi.editNote(x.id, n.id, d.text.trim()), { reload: ['recruitment'] })}>
+    <FieldGrid><Field name="text" label="Note" type="textarea" req span value={n.text} /></FieldGrid></Modal>;
+}
+function NoteWithdrawModal({ x, n }) {
+  return <Modal title="Withdraw note" sub="It stays on record, marked as withdrawn." submit="Withdraw" danger onSubmit={d => submit(() => recruitmentApi.withdrawNote(x.id, n.id, (d.reason || '').trim()), { reload: ['recruitment'] })}>
+    <FieldGrid><Field name="reason" label="Why (optional)" span /></FieldGrid></Modal>;
+}
 function CandNotes({ x }) {
-  const [busy, setBusy] = useState(false), [pending, setPending] = useState(false);
+  const [busy, setBusy] = useState(false);
   const ref = useRef(null);
+  if (!x.notes) return null; // not for interviewers or others
   const add = () => {
     const f = ref.current, text = f.value.trim();
-    if (!text) return toast('Write a note first');
+    if (text.length < 3) return toast('Write the note (at least 3 characters)');
     setBusy(true);
     recruitmentApi.addNote(x.id, text).then(async r => { f.value = ''; await reload('recruitment'); toast((r && r.message) || 'Note added'); })
-      .catch(err => { if (serverPending(err)) { setPending(true); toast(PENDING_TEXT); } else toast(errorText(err)); })
-      .finally(() => setBusy(false));
+      .catch(err => toast(errorText(err))).finally(() => setBusy(false));
   };
-  const notes = x.notes || [];
+  const notes = x.notes, when = d => (d ? fmtDY(String(d).slice(0, 10)) : '');
   return (
-    <div className="mt-5"><SecLabel>Notes</SecLabel>
-      {notes.length ? <ul className="flex flex-col gap-2 mb-3">{notes.slice().reverse().map((n, i) => <li key={n.id || i} className="rounded-[10px] t-neu p-3 text-[12.5px]"><div className="whitespace-pre-wrap">{n.text}</div><div className="text-[11px] text-muted mt-1">{n.at ? fmtDY(String(n.at).slice(0, 10)) : ''}{n.by ? ' · ' + n.by : ''}</div></li>)}</ul> : <p className="text-[12.5px] text-muted mb-2">No notes yet.</p>}
-      {pending ? <p className="text-[11.5px] x-warn mb-2">Saving notes needs the server update that is still being built.</p> : null}
-      <div className="flex gap-2 items-start" role="group">
+    <div className="mt-5" data-cand-notes><SecLabel>Notes</SecLabel>
+      {notes.length ? <ul className="flex flex-col gap-2 mb-3">{notes.slice().reverse().map((n, i) => <li key={n.id || i} data-note={n.id} className={`rounded-[10px] t-neu p-3 text-[12.5px] ${n.withdrawn ? 'opacity-60' : ''}`}>
+        <div className={`whitespace-pre-wrap ${n.withdrawn ? 'line-through' : ''}`}>{n.text}</div>
+        <div className="text-[11px] text-muted mt-1 flex flex-wrap gap-x-2 items-center"><span>{when(n.at)}{n.by ? ' · ' + n.by : ''}</span>
+          {n.editedAt ? <span title={n.versions.map(v => `${when(v.at)}: ${v.text}`).join('\n')}>{`edited ${when(n.editedAt)} (earlier wording kept)`}</span> : null}
+          {n.withdrawn ? <span className="x-bad">{`withdrawn ${when(n.withdrawnAt)}${n.withdrawReason ? ': ' + n.withdrawReason : ''}`}</span> : null}
+          {n.mine && !n.withdrawn ? <><button type="button" className="text-acc hover:underline" onClick={() => openModal(<NoteEditModal x={x} n={n} />)}>Correct</button><button type="button" className="text-acc hover:underline" onClick={() => openModal(<NoteWithdrawModal x={x} n={n} />)}>Withdraw</button></> : null}
+        </div>
+        {n.versions.length ? <details className="mt-1 text-[11px] text-muted"><summary>Earlier wording ({n.versions.length})</summary>{n.versions.map((v, k) => <div key={k} className="whitespace-pre-wrap mt-1">{`${when(v.at)}: ${v.text}`}</div>)}</details> : null}
+      </li>)}</ul> : <p className="text-[12.5px] text-muted mb-2">No notes yet.</p>}
+      {isHR() ? <div className="flex gap-2 items-start" role="group">
         <textarea ref={ref} rows={2} maxLength={2000} aria-label="New note" className="field !h-auto py-2 resize-none flex-1" placeholder={`Add a note about ${x.name.split(' ')[0]}`} />
         <button type="button" className="btn btn-s" disabled={busy} onClick={add}><Icon name="plus" />Add note</button>
-      </div>
+      </div> : <p className="text-[11.5px] text-muted">Notes are written by HR.</p>}
     </div>
   );
 }
@@ -161,6 +186,31 @@ export function InterviewModal({ id }) {
         <Field name="by" label="Interviewer" type="select" options={db.interviewers.map(p => [p.employeeId, `${p.name} · ${p.designation}`])} value={j.mgrId} />
         <Field name="mode" label="Mode" type="select" options={['In person', 'Video', 'Phone']} />
       </FieldGrid>
+    </Modal>
+  );
+}
+
+// HR-103: move or cancel a round before its feedback; the interviewer (and the candidate, by email) get an updated invite
+export function RescheduleModal({ id, i }) {
+  const db = getDB(), x = db.cands.find(z => z.id === id), v = x.interviews[i];
+  const onSubmit = d => submit(() => recruitmentApi.rescheduleInterview(v.id, { date: d.date, time: d.time, interviewer: d.by, mode: d.mode, reason: d.reason.trim() }), { reload: ['recruitment'] });
+  return (
+    <Modal title={`Reschedule round ${v.round || i + 1}`} sub="The interviewer is told and gets an updated calendar invite." submit="Reschedule" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="date" label="Date" type="date" req value={v.date} />
+        <Field name="time" label="Time" type="time" req value={v.time} />
+        <Field name="by" label="Interviewer" type="select" options={db.interviewers.map(p => [p.employeeId, `${p.name} · ${p.designation}`])} value={v.byId} />
+        <Field name="mode" label="Mode" type="select" options={['In person', 'Video', 'Phone']} value={v.mode} />
+        <Field name="reason" label="Why is it moved?" req span />
+      </FieldGrid>
+    </Modal>
+  );
+}
+export function CancelIvModal({ id, i }) {
+  const x = getDB().cands.find(z => z.id === id), v = x.interviews[i];
+  return (
+    <Modal title={`Cancel round ${v.round || i + 1}`} sub="The round stays on record, marked cancelled; the interviewer is told." submit="Cancel interview" danger onSubmit={d => submit(() => recruitmentApi.cancelInterview(v.id, d.reason.trim()), { reload: ['recruitment'] })}>
+      <FieldGrid><Field name="reason" label="Reason" req span /></FieldGrid>
     </Modal>
   );
 }
@@ -192,10 +242,31 @@ export function OfferModal({ id }) {
   );
 }
 
+// HR-105 (decided 17 Dec 2026): change an open offer; earlier terms are kept and a new accept link replaces the old one
+export function ReviseOfferModal({ id }) {
+  const x = getDB().cands.find(z => z.id === id);
+  const onSubmit = d => submit(() => recruitmentApi.reviseOffer(id, { ctc: +d.ctc, joiningDate: d.doj, reason: d.reason.trim() }), { reload: ['recruitment'], ok: r => {
+    if (r && r.token) { const url = `${location.origin}${location.pathname}#/offer/${r.token}`; navigator.clipboard.writeText(url).catch(() => window.prompt('Copy the new accept link', url)); }
+    return (r && r.message ? r.message + ' The new link is copied.' : 'Offer revised');
+  } });
+  return (
+    <Modal title="Revise offer" sub="The earlier terms are kept on record. The old accept link stops working; share the new one." submit="Revise offer" onSubmit={onSubmit}>
+      <FieldGrid>
+        <Field name="ctc" label="Annual CTC (₹)" type="number" req min={0} step={10000} value={x.offer.ctc} />
+        <Field name="doj" label="Joining date" type="date" req value={x.offer.doj < TODAY ? addDays(TODAY, 7) : x.offer.doj} />
+        <Field name="reason" label="Why does it change?" req span />
+      </FieldGrid>
+    </Modal>
+  );
+}
+
 // Manpower requisition: Admin approves it before the opening goes live
 export function ReqModal() {
   const me = getUser().name;
-  const onSubmit = d => submit(() => recruitmentApi.raiseRequisition({ title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, kind: d.kind, band: d.band, hiringManager: d.mgr, justification: d.just }), { reload: ['recruitment'] });
+  // HR-094 (decided 17 Dec 2026): band required; a replacement names who has left or is leaving
+  const db = getDB(), leaving = new Set((db.exits || []).filter(x => ['Pending approval', 'Serving notice', 'Completed'].includes(x.status)).map(x => x.name));
+  const leavers = db.emp.filter(e => e.st === 'Exited' || leaving.has(e.name)).map(e => [e.id, `${e.name} (${e.id})`]);
+  const onSubmit = d => submit(() => recruitmentApi.raiseRequisition({ title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, kind: d.kind, band: d.band, hiringManager: d.mgr, justification: d.just, ...(d.kind === 'Replacement' ? { replaces: d.replaces } : {}) }), { reload: ['recruitment'] });
   return (
     <Modal title="Raise a manpower requisition" sub="Admin approves it before the opening goes live." submit="Send for approval" onSubmit={onSubmit}>
       <FieldGrid>
@@ -204,7 +275,8 @@ export function ReqModal() {
         <Field name="loc" label="Location" type="select" options={offices()} value={(empByName(me) || {}).loc} />
         <Field name="open" label="Openings" type="number" req min={1} value={1} />
         <Field name="kind" label="Type" type="select" options={['New position', 'Replacement']} />
-        <Field name="band" label="Salary band" ph="e.g. ₹3–5 L" />
+        <Field name="band" label="Salary band" req ph="e.g. ₹3–5 L" />
+        <Field name="replaces" label="Replaces (for a replacement)" type="select" options={[['', '—'], ...leavers]} />
         <Field name="mgr" label="Hiring manager" type="select" options={people()} value={idOf(me)} />
         <Field name="just" label="Why is this needed?" type="textarea" req span />
       </FieldGrid>

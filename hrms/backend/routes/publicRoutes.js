@@ -17,6 +17,7 @@ pub.post('/jobs/:jobId/apply', limit(Number(process.env.RATE_LIMIT_PUBLIC_APPLY)
 const R = require('../controllers/recruitmentController');
 const offerLimit = limit(Number(process.env.RATE_LIMIT_PUBLIC_OFFER) || 60, 15, 'Too many requests. Please wait a few minutes.');
 pub.get('/offers/:token', offerLimit, a(R.publicOffer));
+pub.get('/offers/:token/letter.pdf', offerLimit, a(R.publicOfferLetter)); // HR-105: the candidate's offer letter
 pub.post('/offers/:token/accept', offerLimit, express.json({ limit: '10kb' }), sanitize, a(R.publicDecide(true)));
 pub.post('/offers/:token/decline', offerLimit, express.json({ limit: '10kb' }), sanitize, a(R.publicDecide(false)));
 

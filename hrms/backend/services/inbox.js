@@ -36,7 +36,11 @@ async function toRoles(roles, msg, opts) {
 async function toApprover(emp, msg, opts) {
   let user = null;
   try { user = emp ? await approverOf(emp) : null; } catch (e) { console.error('[inbox]', e.message); }
-  return user ? toUsers([user], msg, opts) : toRoles(['HR'], msg, opts);
+  if (!user) return toRoles(['HR'], msg, opts);
+  // HR-059: whoever the approver delegated to for today is told as well
+  let deps = [];
+  try { deps = await require('./delegation').delegatesOf(user, new Date().toLocaleDateString('en-CA') /* server-local day, as S.localToday() */); } catch (e) { console.error('[inbox]', e.message); }
+  return toUsers([user, ...deps], msg, opts);
 }
 
 module.exports = { toUsers, toEmployees, toRoles, toApprover };

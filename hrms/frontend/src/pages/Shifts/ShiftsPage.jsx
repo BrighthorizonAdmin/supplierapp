@@ -20,7 +20,7 @@ import Button, { IconButton } from '../../components/common/Button.jsx';
 import SearchBox, { matches } from '../../components/common/SearchBox.jsx';
 import { ShiftChip } from '../../components/attendance/AttendanceBits.jsx';
 import RejectModal from '../../components/modals/RejectModal.jsx';
-import { ShiftModal, ShiftTeamModal, ShiftRequestModal, ShiftHistoryModal } from '../../components/modals/ScheduleModals.jsx';
+import { ShiftModal, ShiftTeamModal, ShiftRequestModal, ShiftHistoryModal, ShiftMoveModal } from '../../components/modals/ScheduleModals.jsx';
 
 // Monday of the week that contains iso
 const monday = iso => { const d = new Date(iso + 'T00:00:00'); return addDays(iso, -((d.getDay() + 6) % 7)); };
@@ -47,7 +47,9 @@ export default function ShiftsPage() {
   useEffect(() => { load(); }, [load]);
   // the shift list (people per shift) and requests come from the store; reload the roster when they change
   const after = r => { if (r) load(); };
-  const move = (e, sid) => act(() => shiftsApi.assign({ employeeId: e.employeeId, shiftId: sid }), { reload: ['schedule', 'core'] }).then(after);
+  // HR-068: choosing a shift opens the move form (from a date, optionally until a date)
+  const move = (e, sid) => openModal(<ShiftMoveModal employee={e} shiftId={sid} onDone={after} />);
+  const retire = s => window.confirm(`Retire the ${s.name} shift? It can no longer be assigned.`) && act(() => shiftsApi.update(s.id, { active: false }), { reload: ['schedule'] });
   const history = e => openModal(<ShiftHistoryModal id={e.employeeId} name={e.name} />);
 
   const rows = ros.items.filter(e => matches(q, e.name, e.department, sh(e.shiftId).name));
@@ -68,12 +70,12 @@ export default function ShiftsPage() {
       </PageHead>
       <div className="grid sm:grid-cols-2 xl:grid-cols-5 gap-3 mb-3">
         {db.shifts.length ? db.shifts.map(s => { const n = s.people || 0; return (
-          <div key={s.id} className="panel p-3.5"><div className="flex items-start justify-between gap-2"><span className="tile w-8 h-8" style={{ '--c': PAL[s.color] || PAL.blue }}><Icon name="calendar-clock" className="w-4 h-4" /></span>{isHR() ? <IconButton icon="pencil" label={'Edit ' + s.name} onClick={() => openModal(<ShiftModal id={s.id} />)} /> : null}</div>
-            <div className="font-semibold text-[13px] mt-2">{s.name}</div><div className="text-[12px] num">{fmt12(s.start)} – {fmt12(s.end)}</div><div className="text-[11.5px] text-muted mt-1">{s.days} · grace {s.grace} min · {n} {n === 1 ? 'person' : 'people'}{isHR() ? '' : ' you can see'}</div></div>); })
+          <div key={s.id} className="panel p-3.5"><div className="flex items-start justify-between gap-2"><span className="tile w-8 h-8" style={{ '--c': PAL[s.color] || PAL.blue }}><Icon name="calendar-clock" className="w-4 h-4" /></span>{isHR() ? <span className="flex"><IconButton icon="pencil" label={'Edit ' + s.name} onClick={() => openModal(<ShiftModal id={s.id} />)} />{n === 0 ? <IconButton icon="archive" label={'Retire ' + s.name} onClick={() => retire(s)} /> : null}</span> : null}</div>
+            <div className="font-semibold text-[13px] mt-2">{s.name}</div><div className="text-[12px] num">{fmt12(s.start)} – {fmt12(s.end)}</div><div className="text-[11.5px] text-muted mt-1">{s.days} · grace {s.grace} min{s.breakMinutes ? ` · break ${s.breakMinutes} min` : ''} · {n} {n === 1 ? 'person' : 'people'}{isHR() ? '' : ' you can see'}</div></div>); })
           : <div className="panel p-3.5 text-[12.5px] text-muted sm:col-span-2 xl:col-span-5">No shifts loaded.</div>}
       </div>
       {range === 'Week' ? (
-        <Card title={`Weekly roster · ${weekTitle(from, to)}`} sub={isHR() ? 'Change a person’s shift from the dropdown; every change is written to the audit log' : 'Leave and holidays are shown over the shift'} action={period} flush>
+        <Card title={`Weekly roster · ${weekTitle(from, to)}`} sub={isHR() ? 'Change a person’s shift from the dropdown (from a date, optionally until a date); every change is written to the audit log' : 'Leave and holidays are shown over the shift'} action={period} flush>
           <div className="px-4 pb-3"><SearchBox placeholder="Search people" id="shiftSearch" value={q} onChange={setQ} /></div>
           {body || (rows.length ? <Table cols={['Employee', 'Shift', ...days.map(iso => ({ t: <div className={`text-center ${iso === TODAY ? 'text-acc' : ''}`}>{dowOf(iso)} {+iso.slice(8)}</div> })), '']}>
             {rows.map(e => { const cur = sh(e.shiftId); return (

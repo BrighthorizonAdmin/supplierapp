@@ -49,7 +49,7 @@ function statutoryNotes(s) {
   n.push(`Professional tax by state slabs (${states.join(', ') || 'none set'}).${s.pt.verified ? '' : ' Needs statutory verification.'}`);
   n.push('TDS (income tax) is not calculated: only amounts HR enters for the month are deducted.');
   const ot = s.overtime || {}, esi = s.esi || {};
-  n.push(ot.enabled ? `Overtime: approved hours × ${ot.base === 'Basic' ? 'basic' : 'monthly gross'} ÷ ${ot.daysDivisor} ÷ ${ot.hoursPerDay} h × ${ot.multiplier}${ot.excludeGrades && ot.excludeGrades.length ? ` (not for grades ${ot.excludeGrades.join(', ')})` : ''}.${ot.verified ? '' : ' Needs policy verification.'}` : 'Overtime pay is switched off in payroll settings.');
+  n.push(ot.enabled ? `Overtime (working days only; weekly offs and holidays earn comp-off): approved hours × ${ot.base === 'Basic' ? 'basic' : 'monthly gross'} ÷ ${ot.daysDivisor} ÷ ${ot.hoursPerDay} h × ${ot.multiplier}${ot.excludeGrades && ot.excludeGrades.length ? ` (not for grades ${ot.excludeGrades.join(', ')})` : ''}.${ot.verified ? '' : ' Needs policy verification.'}` : 'Overtime pay is switched off in payroll settings.');
   n.push(esi.enabled ? `ESI: employee ${esi.employeeRatePct}%, employer ${esi.employerRatePct}% of gross earned, for gross up to ₹${Number(esi.wageCeiling).toLocaleString('en-IN')} at the start of the contribution period.${esi.verified ? '' : ' Needs statutory verification.'}` : 'ESI is switched off in payroll settings.');
   n.push(s.absenceLop !== false ? 'Unauthorised absences (Absent / Half day on working days without approved leave or an open correction) are loss of pay once attendance is locked.' : 'Absences are not turned into loss of pay (switched off).');
   n.push('Not calculated monthly: employer PF and pension, statutory bonus. Gratuity is worked out in the full and final settlement.');
@@ -66,12 +66,40 @@ const ptFor = (s, state, gross) => {
   return sl ? sl.amount : 0;
 };
 
-/** Monthly gross for an employee in a month, or null when there is no salary information. */
+/**
+ * Monthly gross for an employee in a month, or null when there is no salary information.
+ * HR-080 (decided 16 Dec 2026): every revision dated inside the month starts a new rate from its day; the month is paid by
+ * calendar days at each rate (segments). The rate on the 1st is the one in force before the month (or the CTC).
+ */
 async function monthlyGross(emp, month) {
-  const rev = await SalaryRevision.findOne({ employee: emp._id, effectiveMonth: { $lte: month } }).sort({ effectiveMonth: -1 }).lean();
-  if (rev && rev.monthlyGross > 0) return { amount: rev.monthlyGross, source: `salary revision from ${rev.effectiveMonth}` };
-  if (emp.ctc > 0) return { amount: Math.round(emp.ctc / 12), source: 'annual CTC ÷ 12' };
-  return null;
+  const revs = await SalaryRevision.find({ employee: emp._id, effectiveMonth: { $lte: month }, monthlyGross: { $gt: 0 } }).lean();
+  const dayOf = r => (r.effectiveDate && r.effectiveMonth === month ? +r.effectiveDate.slice(8, 10) : 1);
+  const inMonth = revs.filter(r => r.effectiveMonth === month).sort((a, b) => dayOf(a) - dayOf(b));
+  const before = revs.filter(r => r.effectiveMonth < month).sort((a, b) => (a.effectiveMonth + (a.effectiveDate || '')).localeCompare(b.effectiveMonth + (b.effectiveDate || ''))).pop();
+  if (!inMonth.length) {
+    if (before) return { amount: before.monthlyGross, source: `salary revision from ${before.effectiveMonth}` };
+    if (emp.ctc > 0) return { amount: Math.round(emp.ctc / 12), source: 'annual CTC ÷ 12' };
+    return null;
+  }
+  const D = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate();
+  let cur = before ? before.monthlyGross : emp.ctc > 0 ? Math.round(emp.ctc / 12) : inMonth[0].previousGross > 0 ? inMonth[0].previousGross : 0, from = 1;
+  const segs = [];
+  for (const r of inMonth) { const d = dayOf(r); if (d > from && cur > 0) segs.push({ from, to: d - 1, rate: cur }); if (d > from && cur <= 0) from = d; cur = r.monthlyGross; from = Math.max(from, d); }
+  segs.push({ from: segs.length ? from : 1, to: D, rate: cur });
+  const last = inMonth[inMonth.length - 1], label = last.effectiveDate && dayOf(last) > 1 ? last.effectiveDate : last.effectiveMonth;
+  if (segs.length === 1) return { amount: cur, source: `salary revision from ${label}` };
+  const amount = Math.round(segs.reduce((a, x) => a + x.rate * (x.to - x.from + 1), 0) / D);
+  return { amount, source: `salary revision from ${label}, pro-rated: ${segs.map(x => `${x.to - x.from + 1} day(s) at ₹${x.rate.toLocaleString('en-IN')}`).join(' and ')}`, prorated: true, segments: segs, old: segs[0].rate, oldDays: segs[0].to, rate: cur };
+}
+const prevMonth = m => { const y = +m.slice(0, 4), mm = +m.slice(5, 7); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, '0')}`; };
+
+/** Salary for days 1..day of a month, and the full monthly rate in force on that day (HR-080: a mid-month revision counts from its date). */
+function upTo(g, month, day) {
+  const D = daysIn(month);
+  if (!g.prorated) return { salary: Math.round(g.amount / D * day), rate: g.amount };
+  const segs = g.segments || [{ from: 1, to: g.oldDays, rate: g.old }, { from: g.oldDays + 1, to: D, rate: g.rate }];
+  const salary = Math.round(segs.reduce((a, x) => a + x.rate * Math.max(0, Math.min(day, x.to) - x.from + 1), 0) / D);
+  return { salary, rate: (segs.find(x => x.from <= day && x.to >= day) || segs[segs.length - 1]).rate };
 }
 
 /** First month of the ESI contribution period (April–September, October–March) that contains `month`. */
@@ -111,6 +139,10 @@ async function absencesFor(emps, first, last) {
   return out;
 }
 
+/** HR-076: the EMI of a loan in a month (the latest change from that month or earlier); 0 in a paused month. */
+const emiFor = (l, month) => ((l.pauses || []).some(p => p.month === month) ? 0 : ([...(l.emiChanges || [])].filter(x => x.fromMonth <= month).sort((a, b) => a.fromMonth.localeCompare(b.fromMonth)).pop() || { emi: l.emi }).emi);
+const repaid = l => (l.repayments || []).reduce((a, x) => a + x.amount, 0);
+
 /** EMIs already recovered by paid payroll before a month, per loan. */
 async function recovered(loanIds, beforeMonth) {
   const rows = await PayrollEntry.aggregate([
@@ -134,18 +166,22 @@ async function computeRun(run) {
   // absences count only once the month's attendance is locked (payroll step 1), so unverified attendance never costs pay
   const absences = s.absenceLop !== false && run.step >= 1 ? await absencesFor(emps, first, last) : new Map();
   const otHours = new Map();
-  if (ot.enabled) for (const o of await Overtime.find({ employee: { $in: ids }, status: 'Approved', date: { $gte: first, $lte: last } }, 'employee hours').lean()) otHours.set(String(o.employee), (otHours.get(String(o.employee)) || 0) + o.hours);
+  if (ot.enabled) for (const o of await Overtime.find({ employee: { $in: ids }, status: 'Approved', compDays: { $in: [null, 0] }, date: { $gte: first, $lte: last } }, 'employee hours').lean()) otHours.set(String(o.employee), (otHours.get(String(o.employee)) || 0) + o.hours);
   const esiStart = esiPeriodStart(month);
   const [leaves, claims, loans] = await Promise.all([
     LeaveRequest.find({ employee: { $in: ids }, type: 'Loss of pay', status: 'Approved', from: { $lte: last }, to: { $gte: first } }).lean(),
-    Reimbursement.find({ employee: { $in: ids }, status: 'Paid', 'payment.payrollMonth': month }).lean(),
+    Reimbursement.find({ employee: { $in: ids }, status: { $in: ['Added to salary', 'Paid'] }, 'payment.payrollMonth': month }).lean(), // HR-089
     Loan.find({ employee: { $in: ids }, status: 'Active', startMonth: { $lte: month } }).lean(),
   ]);
   const rec = await recovered(loans.map(l => l._id), month);
   // leave encashment from the previous year's close is paid in January
   const ye = month.endsWith('-01') ? await LeaveYearEnd.findOne({ year: +month.slice(0, 4) - 1 }).lean() : null;
   const entries = [], excluded = [];
+  // HR-087 (decided 16 Dec 2026): from the month of the last working day the leaver is paid in the full and final settlement
+  const leavers = await require('./fnf').leaversFor(month, ids);
   for (const e of emps) {
+    const lx = leavers.get(String(e._id));
+    if (lx) { excluded.push({ employee: e._id, name: e.name, employeeId: e.employeeId, reason: `Last working day ${lx.lastWorkingDay}: paid in the full and final settlement (${lx.exitId})` }); continue; }
     const g = await monthlyGross(e, month);
     if (!g) { excluded.push({ employee: e._id, name: e.name, employeeId: e.employeeId, reason: 'No salary information: add the annual CTC or a salary revision' }); continue; }
     const notes = [`Monthly gross from ${g.source}.`];
@@ -153,8 +189,12 @@ async function computeRun(run) {
     const notJoined = doj > first ? overlap(first, last, first, prevDay(doj)) : 0;
     const afterExit = exit && exit < last ? overlap(first, last, nextDay(exit), last) : 0;
     // approved LOP leave counts the same working days as the leave itself (weekly offs and holidays are not deducted)
-    let lopLeave = 0;
-    for (const l of leaves.filter(x => x.employee.equals(e._id))) lopLeave += await SC.leaveDays(e, 'Loss of pay', l.from > first ? l.from : first, l.to < last ? l.to : last, l.halfDay);
+    let lopLeave = 0; const lopIds = [], lopLeaveDates = [];
+    for (const l of leaves.filter(x => x.employee.equals(e._id))) {
+      const a = l.from > first ? l.from : first, b = l.to < last ? l.to : last, n = await SC.leaveDays(e, 'Loss of pay', a, b, l.halfDay); lopLeave += n; if (n) lopIds.push(l.requestId);
+      // HR-080: which dates they are, so a month with a salary revision charges each day at its own rate
+      if (n && g.segments) { const wd = await SC.workingDates(e, a, b); if (l.halfDay) lopLeaveDates.push([wd[0] || a, 0.5]); else wd.forEach(d => lopLeaveDates.push([d, 1])); }
+    }
     const adj = run.adjustments.filter(a => a.employee.equals(e._id));
     const lopManual = adj.filter(a => a.type === 'Loss of pay (days)').reduce((a, x) => a + x.amount, 0);
     const absent = absences.get(String(e._id)) || {}, absentDays = Object.values(absent).reduce((a, x) => a + x, 0);
@@ -165,9 +205,20 @@ async function computeRun(run) {
     if (notJoined) notes.push(`${notJoined} day(s) before joining unpaid.`);
     if (afterExit) notes.push(`${afterExit} day(s) after the last working day unpaid.`);
     // structure
-    const st = e.salaryStructure && e.salaryStructure.basicPct ? { basicPct: e.salaryStructure.basicPct, hraPct: e.salaryStructure.hraPct || 0, conveyance: e.salaryStructure.conv || 0 } : s.structure;
-    const G = g.amount, basic = Math.round(G * st.basicPct / 100), hra = Math.round(G * st.hraPct / 100), conv = Math.max(0, Math.min(st.conveyance, G - basic - hra)), special = Math.max(0, G - basic - hra - conv);
-    const earnings = [{ label: 'Basic', amount: basic, kind: 'basic' }, { label: 'HRA', amount: hra, kind: 'allowance' }, { label: 'Conveyance', amount: conv, kind: 'allowance' }, { label: 'Special allowance', amount: special, kind: 'allowance' }].filter(x => x.amount > 0);
+    // a personal structure (Settings › Salary structure): HRA is a share of basic and named allowances are fixed monthly
+    // amounts (HR-079); the company structure: HRA is a share of gross. Whatever is left is the special allowance.
+    const own = !!(e.salaryStructure && e.salaryStructure.basicPct);
+    const st = own ? { basicPct: e.salaryStructure.basicPct, hraPct: e.salaryStructure.hraPct || 0, conveyance: e.salaryStructure.conv || 0 } : s.structure;
+    const G = g.amount, basic = Math.round(G * st.basicPct / 100), hra = Math.round((own ? basic : G) * st.hraPct / 100), conv = Math.max(0, Math.min(st.conveyance, G - basic - hra));
+    let room = Math.max(0, G - basic - hra - conv);
+    const extras = [];
+    for (const [name, amt] of (own && Array.isArray(e.salaryStructure.allow) ? e.salaryStructure.allow : [])) {
+      const want = Math.round(Number(amt) || 0), pay = Math.min(want, room);
+      if (pay > 0) { extras.push({ label: String(name).slice(0, 60), amount: pay, kind: 'allowance' }); room -= pay; }
+      if (pay < want) notes.push(`${name}: ₹${want.toLocaleString('en-IN')} a month does not fit in the gross; ₹${pay.toLocaleString('en-IN')} paid.`);
+    }
+    const special = room;
+    const earnings = [{ label: 'Basic', amount: basic, kind: 'basic' }, { label: 'HRA', amount: hra, kind: 'allowance' }, { label: 'Conveyance', amount: conv, kind: 'allowance' }, ...extras, { label: 'Special allowance', amount: special, kind: 'allowance' }].filter(x => x.amount > 0);
     adj.filter(a => ['Sales incentive', 'Performance bonus', 'Spot bonus', 'Arrears'].includes(a.type)).forEach(a => earnings.push({ label: a.type + (a.note ? ` (${a.note})` : ''), amount: Math.round(a.amount), kind: 'variable' }));
     const encRow = ye && ye.rows.find(r => r.employee.equals(e._id) && r.encash > 0);
     if (encRow) { earnings.push({ label: `Leave encashment (${encRow.encash} days)`, amount: Math.round(basic / 26 * encRow.encash), kind: 'variable' }); notes.push(`Leave encashment from the ${ye.year} close: ${encRow.encash} days at basic ÷ 26.`); }
@@ -178,14 +229,32 @@ async function computeRun(run) {
       notes.push(`Overtime: ${hrs} h at ₹${rate.toFixed(2)} an hour (${ot.multiplier}× the ${ot.base === 'Basic' ? 'basic' : 'gross'} hourly rate).`);
     }
     const factor = (D - lopDays) / D;
-    const lop = Math.round(G / D * lopDays);
+    // HR-091: the per-day divisor follows the settings (default: days in the month)
+    const lopDiv = s.lopBasis === '26 days' ? 26 : s.lopBasis === 'Working days' ? ((await SC.workingDates(e, first, last)).length || D) : D;
+    // HR-080 (16 Dec 2026): in a month with salary revisions each loss-of-pay day is charged at the gross in force on that date
+    // (not the blended month rate); HR-entered days have no date and use the rate on the last day of the month (decided 16 Dec).
+    // Without a revision nothing changes.
+    let lop = Math.round(G / lopDiv * Math.min(lopDays, lopDiv)), basicEarned = basic * factor;
+    if (g.segments && lopDays) {
+      const rateOn = d => (g.segments.find(x => x.from <= d && x.to >= d) || g.segments[g.segments.length - 1]).rate, dn = iso => +iso.slice(8, 10);
+      const days = [...lopLeaveDates, ...Object.entries(absent)];
+      for (let d = 1; d <= notJoined; d++) days.push([`${month}-${String(d).padStart(2, '0')}`, 1]);
+      for (let d = D - afterExit + 1; d <= D; d++) days.push([`${month}-${String(d).padStart(2, '0')}`, 1]);
+      if (lopManual) days.push([last, lopManual]);
+      const byRate = new Map(); let amt = 0, bas = 0;
+      for (const [d, f] of days) { const r = rateOn(dn(d)); amt += f * r / lopDiv; bas += f * (r * st.basicPct / 100) / D; byRate.set(r, (byRate.get(r) || 0) + f); }
+      lop = lopDays >= lopDiv ? G : Math.min(G, Math.round(amt));
+      basicEarned = Math.max(0, basic - bas);
+      notes.push(`Loss of pay day by day at the gross in force on each date: ${[...byRate].map(([r, f]) => `${f} day(s) at ₹${r.toLocaleString('en-IN')} ÷ ${lopDiv}`).join(', ')}${lopManual ? ` (the ${lopManual} day(s) entered by HR at the month-end rate)` : ''}.`);
+    }
+    if (lopDays && s.lopBasis && s.lopBasis !== 'Days in month') notes.push(`Loss of pay per day: gross ÷ ${lopDiv} (${s.lopBasis.toLowerCase()}).`);
     const variable = earnings.filter(x => x.kind === 'variable' || x.kind === 'overtime').reduce((a, x) => a + x.amount, 0);
     const grossEarned = G - lop + variable;
     const reimb = claims.filter(c => c.employee.equals(e._id)).reduce((a, c) => a + c.amount, 0);
     if (reimb) earnings.push({ label: 'Reimbursements (claims)', amount: Math.round(reimb), kind: 'reimbursement' });
     const deductions = [];
     if (lop) deductions.push({ label: `Loss of pay (${lopDays} day${lopDays === 1 ? '' : 's'})`, amount: lop, kind: 'lop' });
-    if (s.pf.enabled) { const pf = Math.round(Math.min(basic * factor, s.pf.wageCeiling) * s.pf.ratePct / 100); if (pf) deductions.push({ label: 'Provident fund', amount: pf, kind: 'pf' }); }
+    if (s.pf.enabled) { const pf = Math.round(Math.min(basicEarned, s.pf.wageCeiling) * s.pf.ratePct / 100); if (pf) deductions.push({ label: 'Provident fund', amount: pf, kind: 'pf' }); }
     let employerEsi = 0;
     if (esi.enabled && grossEarned > 0) {
       // coverage is decided by the monthly gross at the start of the contribution period (or at joining, if later)
@@ -199,22 +268,28 @@ async function computeRun(run) {
         notes.push(`ESI: covered (gross ₹${g0.amount.toLocaleString('en-IN')} at the start of the contribution period). Employer share ₹${employerEsi.toLocaleString('en-IN')}.${lowWage ? ' Employee share not taken (low daily wage).' : ''}`);
       }
     }
-    const state = SC.stateOf(states, e.office), pt = ptFor(s, state, grossEarned);
-    if (pt === null) notes.push(`No professional tax slabs for ${state || 'this office'}; none deducted.`); else if (pt) deductions.push({ label: 'Professional tax', amount: pt, kind: 'pt' });
+    // HR-092 (decided 16 Dec 2026): no PT only with a recorded exception; otherwise the person is flagged and HR review waits
+    const state = SC.stateOf(states, e.office), ex = e.ptExempt && e.ptExempt.reason ? e.ptExempt : null, pt = ex ? 0 : ptFor(s, state, grossEarned);
+    let ptMissing = '';
+    if (ex) notes.push(`Professional tax not deducted: exception recorded by ${ex.by || 'HR'} (${ex.reason}).`);
+    else if (pt === null) { ptMissing = state ? `no professional tax slabs for ${state}` : !e.office || !states.has(String(e.office).trim().toLowerCase()) ? `office “${e.office || '—'}” is not in the office list` : `office ${e.office} has no state`; notes.push(`No professional tax: ${ptMissing}; none deducted. Fix it or record an exception before HR review.`); }
+    else if (pt) deductions.push({ label: 'Professional tax', amount: pt, kind: 'pt' });
     const tds = adj.filter(a => a.type === 'TDS (entered by HR)').reduce((a, x) => a + x.amount, 0);
     if (tds) deductions.push({ label: 'Income tax (TDS, entered by HR)', amount: Math.round(tds), kind: 'tds' }); else notes.push('No TDS entered for this month.');
     for (const l of loans.filter(x => x.employee.equals(e._id))) {
-      const bal = l.amount - (rec.get(String(l._id)) || 0);
-      if (bal > 0) deductions.push({ label: `${l.type} EMI (${l.loanId})`, amount: Math.min(l.emi, bal), kind: 'loan', loan: l._id });
+      const bal = l.amount - (rec.get(String(l._id)) || 0) - repaid(l), emi = emiFor(l, month);
+      if (bal > 0 && emi > 0) deductions.push({ label: `${l.type} EMI (${l.loanId})`, amount: Math.min(emi, bal), kind: 'loan', loan: l._id });
     }
     const totalDed = deductions.reduce((a, x) => a + x.amount, 0);
     const gross = earnings.filter(x => x.kind !== 'reimbursement').reduce((a, x) => a + x.amount, 0);
     const net = gross + Math.round(reimb) - totalDed;
     if (net < 0) notes.push('Deductions are more than the pay: reduce the EMI or other deductions before HR review.');
     entries.push({
-      month, employee: e._id, employeeId: e.employeeId, name: e.name, designation: e.designation, department: e.department, office: e.office, state, dateOfJoining: doj,
+      month, employee: e._id, employeeId: e.employeeId, name: e.name, designation: e.designation, department: e.department, office: e.office, state, dateOfJoining: doj, ...(ptMissing ? { ptMissing } : {}),
       daysInMonth: D, paidDays: D - lopDays, lopDays, monthlyGross: G, earnings, deductions, gross, reimbursements: Math.round(reimb), totalDeductions: totalDed, net, notes,
       employer: { esi: employerEsi }, absenceDates: Object.keys(absent).sort(), overtimeHours: hrs,
+      // HR-061: where the loss-of-pay days come from (approved LOP leave, unauthorised absence, HR-entered, not employed)
+      lopParts: { leave: lopLeave, leaveIds: lopIds, absence: absentDays, manual: lopManual, notEmployed: notJoined + afterExit },
     });
   }
   const sum = k => entries.reduce((a, x) => a + x.deductions.filter(d => d.kind === k).reduce((b, d) => b + d.amount, 0), 0);
@@ -241,7 +316,7 @@ function journal(entries) {
 /** Remaining balance of each loan after every paid or frozen payroll. */
 async function loanBalances(loans) {
   const rec = await recovered(loans.map(l => l._id), '9999-12');
-  return new Map(loans.map(l => [String(l._id), Math.max(0, l.amount - (rec.get(String(l._id)) || 0))]));
+  return new Map(loans.map(l => [String(l._id), Math.max(0, l.amount - (rec.get(String(l._id)) || 0) - repaid(l))]));
 }
 
 /**
@@ -264,4 +339,7 @@ function gratuityFor(s, emp, lastDay, monthlyGrossAmount) {
   return { eligible: true, years, months, days, counted, basic, amount, note: `${counted} year(s) × basic ₹${basic.toLocaleString('en-IN')} × ${gr.daysPerYear}/${gr.divisor}${amount === gr.cap ? ' (capped)' : ''}.${gr.verified ? '' : ' Needs statutory verification.'}` };
 }
 
-module.exports = { gratuityFor, esiPeriodStart, absencesFor, getSettings, statutoryNotes, computeRun, journal, monthlyGross, loanBalances, daysIn, DEFAULT_PT };
+/** Basic as a share of gross for this person: their own structure, else the company split. */
+const basicPctOf = (s, emp) => (emp && emp.salaryStructure && emp.salaryStructure.basicPct) || s.structure.basicPct;
+
+module.exports = { upTo, basicPctOf, gratuityFor, esiPeriodStart, absencesFor, getSettings, statutoryNotes, computeRun, journal, monthlyGross, loanBalances, daysIn, DEFAULT_PT, emiFor };

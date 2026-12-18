@@ -84,6 +84,18 @@ export function SelfReviewModal({ id }) {
   );
 }
 
+// HR-038: PUT /api/performance/reviews/:id/reviewer (HR, Admin) – who reviews someone with no manager above them (the server checks
+// the reviewer has an active manager, HR or Admin login and is not the person reviewed)
+export function AssignReviewerModal({ id }) {
+  const r = rev(id), people = getDB().emp.filter(e => e.st !== 'Exited' && e.isActive !== false && e.name !== r.name).map(e => e.name).sort();
+  const onSubmit = d => submit(() => performanceApi.assignReviewer(r.id, empIdOf(d.who)), { reload: ['performance'], ok: `Reviewer set for ${r.name}` });
+  return (
+    <Modal title={`Reviewer for ${r.name} · ${r.cycle}`} sub="Nobody above them can review them, so HR reviews unless you choose someone." submit="Save reviewer" onSubmit={onSubmit}>
+      <Field name="who" label="Reviewer" type="select" options={people} req />
+    </Modal>
+  );
+}
+
 // PUT /api/manager/performance/reviews (the reviewer, or HR / Admin, never for themselves), after the self-assessment
 export function MgrReviewModal({ id }) {
   const r = rev(id);

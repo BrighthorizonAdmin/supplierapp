@@ -32,7 +32,7 @@ const systemReq = () => ({ role: 'ADMIN', user: { _id: null, name: 'Scheduler (a
 async function dailyReminders() {
   const R = require('../controllers/reminderController');
   const req = systemReq(), done = [];
-  for (const kind of ['leave', 'correction', 'overtime', 'claim', 'onboarding', 'profile', 'shift', 'requisition', 'payroll', 'ticket', 'document']) {
+  for (const kind of ['leave', 'correction', 'overtime', 'claim', 'onboarding', 'profile', 'shift', 'requisition', 'payroll', 'ticket', 'document', 'document-hr', 'docreq', 'policy', 'task', 'task-overdue', 'task-overdue-assigner', 'hold', 'ptslabs']) {
     const r = await R.send(req, kind);
     if (r && r.sent) done.push(`${kind} ${r.sent}`);
   }
@@ -41,12 +41,12 @@ async function dailyReminders() {
     if (!x.checklist.some(c => !c.done)) continue;
     const r = await R.send(req, 'exit', x.exitId); if (r && r.sent) done.push(`exit ${x.exitId} ${r.sent}`);
   }
-  // probations ending within 14 days
-  for (const e of await Employee.find({ status: 'Probation', isActive: true }, 'employeeId dateOfJoining probationMonths').lean()) {
+  // HR-024: probations ending within 15 days
+  // an extended probation (probationEnd "Jun 2027") is reminded before the new end, the same date the dashboard shows
+  for (const e of await Employee.find({ status: 'Probation', isActive: true }, 'employeeId dateOfJoining probationMonths probationEnd').lean()) {
     if (!e.dateOfJoining) continue;
-    const d = new Date(e.dateOfJoining); d.setMonth(d.getMonth() + (e.probationMonths ?? 6));
-    const end = d.toISOString().slice(0, 10);
-    if (end < today() || end > addDays(today(), 14)) continue;
+    const end = require('./dashboard').probationEnd(e);
+    if (end < today() || end > addDays(today(), 15)) continue;
     const r = await R.send(req, 'probation', e.employeeId); if (r && r.sent) done.push(`probation ${e.employeeId} ${r.sent}`);
   }
   return done.length ? `Sent: ${done.join(', ')}` : 'Nothing new to remind';
@@ -85,6 +85,16 @@ async function escalations(params) {
       }
     }
   }
+  // HR-115 (decided 18 Dec 2026): helpdesk requests past their resolve-by date are escalated once (again after a reopen or a
+  // new priority) to the level above the team: Admin, plus the assignee
+  const T2 = require('../models/HelpdeskTicket');
+  for (const t of await T2.find({ status: { $nin: ['Resolved', 'Closed'] }, dueDate: { $lt: today() }, escalatedAt: null }, 'ticketId subject queue dueDate assignee').lean()) {
+    const claimed = await T2.findOneAndUpdate({ _id: t._id, escalatedAt: null }, { $set: { escalatedAt: new Date() }, $push: { history: { by: 'Scheduler', action: `Escalated to Admin: past the resolve-by date ${t.dueDate}` } } });
+    if (!claimed) continue;
+    items++;
+    const to = [...await roleUsers('ADMIN'), ...(t.assignee ? [t.assignee] : [])];
+    await notify([...new Set(to.map(String))], `Escalation: helpdesk request ${t.ticketId} (${t.subject}) is past its resolve-by date ${t.dueDate}`, 'hr-helpdesk');
+  }
   if (sent) await S.audit(systemReq(), 'Reminder', `Escalated ${items} overdue request(s): ${sent} notification(s)`, 'ESCALATION');
   return `${items} overdue request(s), ${sent} notification(s) sent`;
 }
@@ -112,6 +122,33 @@ async function exitAccess() {
   return `${n} login(s) disabled`;
 }
 
+/**
+ * HR-107 / HR-011: birthday and work-anniversary greetings. The person gets a greeting. For a work anniversary their reporting
+ * manager and HR get a reminder; for a birthday only HR (decided 17 Dec 2026: birthdays are seen by the person, HR and Admin
+ * only – date of birth is personal). 29 February counts on 28 February in other years. Once a day per person.
+ */
+async function greetings() {
+  const day = today(), yr = +day.slice(0, 4), since = new Date(Date.now() - 20 * 3600000), { onDay } = require('./celebrate');
+  const emps = await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, 'name user reportingManager dateOfJoining personal.dob').lean();
+  const hr = (await User.find({ role: 'HR', isActive: true }, '_id').lean()).map(u => u._id);
+  let n = 0;
+  const say = async (users, text, icon) => { for (const u of users.filter(Boolean)) { if (await Notification.exists({ user: u, text, createdAt: { $gte: since } })) continue; n += await inbox.toUsers([u], { icon, text, link: 'hr-me' }); } };
+  for (const e of emps) {
+    const dob = e.personal && e.personal.dob, doj = e.dateOfJoining ? new Date(e.dateOfJoining).toISOString().slice(0, 10) : '';
+    const mgr = e.reportingManager ? (await Employee.findById(e.reportingManager, 'user').lean() || {}).user : null;
+    if (dob && /^\d{4}-\d{2}-\d{2}/.test(String(dob)) && onDay(String(dob).slice(5, 10), day)) {
+      await say([e.user], `Happy birthday, ${e.name.split(' ')[0]}! Best wishes from everyone at work.`, 'cake');
+      await say(hr.filter(u => String(u) !== String(e.user)), `Today is ${e.name}'s birthday`, 'cake'); // not the manager (decided)
+    }
+    if (doj && onDay(doj.slice(5, 10), day) && +doj.slice(0, 4) < yr) {
+      const years = yr - +doj.slice(0, 4);
+      await say([e.user], `Happy work anniversary, ${e.name.split(' ')[0]}: ${years} year${years === 1 ? '' : 's'} with us today!`, 'party-popper');
+      await say([mgr, ...hr].filter(u => String(u) !== String(e.user)), `${e.name} completes ${years} year${years === 1 ? '' : 's'} today`, 'party-popper');
+    }
+  }
+  return n ? `${n} greeting(s) and reminder(s) sent` : 'No birthdays or work anniversaries today';
+}
+
 /** HR-038: weekly reminders for open reviews of the newest cycle, until they are complete (runs on params.weekday; Run now always sends). */
 async function reviewReminders(params, { trigger } = {}) {
   const day = Number(params.weekday ?? 1);
@@ -121,11 +158,27 @@ async function reviewReminders(params, { trigger } = {}) {
   return r && r.sent ? `Sent ${r.sent} review reminder(s)` : 'No open reviews to remind';
 }
 
+/** HR-128: nightly backup to the server folder, keeping the newest params.keep scheduled copies. */
+async function scheduledBackup(params) { return require('../controllers/securityController').runScheduledBackup(systemReq(), Number(params.keep) || 14); }
+/** HR-130: anonymise exited records past the retention period. Off until Admin switches it on (it cannot be undone). */
+async function retentionJob() { return require('../controllers/securityController').runRetention(systemReq()); }
+
+/** HR-060: posts monthly credits and anything missed to the leave ledger of every active employee. */
+async function leaveLedger() {
+  const L = require('./leaveLedger'), year = +today().slice(0, 4); let n = 0;
+  for (const e of await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, '_id').lean()) n += await L.sync(e._id, year);
+  return n ? `${n} ledger line(s) posted` : 'The ledger is up to date';
+}
+
 const JOBS = {
   'daily-reminders': { label: 'Daily reminders', time: '09:30', run: dailyReminders },
   'approval-escalation': { label: 'Approval escalation', time: '10:00', params: { afterDays: 3 }, run: escalations },
   'exit-access': { label: 'Disable login after the last working day', time: '00:15', runAtStart: true, run: exitAccess },
   'review-reminders': { label: 'Weekly review reminders', time: '09:45', params: { weekday: 1 }, run: reviewReminders },
+  greetings: { label: 'Birthday and work-anniversary greetings', time: '09:00', run: greetings },
+  'leave-ledger': { label: 'Leave ledger and monthly credits', time: '00:30', run: leaveLedger },
+  backup: { label: 'Nightly backup', time: '02:00', params: { keep: 14 }, run: scheduledBackup },
+  retention: { label: 'Anonymise records past retention', time: '03:00', enabled: false, run: retentionJob },
 };
 
 /* ───────────── runner ───────────── */
@@ -140,7 +193,7 @@ function nextAt(time, from = new Date()) {
 
 async function ensureJobs() {
   for (const [name, j] of Object.entries(JOBS)) {
-    await ScheduledJob.updateOne({ _id: name }, { $setOnInsert: { _id: name, enabled: true, time: j.time, params: j.params || {}, nextRunAt: j.runAtStart ? new Date() : nextAt(j.time), attempts: 0 } }, { upsert: true });
+    await ScheduledJob.updateOne({ _id: name }, { $setOnInsert: { _id: name, enabled: j.enabled !== false, time: j.time, params: j.params || {}, nextRunAt: j.runAtStart ? new Date() : nextAt(j.time), attempts: 0 } }, { upsert: true });
   }
 }
 
@@ -196,4 +249,4 @@ async function startJobs() {
   setTimeout(beat, 5000).unref();
 }
 
-module.exports = { reviewReminders, JOBS, nextAt, ensureJobs, claim, runClaimed, tick, startJobs, exitAccess, escalations, dailyReminders, systemReq };
+module.exports = { scheduledBackup, retentionJob, greetings, reviewReminders, JOBS, nextAt, ensureJobs, claim, runClaimed, tick, startJobs, exitAccess, escalations, dailyReminders, systemReq };

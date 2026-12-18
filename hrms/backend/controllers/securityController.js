@@ -38,8 +38,8 @@ const BACKUP_COLLECTIONS = ['employees', 'employment_history', 'employee_documen
   'attendance', 'attendance_corrections', 'leave_requests', 'work_logs', 'tasks', 'goals', 'performance_reviews', 'hr_masters',
   'shifts', 'shift_assignments', 'shift_change_requests', 'offices', 'holidays', 'reimbursements', 'announcements', 'announcement_reads',
   'helpdesk_tickets', 'assets', 'asset_history', 'recruitment_jobs', 'candidates', 'interviews', 'offers', 'onboarding',
-  'payroll_runs', 'payroll_entries', 'loans', 'payroll_settings', 'counters', 'access_reviews',
-  'overtime', 'leave_settings', 'leave_delegations', 'leave_year_ends', 'policy_documents', 'policy_acknowledgements', 'review_cycles', 'improvement_plans', 'development_actions', 'report_schedules'];
+  'payroll_runs', 'payroll_entries', 'loans', 'payroll_settings', 'bank_formats', 'salary_exports', 'salary_export_lines', 'counters', 'access_reviews',
+  'overtime', 'leave_settings', 'leave_delegations', 'leave_year_ends', 'leave_ledger', 'document_requests', 'policy_documents', 'policy_acknowledgements', 'review_cycles', 'improvement_plans', 'development_actions', 'report_schedules'];
 const FORMAT = 'buvvas-hrms-backup', VERSION = 1;
 
 async function snapshot(req) {
@@ -60,9 +60,9 @@ async function saveServerBackup(req, label) {
 /* ───────────── settings ───────────── */
 
 const settingsOut = (s, admin) => ({
-  overtimeMinutes: s.overtimeMinutes,
+  overtimeMinutes: s.overtimeMinutes, requireLocation: s.requireLocation !== false,
   ...(admin ? { retentionYears: s.retentionYears, sessionIdleMinutes: s.sessionIdleMinutes, lastBackupAt: s.lastBackupAt || null, lastBackupBy: s.lastBackupBy || '',
-    mfa: { enabled: s.mfa.enabled, emergencyOff: process.env.SECURITY_MFA_OFF === 'true', emailConfigured: emailConfigured(), testPassedAt: s.mfa.testPassedAt || null, testedBy: s.mfa.testedBy || '' } } : {}),
+    mfa: { enabled: s.mfa.enabled, roles: (s.mfa.roles && s.mfa.roles.length) ? [...s.mfa.roles] : ['ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'], emergencyOff: process.env.SECURITY_MFA_OFF === 'true', emailConfigured: emailConfigured(), testPassedAt: s.mfa.testPassedAt || null, testedBy: s.mfa.testedBy || '' } } : {}),
 });
 
 /** GET /api/security/settings (Admin: all; HR: the overtime threshold) */
@@ -72,7 +72,8 @@ exports.getSettings = async (req, res) => ok(res, { item: settingsOut(await getS
 exports.updateSettings = async (req, res) => {
   const s = await getSecurity(), b = req.body || {}, admin = req.role === 'ADMIN', errs = [], changed = [];
   if (b.overtimeMinutes !== undefined) { const v = Number(b.overtimeMinutes); if (!Number.isInteger(v) || v < 0 || v > 240) errs.push(['overtimeMinutes', 'Overtime threshold: 0 to 240 minutes']); else if (v !== s.overtimeMinutes) { s.overtimeMinutes = v; changed.push(`overtime after ${v} minutes`); } }
-  if ((b.retentionYears !== undefined || b.mfaEnabled !== undefined) && !admin) return T.fail(res, 403, 'Only Admin can change retention and sign-in settings.');
+  if (b.requireLocation !== undefined) { if (typeof b.requireLocation !== 'boolean') errs.push(['requireLocation', 'true or false']); else if (b.requireLocation !== (s.requireLocation !== false)) { s.requireLocation = b.requireLocation; changed.push(`location ${b.requireLocation ? 'required' : 'optional'} at check-in and check-out`); } }
+  if ((b.retentionYears !== undefined || b.mfaEnabled !== undefined || b.mfaRoles !== undefined) && !admin) return T.fail(res, 403, 'Only Admin can change retention and sign-in settings.');
   if (b.retentionYears !== undefined) { const v = Number(b.retentionYears); if (!Number.isInteger(v) || v < 3 || v > 10) errs.push(['retentionYears', 'Retention: 3 to 10 years']); else if (v !== s.retentionYears) { s.retentionYears = v; changed.push(`retention ${v} years`); } }
   if (b.mfaEnabled !== undefined) {
     if (typeof b.mfaEnabled !== 'boolean') errs.push(['mfaEnabled', 'true or false']);
@@ -82,6 +83,15 @@ exports.updateSettings = async (req, res) => {
       if (!s.mfa.testPassedAt || Date.now() - s.mfa.testPassedAt.getTime() > 15 * 60 * 1000) return T.fail(res, 409, 'Send yourself a test code and enter it first (valid for 15 minutes). Then turn two-step verification on.');
       s.mfa.enabled = true; s.mfa.enabledAt = new Date(); s.mfa.enabledBy = await S.actorName(req); changed.push('two-step verification on');
     } else if (!b.mfaEnabled && s.mfa.enabled) { s.mfa.enabled = false; changed.push('two-step verification off'); }
+  }
+  if (b.mfaRoles !== undefined) {
+    const ALL = ['ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'];
+    if (!Array.isArray(b.mfaRoles) || b.mfaRoles.some(r => !ALL.includes(r))) errs.push(['mfaRoles', 'Roles: ADMIN, HR, MANAGER, EMPLOYEE']);
+    else if (!b.mfaRoles.length) errs.push(['mfaRoles', 'Choose at least one role, or turn two-step verification off']);
+    else {
+      const next = ALL.filter(r => b.mfaRoles.includes(r)), stored = next.length === ALL.length ? [] : next;
+      if (JSON.stringify(stored) !== JSON.stringify([...(s.mfa.roles || [])])) { s.mfa.roles = stored; changed.push(`two-step for ${stored.length ? next.join(', ') : 'every role'}`); }
+    }
   }
   if (errs.length) return T.bad(res, errs);
   if (!changed.length) return ok(res, { message: 'Nothing changed', item: settingsOut(s, admin) });
@@ -221,6 +231,7 @@ exports.setActive = active => async (req, res) => {
   if (u._id.equals(req.user._id)) return T.fail(res, 409, 'You cannot deactivate your own login.');
   if (!active && u.role === 'ADMIN' && (await User.countDocuments({ role: 'ADMIN', isActive: true })) <= 1) return T.fail(res, 409, 'This is the last active Admin login.');
   if (u.isActive === active) return ok(res, { message: `${u.name} is already ${active ? 'active' : 'deactivated'}` });
+  if (active) { const why = await require('../services/userInvite').loginStaysOff(u._id); if (why) return T.fail(res, 409, why); } // HRM-002
   u.isActive = active; await u.save();
   if (!active) await revokeAllForUser(u._id, 'account deactivated');
   await S.audit(req, 'Access', `${active ? 'Activated' : 'Deactivated'} the login of ${u.name}${active ? '' : ' (signed out everywhere)'}`, u.email);
@@ -243,6 +254,37 @@ async function retentionRows() {
 /** GET /api/security/retention (Admin) */
 exports.retention = async (req, res) => ok(res, { retentionYears: (await getSecurity()).retentionYears, items: await retentionRows() });
 
+/** Backs up one exited employee's record on the server, then removes the personal details (name, ID and history stay). */
+async function anonymiseRecord(req, emp, how = 'after the retention period') {
+  const name = `anonymise-${emp.employeeId}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  fs.writeFileSync(path.join(STORE, name), EJSON.stringify({ employee: await Employee.findById(emp._id).select('+hrNotes').lean() }, { relaxed: false }), { flag: 'wx' });
+  await Employee.updateOne({ _id: emp._id }, { $set: { personal: {}, bank: {}, family: [], emergencyContacts: [], education: [], experience: [], anonymisedAt: new Date() }, $unset: { phone: 1, photo: 1, phoneKey: 1, panHash: 1, aadhaarHash: 1, workEmail: 1 } });
+  await S.audit(req, 'Data', `Anonymised personal details of ${emp.name} ${how} (copy kept on the server: ${name})`, emp.employeeId);
+  return name;
+}
+
+/** HR-130: scheduled retention. Anonymises every exited record whose retention period has ended; each is backed up first. */
+exports.runRetention = async req => {
+  const due = (await retentionRows()).filter(r => r.eligible);
+  let n = 0;
+  for (const r of due) {
+    const emp = await Employee.findOne({ employeeId: r.employeeId, status: 'Exited', anonymisedAt: null }, '_id employeeId name').lean();
+    if (!emp) continue;
+    await anonymiseRecord(req, emp, `automatically after the retention period (kept until ${r.keepUntil})`); n++;
+  }
+  return n ? `Anonymised ${n} exited record(s) past the ${(await getSecurity()).retentionYears}-year retention period` : 'No exited records past the retention period';
+};
+
+/** HR-128: scheduled backup to the server's backup folder; keeps the newest `keep` scheduled backups (manual and pre-restore copies are never deleted). */
+exports.runScheduledBackup = async (req, keep = 14) => {
+  const b = await saveServerBackup(req, 'scheduled'), total = Object.values(b.counts).reduce((a, n) => a + n, 0);
+  const sec = await getSecurity(); sec.lastBackupAt = new Date(); sec.lastBackupBy = 'Scheduler (automatic)'; await sec.save();
+  const old = fs.readdirSync(STORE).filter(f => /^scheduled-.*\.json$/.test(f)).sort().reverse().slice(Math.max(1, keep));
+  for (const f of old) fs.unlinkSync(path.join(STORE, f));
+  await S.audit(req, 'Data', `Scheduled backup ${b.name} (${total} records)${old.length ? `; removed ${old.length} older scheduled backup(s)` : ''}`, 'BACKUP');
+  return `Backup ${b.name}: ${total} records${old.length ? `, ${old.length} older removed` : ''}`;
+};
+
 /** POST /api/security/anonymise/:employeeId (Admin) { confirm: "ANONYMISE" } – only after the retention period; the record is backed up first */
 exports.anonymise = async (req, res) => {
   if ((req.body || {}).confirm !== 'ANONYMISE') return T.bad(res, [['confirm', 'Type ANONYMISE to confirm']]);
@@ -251,10 +293,7 @@ exports.anonymise = async (req, res) => {
   if (!row) return T.fail(res, 409, `${emp.name} has not left the company.`);
   if (row.anonymised) return T.fail(res, 409, `${emp.name} is already anonymised.`);
   if (!row.eligible) return T.fail(res, 409, `${emp.name}'s records must be kept until ${row.keepUntil || 'the exit date is recorded'}.`);
-  const name = `anonymise-${emp.employeeId}-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
-  fs.writeFileSync(path.join(STORE, name), EJSON.stringify({ employee: await Employee.findById(emp._id).select('+hrNotes').lean() }, { relaxed: false }), { flag: 'wx' });
-  await Employee.updateOne({ _id: emp._id }, { $set: { phone: undefined, photo: undefined, personal: {}, bank: {}, family: [], emergencyContacts: [], education: [], experience: [], anonymisedAt: new Date() }, $unset: { phoneKey: 1, panHash: 1, aadhaarHash: 1, workEmail: 1 } });
-  await S.audit(req, 'Data', `Anonymised personal details of ${emp.name} after the retention period (copy kept on the server: ${name})`, emp.employeeId);
+  await anonymiseRecord(req, emp);
   ok(res, { message: `Personal details of ${emp.name} removed. Name, employee ID and employment history are kept.` });
 };
 

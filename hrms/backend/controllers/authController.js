@@ -55,7 +55,7 @@ async function login(req, res, next) {
     if (rule) return res.status(403).json({ success: false, code: 'SIGNIN_RESTRICTED', message: rule });
 
     // Two-step verification: a 6-digit code to the account's email; no session until it is checked
-    if (await mfaRequired()) {
+    if (await mfaRequired(user)) {
       const ch = await createChallenge({ purpose: 'login', user, channel: 'email', to: user.email, destination: maskEmail(user.email), ip: req.ip });
       return res.status(200).json({ success: true, mfaRequired: true, message: `Enter the 6-digit code sent to ${ch.destination}`, challenge: describe(ch) });
     }

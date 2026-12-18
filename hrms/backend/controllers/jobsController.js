@@ -33,6 +33,11 @@ exports.update = async (req, res) => {
     else if (!(Number.isInteger(b.params.afterDays) && b.params.afterDays >= 1 && b.params.afterDays <= 30)) errs.push(['params.afterDays', 'Escalate after 1 to 30 days']);
     else set['params.afterDays'] = b.params.afterDays;
   }
+  if (b.params && b.params.keep !== undefined) {
+    if (name !== 'backup') errs.push(['params', 'This job has no settings']);
+    else if (!(Number.isInteger(b.params.keep) && b.params.keep >= 1 && b.params.keep <= 90)) errs.push(['params.keep', 'Keep 1 to 90 backups']);
+    else set['params.keep'] = b.params.keep;
+  }
   if (errs.length) return T.bad(res, errs);
   if (!Object.keys(set).length) return ok(res, { message: 'Nothing changed' });
   set.updatedByName = await S.actorName(req);

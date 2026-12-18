@@ -22,12 +22,19 @@ const schema = new mongoose.Schema(
       published: { type: Boolean, default: true },
       channels: { type: [String], default: ['Careers page'] },
       publishedAt: Date, unpublishedAt: Date, updatedByName: String,
+      // HR-096 (decided 17 Dec 2026): each posting on another channel (LinkedIn, Naukri, …) as HR recorded it
+      channelLog: [{ _id: false, channel: String, postedOn: String, link: String, by: String, at: Date, removedOn: String, removedBy: String, removedAt: Date, note: String }],
     },
     requisition: {
       raisedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, raisedByEmployee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, raisedByName: String,
       kind: { type: String, enum: ['New position', 'Replacement'] }, justification: { type: String, maxlength: 1000 },
-      decision: { by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, byName: String, at: Date, outcome: String, reason: String },
+      // HR-094 (decided 17 Dec 2026): a replacement names the leaving / exited employee
+      replaces: { employee: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee' }, employeeId: String, name: String },
+      decision: { by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, byName: String, at: Date, outcome: String, reason: String, selfApproved: Boolean },
     },
+    // HR-094 (decided 17 Dec 2026): more openings than approved wait for Admin; history of every decision
+    openingsChange: { to: Number, from: Number, reason: String, requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, requestedByName: String, at: Date },
+    openingsHistory: [{ _id: false, from: Number, to: Number, reason: String, requestedByName: String, outcome: String, byName: String, at: Date, selfApproved: Boolean, note: String }],
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

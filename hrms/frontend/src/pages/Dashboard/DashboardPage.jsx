@@ -18,6 +18,7 @@ import Avatar from '../../components/common/Avatar.jsx';
 import Icon from '../../components/common/Icon.jsx';
 import Button, { MoreLink } from '../../components/common/Button.jsx';
 import { Progress } from '../../components/common/misc.jsx';
+import Celebrations from '../../components/common/Celebrations.jsx';
 import { leaveAct, needsMe } from '../Leave/leaveActions.js';
 import { corrAct } from '../Attendance/AttendancePage.jsx';
 
@@ -34,43 +35,49 @@ function Donut({ st }) {
   );
 }
 
+const COMING = { anniversary: 'award', birthday: 'cake', holiday: 'calendar-days', probation: 'hourglass', exit: 'log-out', joining: 'user-plus' };
+
 export default function DashboardPage() {
   const { db, loading } = useStore();
   const st = (db.dash && db.dash.stats) || null;
-  const people = db.emp.filter(e => e.st !== 'Exited' && inScope(e.name));
-  const depts = Object.entries(people.reduce((m, e) => ({ ...m, [e.dep || '—']: (m[e.dep || '—'] || 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
-  const maxDep = Math.max(1, ...depts.map(d => d[1]));
-  const offices = [...new Set(people.map(e => e.loc).filter(Boolean))];
+  // HR-010: headcount, payroll status and "coming up" are worked out by the server (GET /api/manager/dashboard)
+  const hc = (db.dash && db.dash.headcount) || { total: 0, probation: 0, byDepartment: [], byOffice: [] };
+  const depts = hc.byDepartment.map(d => [d.name, d.count]), maxDep = Math.max(1, ...depts.map(d => d[1]));
+  const offices = hc.byOffice.map(o => o.name).filter(n => n !== '—');
   const approvals = [
     ...db.leaves.filter(needsMe).map(l => ({ k: l.id, n: l.name, t: l.type + (l.mgrOk ? ' · manager approved' : ''), d: `${fmtD(l.from)}${l.to !== l.from ? ' – ' + fmtD(l.to) : ''} · ${l.reason}`, ok: () => leaveAct(l.id, 'Approved'), no: () => leaveAct(l.id, 'Rejected') })),
     ...db.corrections.filter(c => corrStep(c)).map(c => ({ k: c.id, n: c.name, t: 'Attendance fix', d: `${c.type} on ${fmtD(c.date)}`, ok: () => corrAct(c, 'Approved'), no: () => corrAct(c, 'Rejected') }))
   ];
-  const away = db.leaves.filter(l => ['Approved', 'Pending'].includes(l.status) && (l.status === 'Approved' || l.mgrOk) && l.from <= TODAY && l.to >= TODAY && inScope(l.name));
-  const anniv = (db.dash && db.dash.upcomingAnniversaries) || [];
+  // HR-010: counted by the server with the same rule as "To approve" (an older server: the list below)
+  const work = st ? st.teamSize - (st.holiday || 0) - (st.weeklyOff || 0) : 0; // people who should be working today
+  const pend = st && st.pendingApprovals != null ? st.pendingApprovals : approvals.length;
+  // Decided 12 Dec 2026: leave counts as away only once HR has given the final approval
+  const away = db.leaves.filter(l => l.status === 'Approved' && l.from <= TODAY && l.to >= TODAY && inScope(l.name));
+  const coming = (db.dash && db.dash.comingUp) || [], run = db.dash && db.dash.payroll;
   const R = reminders();
   const remind = r => act(() => notificationsApi.remind(r[5], r[6]));
-  const exportIt = () => { downloadCSV('people-overview.csv', [['Measure', 'Value'], ['Headcount', people.length], ['Present today', st ? st.present : ''], ['On leave today', st ? st.onLeave : ''], ['Pending approvals', approvals.length], ...depts.map(([d, n]) => ['Headcount · ' + d, n])]); toast('Downloaded people-overview.csv'); };
+  const exportIt = () => { downloadCSV('people-overview.csv', [['Measure', 'Value'], ['Headcount', hc.total], ['Present today', st ? st.present : ''], ['On leave today', st ? st.onLeave : ''], ['Pending approvals', pend], ...depts.map(([d, n]) => ['Headcount · ' + d, n])]); toast('Downloaded people-overview.csv'); };
 
   return (
     <>
-      <PageHead title="People overview" sub={`${people.length} employee${people.length === 1 ? '' : 's'}${offices.length ? ` across ${offices.join(', ')}` : ''}`}>
+      <PageHead title="People overview" sub={`${hc.total} employee${hc.total === 1 ? '' : 's'}${offices.length ? ` across ${offices.join(', ')}` : ''}`}>
         <Button icon="download" onClick={exportIt}>Export</Button>
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <Kpi n={0} label="Headcount" value={String(people.length)} delta={`${people.filter(e => e.st === 'Probation').length} on probation`} good icon="users" note="" />
-        <Kpi n={1} label="Present today" value={st ? String(st.present) : '—'} delta={st && st.teamSize ? `${Math.round(st.present / st.teamSize * 100)}%` : '—'} good icon="user-check" note="attendance" />
+        <Kpi n={0} label="Headcount" value={String(hc.total)} delta={`${hc.probation} on probation`} good icon="users" note="" />
+        <Kpi n={1} label="Present today" value={st ? String(st.present) : '—'} delta={st && work ? `${Math.round(st.present / work * 100)}% of those working today` : '—'} good icon="user-check" note="attendance" />
         <Kpi n={2} label="On leave today" value={st ? String(st.onLeave) : '—'} delta={st ? `${st.notMarked} not in yet` : '—'} good={!st || !st.notMarked} icon="plane" note="" />
-        <Kpi n={3} label="Pending approvals" value={String(approvals.length)} delta={approvals.length ? 'needs action' : 'all clear'} good={!approvals.length} icon="inbox" note="" />
+        <Kpi n={3} label="Pending approvals" value={String(pend)} delta={pend ? 'needs action' : 'all clear'} good={!pend} icon="inbox" note="" />
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
-        <Card title="Attendance today" sub={st ? `${st.late} late check-in${st.late === 1 ? '' : 's'} · from the attendance records` : ''} action={<MoreLink to="hr-attendance">Details</MoreLink>}>{st ? <Donut st={st} /> : <div className="text-[12.5px] text-muted">{loading ? 'Loading…' : 'No attendance summary available.'}</div>}</Card>
+        <Card title="Attendance today" sub={st ? `${st.late} late check-in${st.late === 1 ? '' : 's'}${st.holiday || st.weeklyOff ? ` · ${(st.holiday || 0) + (st.weeklyOff || 0)} on a holiday or weekly off` : ''} · from the attendance records` : ''} action={<MoreLink to="hr-attendance">Details</MoreLink>}>{st ? <Donut st={st} /> : <div className="text-[12.5px] text-muted">{loading ? 'Loading…' : 'No attendance summary available.'}</div>}</Card>
         <Card title="Headcount by department" action={<MoreLink to="hr-org">Org chart</MoreLink>}>
           <div className="flex flex-col gap-3">{depts.length ? depts.slice(0, 6).map(([d, n]) => <div key={d}><div className="flex justify-between text-[12.5px] mb-1"><span className="font-semibold">{d}</span><span className="num text-muted">{n}</span></div><Progress pct={n / maxDep * 100} /></div>) : <div className="text-[12.5px] text-muted">No employees yet.</div>}</div>
         </Card>
         {isHR() ? <Card title="Payroll" action={<MoreLink to="hr-payroll">Open payroll</MoreLink>}>
-          {(() => { const run = db.payruns.slice().sort((a, b) => b.ym.localeCompare(a.ym))[0]; return run ? <div className="text-[12.5px]"><div className="font-display text-[17px] font-semibold num">{inr((run.tot || {}).net || 0)}</div><div className="text-muted">Net pay · {fmtMY(run.ym)} · {(run.tot || {}).n || 0} employees</div><div className="mt-2"><Pill tone={run.step >= 5 ? 'good' : 'warn'}>{run.step >= 5 ? 'Salaries paid' : `Next: ${PAY_STEPS[run.step][0].toLowerCase()}`}</Pill></div>{run.excluded && run.excluded.length ? <div className="text-[11.5px] x-warn mt-2">{run.excluded.length} employee(s) left out: no salary information</div> : null}</div>
-              : <div className="text-[12.5px] text-muted">No payroll run yet.</div>; })()}
+          {run ? <div className="text-[12.5px]" data-dash-payroll=""><div className="font-display text-[17px] font-semibold num">{inr(run.net || 0)}</div><div className="text-muted">Net pay · {fmtMY(run.month)} · {run.employees || 0} employees</div><div className="mt-2"><Pill tone={run.step >= 5 ? 'good' : 'warn'}>{run.step >= 5 ? 'Salaries paid' : `Next: ${PAY_STEPS[run.step][0].toLowerCase()}`}</Pill></div>{run.excluded ? <div className="text-[11.5px] x-warn mt-2">{run.excluded} employee(s) left out: no salary information</div> : null}</div>
+            : <div className="text-[12.5px] text-muted">No payroll run yet.</div>}
         </Card> : null}
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
@@ -79,7 +86,8 @@ export default function DashboardPage() {
         </Card>
         <div className="flex flex-col gap-3">
           <Card title="Away today"><div className="flex flex-col gap-2.5">{away.length ? away.map(l => <div key={l.id} className="flex items-center gap-3"><Avatar name={l.name} className="w-7 h-7 text-[10px]" /><div className="text-[12.5px]"><div className="font-semibold">{l.name}</div><div className="text-[11.5px] text-muted">{`${l.type}${l.halfDay ? ' (half day)' : ''}${l.to > TODAY ? ` · back ${fmtD(addDays(l.to, 1))}` : ''}`}</div></div></div>) : <div className="text-[12.5px] text-muted">Nobody is on leave today.</div>}</div></Card>
-          <Card title="Coming up" sub="Work anniversaries in the next 30 days"><div className="flex flex-col gap-2.5 text-[12.5px]">{anniv.length ? null : <div className="text-muted">Nothing in the next 30 days.</div>}{anniv.map(x => ['award', `${x.name} · ${x.years} year${x.years === 1 ? '' : 's'}`, `${dowOf(x.date)} ${fmtD(x.date)}`]).map(([ic, a, b]) => <div key={a} className="flex items-center gap-3"><span className="w-7 h-7 rounded-[8px] grid place-items-center bg-acc/10 text-acc"><Icon name={ic} className="w-3.5 h-3.5" /></span><span className="flex-1 font-semibold">{a}</span><span className="text-muted text-[11.5px]">{b}</span></div>)}</div></Card>
+          <Celebrations />
+          <Card title="Coming up" sub="The next 30 days"><div className="flex flex-col gap-2.5 text-[12.5px]" data-coming="">{coming.length ? null : <div className="text-muted">Nothing in the next 30 days.</div>}{coming.slice(0, 10).map((x, i) => <div key={i} className="flex items-center gap-3"><span className="w-7 h-7 rounded-[8px] grid place-items-center bg-acc/10 text-acc"><Icon name={COMING[x.kind] || 'calendar'} className="w-3.5 h-3.5" /></span><span className="flex-1 min-w-0"><span className="block font-semibold">{x.name || x.text}</span>{x.name ? <span className="block text-[11.5px] text-muted">{x.kind === 'anniversary' ? `Work anniversary · ${x.text}` : x.text}</span> : null}</span><span className="text-muted text-[11.5px] whitespace-nowrap">{`${dowOf(x.date)} ${fmtD(x.date)}`}</span></div>)}{coming.length > 10 ? <div className="text-[11.5px] text-muted">{`and ${coming.length - 10} more`}</div> : null}</div></Card>
         </div>
       </div>
       <div className="mt-3">

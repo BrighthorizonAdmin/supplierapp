@@ -14,6 +14,7 @@ reports.delete('/schedules/:id', a(R.stop));
 reports.post('/schedules/:id/run', a(R.runNow));
 reports.get('/attendance-trend', a(R.attendanceTrend));
 reports.get('/kpis', a(R.kpis));
+reports.get('/:key.json', a(R.rows));   // HR-117: rows for the page
 reports.get('/:key.csv', a(R.download));
 
 module.exports = { reports };

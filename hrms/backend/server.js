@@ -39,7 +39,7 @@ try { require('./utils/fieldCrypto').assertKey(); } catch (err) {
 app.disable('x-powered-by');
 // Employee records (family rows, photo) need more room than the login requests
 const jsonSmall = express.json({ limit: '10kb' }), jsonLarge = express.json({ limit: '200kb' });
-app.use((req, res, next) => (req.path.startsWith('/api/employees') ? jsonLarge : jsonSmall)(req, res, next));
+app.use((req, res, next) => (req.path.startsWith('/api/employees') || req.path === '/api/biometric/push' ? jsonLarge : jsonSmall)(req, res, next)); // HR-048: a device may send up to 1000 punches
 app.use(cookieParser());
 
 // CORS is only needed when the React app calls the API from another origin.
@@ -63,10 +63,12 @@ app.use('/api/protected', testRoutes);
 app.use('/api/employees', employeeRoutes.employees);
 app.use('/api/documents', employeeRoutes.documents);
 app.use('/api/audit-logs', employeeRoutes.auditLogs);
+app.use('/api/document-requests', employeeRoutes.documentRequests);
 app.use('/api/policies', employeeRoutes.policies);
 app.use('/api/corrections', employeeRoutes.corrections);
 app.use('/api/exits', employeeRoutes.exits);
 app.use('/api/manager', managerRoutes.manager);
+app.use('/api/me', managerRoutes.self); // HR-013: My workspace in one call
 app.use('/api/leaves', managerRoutes.leaves);
 app.use('/api/attendance', managerRoutes.attendance);
 app.use('/api/worklogs', managerRoutes.worklogs);
@@ -75,6 +77,7 @@ app.use('/api/shifts', scheduleRoutes.shifts);
 app.use('/api/claims', require('./routes/claimRoutes').claims); // reimbursements (HR-089)
 app.use('/api/onboarding', require('./routes/onboardingRoutes').onboarding); // joiners (HR-035)
 app.use('/api/assets', require('./routes/assetRoutes').assets); // asset register (HR-113)
+app.use('/api/biometric', require('./routes/biometricRoutes').biometric); // biometric devices and punches (HR-048)
 app.use('/api/performance', managerRoutes.performance); // goals, reviews, improvement plans (HR-037/038/039)
 app.use('/api/reports', require('./routes/reportRoutes').reports); // HR reports, KPIs, scheduled report emails (HR-117/118/119)
 app.use('/api/holidays', scheduleRoutes.holidays);
@@ -87,6 +90,7 @@ app.use('/api/security', securityRoutes.security);
 app.use('/api/access', accessRoutes.access);
 app.use('/api/notifications', notificationRoutes.notifications);
 app.use('/api/public', require('./routes/publicRoutes').pub); // careers page (no sign-in)
+app.use('/api/tax', require('./routes/taxRoutes').tax); // income tax declarations, proofs, rules (HR-084)
 app.use('/api', (req, res) => res.status(404).json({ success: false, message: 'Route not found' }));
 
 // The React app (built with `npm run build` in ../frontend) is served at http://localhost:5000/.
@@ -125,6 +129,8 @@ app.use((err, req, res, next) => {
 });
 
 connectDB().then(() => {
+  // HR-089: the duplicate-bill index covers every live claim status (replaces the older index once; claims are not changed)
+  require('./models/Reimbursement').ensureBillIndex().catch(e => console.error('[claims] index check failed:', e.message));
   // scheduled reminders, escalations and exit access (services/jobs.js)
   require('./services/jobs').startJobs().catch(e => console.error('[jobs] could not start:', e.message));
   // scheduled report emails: due schedules are claimed atomically (nextRunAt), so a restart or a second server never sends twice

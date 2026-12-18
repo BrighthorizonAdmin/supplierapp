@@ -17,10 +17,14 @@ import Icon from '../../components/common/Icon.jsx';
 import Avatar, { PersonCell } from '../../components/common/Avatar.jsx';
 import Button, { IconButton } from '../../components/common/Button.jsx';
 import { RejNote, StatRow } from '../../components/common/misc.jsx';
-import { CandidateModal, JobModal, ReqModal, InterviewModal, OfferModal } from '../../components/modals/RecruitModals.jsx';
+import { CandidateModal, JobModal, ReqModal, InterviewModal, OfferModal, ReviseOfferModal } from '../../components/modals/RecruitModals.jsx';
 import { navigate } from '../../utils/nav.js';
-import { act } from '../../utils/act.js';
+import { act, submit } from '../../utils/act.js';
 import { recruitmentApi } from '../../api/services.js';
+import RejectModal from '../../components/modals/RejectModal.jsx';
+import Modal, { FieldGrid } from '../../components/common/Modal.jsx';
+import Field from '../../components/common/Field.jsx';
+import { reload } from '../../store/sync.js';
 import { inr } from '../../utils/format.js';
 
 const view = id => navigate(`/hr-recruit/candidates/${id}`);
@@ -31,7 +35,7 @@ function CandCard({ c }) {
     <button type="button" draggable={isHR()} onDragStart={ev => { ev.dataTransfer.setData('text/cand', c.id); ev.dataTransfer.effectAllowed = 'move'; }} data-cand={c.id}
       className={`w-full text-left panel !rounded-[10px] p-3 hover:ring-2 hover:ring-acc/40 ${isHR() ? 'cursor-grab active:cursor-grabbing' : ''}`} onClick={() => view(c.id)}>
       <div className="flex items-center gap-2"><Avatar name={c.name} className="w-7 h-7 text-[10px]" /><div className="min-w-0"><div className="text-[12.5px] font-semibold truncate">{c.name}</div><div className="text-[11px] text-muted truncate">{jobOf(c.job).title}</div></div></div>
-      <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-muted"><span>{c.exp} yrs · {lk(c.ctc)}</span>{iv ? <span className={`${iv.date < TODAY ? 'x-bad' : 'x-warn'} font-medium`}>{iv.date < TODAY ? 'Feedback due' : fmtD(iv.date)}</span> : <span>{c.src}</span>}</div>
+      <div className="flex items-center justify-between gap-2 mt-2 text-[11px] text-muted"><span>{c.exp} yrs · {lk(c.ctc)}</span>{c.ready && c.stage === 'Interview' ? <span className="x-good font-medium">Ready for offer</span> : iv ? <span className={`${iv.date < TODAY ? 'x-bad' : 'x-warn'} font-medium`}>{iv.date < TODAY ? 'Feedback due' : fmtD(iv.date)}</span> : <span>{c.src}</span>}</div>
     </button>
   );
 }
@@ -66,6 +70,7 @@ export default function RecruitmentPage() {
   const open = jobs.filter(j => j.status === 'Open');
   // 5.x layer: manpower requisitions
   // requisitions this person may see (the server sends a manager only theirs), waiting ones first
+  const moreOpen = db.jobs.filter(j => j.openChange); // HR-094: increases in openings waiting for Admin
   const rq = db.jobs.filter(j => j.reqBy).sort((a, b) => (a.status !== 'Pending approval') - (b.status !== 'Pending approval') || String(b.posted).localeCompare(String(a.posted)));
   const st = db.recStats || {};
   const [sp, setSp] = useSearchParams();
@@ -77,7 +82,7 @@ export default function RecruitmentPage() {
   return (
     <>
       <PageHead title="Recruitment" sub={isHR() ? 'Job openings, candidates, interviews and offers. Hired candidates are then added under Employees.' : 'Openings where you are the hiring manager. Add interview feedback from the candidate card.'}>
-        {isHR() ? <Button icon="briefcase" onClick={() => openModal(<JobModal />)}>New opening</Button> : null}
+        {isHR() ? <Button icon="briefcase" onClick={() => openModal(<ReqModal />)}>New opening (requisition)</Button> : null}
         {isHR() ? <Button kind="p" icon="user-plus" onClick={() => openModal(<CandidateModal />)}>Add candidate</Button> : null}
       </PageHead>
       <StatRow items={[
@@ -108,11 +113,13 @@ export default function RecruitmentPage() {
       </Card>
       <div className="grid lg:grid-cols-[1.4fr_1fr] gap-3 mt-3 items-start">
         <Card title="Openings" flush>
-          {jobs.length ? <Table cols={['Role', { t: 'Openings' }, { t: 'In process' }, 'Hiring manager', 'Posted', 'Status', '']}>
+          {jobs.length ? <Table cols={['Role', { t: 'Openings' }, { t: 'In process' }, { t: 'By stage' }, 'Hiring manager', 'Posted', 'Status', '']}>
             {jobs.map(j => { const n = j.inProcess ?? db.cands.filter(c => c.job === j.id && !['Hired', 'Rejected'].includes(c.stage)).length; return (
-              <tr key={j.id}>
+              <tr key={j.id} data-opening={j.id}>
                 <Td><div className="font-semibold">{j.title}</div><div className="text-[11.5px] text-muted">{j.dep} · {j.loc} · {j.band}</div></Td>
                 <Td className="num text-center">{j.open}</Td><Td className="num text-center">{n}</Td>
+                {/* HR-101: candidates per stage for this opening (server counts) */}
+                <Td className="whitespace-nowrap">{j.stages ? <span className="inline-flex gap-1" data-opening-stages>{[...REC_STAGES, 'Rejected'].map(s => <span key={s} title={`${s}: ${j.stages[s] || 0}`} className={`num text-[11px] px-1.5 py-0.5 rounded-[6px] ${j.stages[s] ? `t-${REC_TONE[s] || 'neu'}` : 'text-muted'}`}>{`${s.slice(0, 3)} ${j.stages[s] || 0}`}</span>)}</span> : ''}</Td>
                 <Td><PersonCell name={j.mgr} /></Td><Td className="num text-muted whitespace-nowrap">{fmtD(j.posted)}</Td>
                 <Td><Pill tone={j.status === 'Open' ? 'good' : j.status === 'On hold' ? 'warn' : 'neu'}>{j.status}</Pill></Td>
                 <Td>{isHR() ? <IconButton icon="pencil" label={'Edit ' + j.title} onClick={() => openModal(<JobModal id={j.id} />)} /> : null}</Td>
@@ -133,12 +140,14 @@ export default function RecruitmentPage() {
           {rq.length ? <Table cols={['Role', { t: 'Openings' }, 'Type', 'Raised by', 'Justification', 'Status', '']}>
             {rq.map(j => <tr key={j.id}>
               <Td><div className="font-semibold">{j.title}</div><div className="text-[11.5px] text-muted">{j.dep} · {j.loc} · {j.band || ''}</div></Td>
-              <Td className="num text-center">{j.open}</Td><Td>{j.kind || 'New position'}</Td><Td><PersonCell name={j.reqBy} /></Td>
+              <Td className="num text-center">{j.open}</Td><Td>{j.kind || 'New position'}{j.replaces ? <div className="text-[11px] text-muted" data-replaces>for {j.replaces.name} ({j.replaces.employeeId})</div> : null}</Td><Td><PersonCell name={j.reqBy} /></Td>
               <Td><span className="text-muted">{j.just || ''}</span></Td>
-              <Td><Pill tone={ST_TONE[j.status] || 'neu'}>{j.status}</Pill><RejNote reason={j.rejReason} /></Td>
+              <Td><Pill tone={ST_TONE[j.status] || 'neu'}>{j.status}</Pill>{j.selfApproved ? <div className="text-[11px] x-warn" data-self-approved>Self-approved by {j.decidedBy}</div> : null}<RejNote reason={j.rejReason} /></Td>
               <Td>{j.status === 'Pending approval' && role === 'admin' ? <div className="flex gap-1.5"><Button kind="s !h-7" icon="check" onClick={() => reqAct(j.id, 'approve')}>Approve</Button><IconButton icon="x" label="Reject" onClick={() => reqAct(j.id, 'reject')} /></div> : j.status === 'Pending approval' ? <span className="text-[11px] text-muted">Waiting for Admin</span> : null}</Td>
             </tr>)}
           </Table> : <EmptyRow>No requisitions.</EmptyRow>}
+          {moreOpen.length ? <div className="border-t border-line px-4 py-3" data-openings-changes><div className="text-[12.5px] font-semibold mb-1.5">More openings waiting for Admin</div>{moreOpen.map(j => <div key={j.id} className="flex flex-wrap items-center gap-2 py-1 text-[12.5px]" data-openings-change={j.id}><span className="flex-1"><b>{j.title}</b>: {j.openChange.from} → {j.openChange.to} openings · {j.openChange.reason} <span className="text-muted">({j.openChange.by})</span></span>
+            {role === 'admin' ? <><Button kind="s !h-7" icon="check" onClick={() => act(() => recruitmentApi.decideOpenings(j.id, 'approve'), { reload: ['recruitment'] })}>Approve</Button><IconButton icon="x" label={`Reject more openings for ${j.title}`} onClick={() => openModal(<RejectModal title={`Keep ${j.title} at ${j.openChange.from} openings`} submit="Reject increase" onReject={note => recruitmentApi.decideOpenings(j.id, 'reject', note).then(async r => { await reload('recruitment'); return r.message; })} />)} /></> : <span className="text-[11px] text-muted">Waiting for Admin</span>}</div>)}</div> : null}
         </Card>
       </div>
       </>}
@@ -153,25 +162,26 @@ function OffersTab({ offers, ready }) {
   const sum = s => offers.filter(c => c.offer.status === s).length;
   return (
     <>
-      <StatRow items={[['Waiting for an answer', sum('Sent')], ['Accepted', sum('Accepted')], ['Declined', sum('Declined')], ['Ready for an offer', ready.length, 'Interviewed candidates']]} />
+      <StatRow items={[['Waiting for an answer', sum('Sent')], ['Accepted', sum('Accepted')], ['Declined', sum('Declined')], ['Ready for an offer', ready.filter(c => c.ready).length, `${ready.length} in the interview stage`]]} />
       <Card title="Offers" flush>
         {list.length ? <Table cols={['Candidate', 'Role', { t: 'Annual CTC', r: 1 }, 'Joining', 'Status', '']}>{list.map(c => { const j = jobOf(c.job); return (
           <tr key={c.id} className="hover:bg-ink/[.02] cursor-pointer" onClick={() => view(c.id)}>
             <Td><PersonCell name={c.name} /></Td><Td><div>{j.title}</div><div className="text-[11.5px] text-muted">{j.dep} · {j.loc}</div></Td>
-            <Td className="num text-right">{inr(c.offer.ctc)}</Td><Td className="num whitespace-nowrap">{fmtD(c.offer.doj)}</Td>
+            <Td className="num text-right">{inr(c.offer.ctc)}{c.offer.revisions && c.offer.revisions.length ? <div className="text-[11px] text-muted" title={c.offer.revisions.map(v => `${inr(v.ctc)}, ${v.joiningDate}: ${v.reason}`).join('\n')}>{`revised ${c.offer.revisions.length}×`}</div> : null}</Td><Td className={`num whitespace-nowrap ${c.offer.status === 'Sent' && c.offer.doj < TODAY ? 'x-bad' : ''}`}>{fmtD(c.offer.doj)}{c.offer.status === 'Sent' && c.offer.doj < TODAY ? <div className="text-[11px]">date passed: revise</div> : null}</Td>
             <Td><Pill tone={TONE[c.offer.status] || 'neu'}>{c.offer.status}</Pill></Td>
             <Td className="text-right whitespace-nowrap" onClick={ev => ev.stopPropagation()}><span className="inline-flex gap-1.5">
               <Button kind="s !h-7" icon="file-text" onClick={() => offerLetter(c.id)}>Letter</Button>
+              {c.offer.status === 'Sent' && c.stage === 'Offer' ? <Button kind="s !h-7" icon="pencil" onClick={() => openModal(<ReviseOfferModal id={c.id} />)}>Revise</Button> : null}
               {c.offer.status === 'Sent' && c.stage === 'Offer' ? <Button kind="s !h-7" icon="link" onClick={() => act(() => recruitmentApi.offerLink(c.id)).then(r => { if (r && r.token) { const url = `${location.origin}${location.pathname}#/offer/${r.token}`; navigator.clipboard.writeText(url).then(() => toast(`Accept link copied. Valid until ${fmtD(r.expires)}; earlier links stop working.`)).catch(() => window.prompt('Copy the accept link', url)); } })}>Accept link</Button> : null}
               {c.onboardingId ? <Button kind="s !h-7" icon="user-plus" onClick={() => navigate('/hr-onboard')}>{c.onboardingId}</Button> : null}
               {c.offer.status === 'Sent' && c.stage === 'Offer' ? <><Button kind="s !h-7" icon="x" onClick={() => candDecline(c.id)}>Declined</Button><Button kind="p !h-7" icon="check" onClick={() => candAccept(c.id)}>Accepted</Button></> : null}
             </span></Td>
           </tr>); })}</Table> : <EmptyRow>No offers made yet.</EmptyRow>}
       </Card>
-      <div className="mt-3"><Card title="Ready for an offer" sub="Candidates in the interview stage" flush>
-        {ready.length ? <Table cols={['Candidate', 'Role', 'Interviews', { t: 'Expected CTC', r: 1 }, '']}>{ready.map(c => (
-          <tr key={c.id}><Td><PersonCell name={c.name} /></Td><Td>{jobOf(c.job).title}</Td>
-            <Td>{c.interviews.filter(i => i.rating).length} of {c.interviews.length} with feedback</Td><Td className="num text-right">{c.ctc ? inr(c.ctc) : '—'}</Td>
+      <div className="mt-3"><Card title="Ready for an offer" sub="Candidates in the interview stage; those an interviewer cleared ('move forward') first" flush>
+        {ready.length ? <Table cols={['Candidate', 'Role', 'Interviews', { t: 'Expected CTC', r: 1 }, '']}>{ready.slice().sort((a, b) => b.ready - a.ready).map(c => (
+          <tr key={c.id} data-ready-row={c.id}><Td><PersonCell name={c.name} />{c.ready ? <div className="mt-0.5"><Pill tone="good">{`Ready for offer${c.readyBy ? ' · ' + c.readyBy : ''}`}</Pill></div> : null}</Td><Td>{jobOf(c.job).title}</Td>
+            <Td>{c.interviews.filter(i => i.rating).length} of {c.interviews.filter(i => i.status !== 'Cancelled').length} with feedback</Td><Td className="num text-right">{c.ctc ? inr(c.ctc) : '—'}</Td>
             <Td className="text-right"><Button kind="p !h-7" icon="file-pen-line" onClick={() => openModal(<OfferModal id={c.id} />)}>Make offer</Button></Td></tr>
         ))}</Table> : <EmptyRow>Nobody in the interview stage.</EmptyRow>}
       </Card></div>
@@ -181,12 +191,13 @@ function OffersTab({ offers, ready }) {
 
 // Job posts: the text to share for each opening, and opening or closing the post
 const CHANNELS = ['Careers page', 'LinkedIn', 'Naukri', 'Indeed', 'Referral', 'Campus'];
-const postText = j => [`We're hiring: ${j.title}`, `${j.dep} · ${j.loc}`, `${j.open} opening${j.open === 1 ? '' : 's'}${j.band ? ` · ${j.band}` : ''}`, ...(j.desc ? ['', j.desc] : []), '', j.onCareers ? `Apply online: ${location.origin}${location.pathname}#/careers` : 'Interested? Send your resume to our HR team with the role in the subject line.'].join('\n');
+const postText = j => [`We're hiring: ${j.title}`, `${j.dep} · ${j.loc}`, `${j.open} opening${j.open === 1 ? '' : 's'}`, ...(j.desc ? ['', j.desc] : []), '', j.onCareers ? `Apply online: ${location.origin}${location.pathname}#/careers` : 'Interested? Send your resume to our HR team with the role in the subject line.'].join('\n');
 function JobPostsTab({ jobs }) {
   const copy = j => navigator.clipboard.writeText(postText(j)).then(() => toast('Job post copied')).catch(() => toast('Could not copy: select the text and copy it'));
   const setStatus = (j, status) => act(() => recruitmentApi.updateJob(j.id, { status }), { reload: ['recruitment'] });
   const setPost = (j, body) => act(() => recruitmentApi.updatePost(j.id, body), { reload: ['recruitment'] });
-  const toggleChannel = (j, c) => { const ch = new Set(j.post.channels || []); ch.has(c) ? ch.delete(c) : ch.add(c); setPost(j, c === 'Careers page' ? { published: ch.has(c) } : { channels: CHANNELS.filter(x => ch.has(x)) }); };
+  // HR-096: the careers page is published here; other channels are recorded with their date and link
+  const toggleCareers = j => setPost(j, { published: !(j.post.channels || []).includes('Careers page') });
   const careers = `${location.origin}${location.pathname}#/careers`;
   const head = <div className="flex flex-wrap items-center gap-2 mb-3 rounded-[10px] t-info p-3 text-[12.5px]"><Icon name="globe" className="w-4 h-4" /><span className="flex-1">Open roles show on the public careers page, where people can apply without signing in.</span>
     <Button kind="s !h-7" icon="copy" onClick={() => navigator.clipboard.writeText(careers).then(() => toast('Careers page link copied'))}>Copy link</Button><a className="btn btn-s !h-7" href="#/careers" target="_blank" rel="noopener"><Icon name="external-link" />Open careers page</a></div>;
@@ -194,7 +205,9 @@ function JobPostsTab({ jobs }) {
     <Card key={j.id} title={j.title} sub={`${j.dep} · ${j.loc}`} action={<Pill tone={j.status === 'Open' ? 'good' : j.status === 'On hold' ? 'warn' : 'neu'}>{j.status}</Pill>}>
       <pre className="whitespace-pre-wrap font-body text-[12.5px] rounded-[10px] bg-[rgb(var(--fill))] p-3" data-post={j.id}>{postText(j)}</pre>
       <div className="text-[11.5px] text-muted mt-2">Posted {fmtD(j.posted)} · hiring manager {j.mgr} · {j.onCareers ? <span className="x-good font-semibold">on the careers page</span> : 'not on the careers page'}</div>
-      <div className="flex flex-wrap gap-1.5 mt-2" aria-label="Channels">{CHANNELS.map(c => <label key={c} className="inline-flex items-center gap-1 text-[11.5px] rounded-[8px] bg-[rgb(var(--fill))] px-2 py-1"><input type="checkbox" checked={(j.post.channels || []).includes(c)} onChange={() => toggleChannel(j, c)} data-channel={c} />{c}</label>)}</div>
+      <label className="inline-flex items-center gap-1.5 text-[12px] mt-2"><input type="checkbox" checked={(j.post.channels || []).includes('Careers page')} onChange={() => toggleCareers(j)} data-channel="Careers page" />Published on the careers page{j.desc ? null : <span className="text-muted">(add a description first)</span>}</label>
+      <ul className="mt-2 text-[11.5px] flex flex-col gap-1" data-channel-log={j.id}>{(j.post.channelLog || []).map((x, i) => <li key={i} className="flex flex-wrap items-center gap-1.5"><b>{x.channel}</b><span className="text-muted">posted {fmtD(x.postedOn)} by {x.by}</span>{/^https:/.test(x.link) ? <a className="text-acc underline" href={x.link} target="_blank" rel="noopener noreferrer">link</a> : <span className="text-muted">{x.link}</span>}{x.removedOn ? <Pill tone="neu">taken down {fmtD(x.removedOn)}</Pill> : <><Pill tone={j.status === 'Open' ? 'good' : 'warn'}>{j.status === 'Open' ? 'live' : 'still live'}</Pill><button type="button" className="text-acc underline" onClick={() => openModal(<ChannelDownModal j={j} channel={x.channel} posted={x.postedOn} />)}>Taken down</button></>}</li>)}</ul>
+      {['Open', 'On hold'].includes(j.status) ? <button type="button" className="text-[11.5px] text-acc underline mt-1" onClick={() => openModal(<ChannelPostModal j={j} />)}>Record posting (LinkedIn, Naukri, …)</button> : null}
       <div className="flex flex-wrap gap-1.5 mt-3">
         <Button kind="s !h-7" icon="copy" onClick={() => copy(j)}>Copy post</Button>
         <Button kind="s !h-7" icon="pencil" onClick={() => openModal(<JobModal id={j.id} />)}>Edit</Button>
@@ -204,6 +217,25 @@ function JobPostsTab({ jobs }) {
       </div>
     </Card>
   ))}</div></> : <Card><EmptyRow>No openings yet. Add one with “New opening”.</EmptyRow></Card>;
+}
+
+// HR-096: a posting on another channel, recorded by HR (no automatic posting)
+function ChannelPostModal({ j }) {
+  const live = new Set((j.post.channelLog || []).filter(x => !x.removedOn).map(x => x.channel)), opts = CHANNELS.filter(c => c !== 'Careers page' && !live.has(c));
+  const onSubmit = d => submit(() => recruitmentApi.recordChannel(j.id, { channel: d.channel, postedOn: d.postedOn, link: d.link }), { reload: ['recruitment'] });
+  return (
+    <Modal title={`Record a posting · ${j.title}`} sub="Where the job was posted, when, and the link to the post (or its reference)." submit="Record posting" onSubmit={onSubmit}>
+      <FieldGrid><Field name="channel" label="Channel" type="select" options={opts} /><Field name="postedOn" label="Posted on" type="date" req value={TODAY} /><Field name="link" label="Link to the post (https://…) or reference" req span /></FieldGrid>
+    </Modal>
+  );
+}
+function ChannelDownModal({ j, channel, posted }) {
+  const onSubmit = d => submit(() => recruitmentApi.removeChannel(j.id, channel, { removedOn: d.removedOn, note: d.note }), { reload: ['recruitment'] });
+  return (
+    <Modal title={`Taken down from ${channel} · ${j.title}`} sub={`Posted on ${fmtD(posted)}.`} submit="Record" onSubmit={onSubmit}>
+      <FieldGrid><Field name="removedOn" label="Taken down on" type="date" req value={TODAY} /><Field name="note" label="Note (optional)" span /></FieldGrid>
+    </Modal>
+  );
 }
 
 // Candidates: everyone who applied, searchable, by opening and stage

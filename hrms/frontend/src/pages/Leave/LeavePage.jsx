@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useStore } from '../../store/store.js';
-import { isHR, inScope, leaveBal, leaveLiability, lvDays, empByName, noManager } from '../../utils/hr.js';
-import { TODAY, LV_ST, LEAVE_TYPES } from '../../data/constants.js';
+import { isHR, inScope, leaveTypes, leaveBal, leaveLiability, lvDays, empByName, noManager } from '../../utils/hr.js';
+import { TODAY, LV_ST } from '../../data/constants.js';
 import { addDays, fmtD, fmtDY, inr } from '../../utils/format.js';
 import { openModal, toast, useUiKey } from '../../utils/ui.js';
 import { saveResponse } from '../../utils/docs.js';
@@ -18,7 +18,7 @@ import Icon from '../../components/common/Icon.jsx';
 import Button, { IconButton } from '../../components/common/Button.jsx';
 import SearchBox, { matches } from '../../components/common/SearchBox.jsx';
 import { Progress, RejNote } from '../../components/common/misc.jsx';
-import { ApplyLeaveModal, EditLeaveModal, LeavePolicyModal, DelegateModal, YearEndModal } from '../../components/modals/LeaveModals.jsx';
+import { ApplyLeaveModal, RecordLeaveModal, EditLeaveModal, LeavePolicyModal, LeaveLedgerModal, DelegateModal, YearEndModal } from '../../components/modals/LeaveModals.jsx';
 import { leaveAct, lvRange, needsMe, canApproveAny } from './leaveActions.js';
 
 // My leave balance: one tile per leave type (remaining of entitlement, with days used).
@@ -38,10 +38,12 @@ function BalanceTiles({ name }) {
 }
 
 function Actions({ l, me }) {
-  if (l.status === 'Pending' && l.name === me) return <div className="flex gap-1.5"><Button kind="s !h-7" icon="pencil" onClick={() => openModal(<EditLeaveModal id={l.id} />)}>Edit</Button><button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Withdraw</button></div>;
+  // HR-058: dates can be changed only before the manager's step; after it the request can still be withdrawn
+  if (l.status === 'Pending' && l.name === me) return <div className="flex gap-1.5">{l.srv === 'Pending' ? <Button kind="s !h-7" icon="pencil" onClick={() => openModal(<EditLeaveModal id={l.id} />)}>Edit</Button> : null}<button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Withdraw</button></div>;
   if (needsMe(l)) return <div className="flex gap-1.5"><Button kind="s !h-7" icon="check" onClick={() => leaveAct(l.id, 'Approved')}>Approve</Button><button type="button" className="icon-btn" aria-label="Reject" onClick={() => leaveAct(l.id, 'Rejected')}><Icon name="x" /></button></div>;
-  // approved leave is cancelled by HR or Admin for someone else (POST /api/leaves/:id/hr-cancel); nobody cancels their own approved leave
-  if (l.status === 'Approved' && l.from > TODAY && isHR() && l.name !== me) return <button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Cancel</button>;
+  // approved leave is cancelled by HR or Admin for someone else (POST /api/leaves/:id/hr-cancel); nobody cancels their own approved leave.
+  // HR-058: past and payroll-locked leave too (locked days: longer reason, flagged for arrears)
+  if (l.status === 'Approved' && isHR() && l.name !== me) return <button type="button" className="btn btn-s !h-7" onClick={() => leaveAct(l.id, 'Cancelled')}>Cancel</button>;
   if (l.status === 'Rejected' && l.name === me) return <Button kind="s !h-7" icon="rotate-ccw" onClick={() => openModal(<ApplyLeaveModal type={l.type} from={l.from > TODAY ? l.from : addDays(TODAY, 1)} to={l.to > TODAY ? l.to : addDays(TODAY, 1)} />)}>Resubmit</Button>;
   return null;
 }
@@ -59,7 +61,7 @@ export default function LeavePage() {
     .filter(l => { const e = empByName(l.name) || {}; return matches(q, l.name, e.id, e.dep, l.type, l.reason, l.status); });
   const toApprove = db.leaves.filter(needsMe).length;
   const away = db.leaves.filter(l => ['Approved', 'Pending'].includes(l.status) && l.to >= TODAY && l.from <= addDays(TODAY, 30) && inScope(l.name)).sort((a, b) => a.from.localeCompare(b.from));
-  const types = [...new Set([...LEAVE_TYPES, ...db.leaves.map(l => l.type)])];
+  const types = [...new Set([...leaveTypes(), ...db.leaves.map(l => l.type)])];
 
   const dg = db.delegations.filter(d => isHR() || d.from === me || d.to === me);
   const liab = leaveLiability(), tot = liab.reduce((a, x) => a + x.amt, 0);
@@ -68,7 +70,9 @@ export default function LeavePage() {
   return (
     <>
       <PageHead title="Leave" sub={`Policy year Jan – Dec ${TODAY.slice(0, 4)} · the reporting manager approves first, then HR gives the final approval`}>
+        <Button icon="scroll-text" onClick={() => openModal(<LeaveLedgerModal people={role === 'employee' ? [] : db.emp.filter(e => e.st !== 'Exited' && e.name !== me && inScope(e.name)).map(e => ({ id: e.id, name: e.name }))} />)}>Leave ledger</Button>
         <Button icon="book-open" onClick={() => openModal(<LeavePolicyModal />)}>Leave policy</Button>
+        {isHR() ? <Button icon="clipboard-check" onClick={() => openModal(<RecordLeaveModal />)}>Record leave</Button> : null}
         <Button kind="p" icon="plus" onClick={() => openModal(<ApplyLeaveModal />)}>Apply leave</Button>
       </PageHead>
       <BalanceTiles name={me} />
@@ -85,7 +89,7 @@ export default function LeavePage() {
           {list.length ? (
             <Table cols={['Employee', 'Type', 'Dates', { t: 'Days' }, 'Reason', 'Status', '']}>
               {list.map(l => { const e = empByName(l.name) || {}; return (
-                <tr key={l.id} className="hover:bg-ink/[.02]">
+                <tr key={l.id} data-leave={l.id} className="hover:bg-ink/[.02]">
                   <Td><div className="flex items-center gap-2.5 whitespace-nowrap"><Avatar name={l.name} className="w-7 h-7 text-[10px]" /><div><div className="font-semibold">{l.name}</div>{e.id ? <div className="text-[11px] text-muted">{e.id} · {e.dep}</div> : null}</div></div></Td>
                   <Td className="whitespace-nowrap">{l.type}</Td>
                   <Td className="num whitespace-nowrap">{lvRange(l)}</Td>
@@ -119,7 +123,7 @@ export default function LeavePage() {
             <div className="mt-3"><Table cols={['Employee', { t: 'Earned left', r: 1 }, { t: 'Per day', r: 1 }, { t: 'Liability', r: 1 }]}>
               {[...liab].sort((a, b) => b.amt - a.amt).slice(0, 5).map(x => <tr key={x.e.id}><Td><PersonCell name={x.e.name} /></Td><Td className="text-right num">{x.bal}</Td><Td className="text-right num text-muted">{inr(x.perDay)}</Td><Td className="text-right num font-semibold">{inr(x.amt)}</Td></tr>)}
             </Table></div>
-            <p className="text-[11px] text-muted mt-2">Earned leave accrues at {(db.leavePolicy.find(p => p.t === 'Earned leave') || { days: 15 }).days / 12} days a month.{db.settings.yearEnd ? ' Year-end close last run ' + fmtDY(db.settings.yearEnd) + '.' : ''}</p>
+            <p className="text-[11px] text-muted mt-2">{(el => (el.credit === 'Monthly' ? `Earned leave is credited at ${Math.round(el.days / 12 * 100) / 100} days a month.` : `Earned leave: ${el.days} days, credited on 1 January.`))(db.leavePolicy.find(p => p.t === 'Earned leave') || { days: 15 })}{db.settings.yearEnd ? ' Year-end close last run ' + fmtDY(db.settings.yearEnd) + '.' : ''}</p>
           </Card>
         ) : null}
       </div>

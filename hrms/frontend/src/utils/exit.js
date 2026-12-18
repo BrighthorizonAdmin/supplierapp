@@ -4,8 +4,7 @@ import { act } from './act.js';
 import { TODAY } from '../data/constants.js';
 import { fmtDY } from './format.js';
 import { toast } from './ui.js';
-import { downloadHTML, esc } from './docs.js';
-import { fnfStatementHTML, openLetter } from './letters.js';
+import { saveResponse } from './docs.js';
 import { errorText } from '../api/client.js';
 
 export const EX_TONE = { 'Pending approval': 'warn', 'Serving notice': 'info', Completed: 'good', Withdrawn: 'neu', Rejected: 'bad' };
@@ -24,17 +23,16 @@ export async function exitCheck(id, i, done) {
   await act(() => exitsApi.checklist(id, i, done), { reload: ['core'] });
 }
 
-export function exitLetter(id, kind) {
-  const x = getDB().exits.find(z => z.id === id), e = getDB().emp.find(z => z.name === x.name) || {}, exp = kind === 'exp';
-  downloadHTML(`${exp ? 'Experience' : 'Relieving'}-letter-${x.name.replace(/\W+/g, '-')}.html`, `${exp ? 'Experience' : 'Relieving'} letter · ${x.name}`, `<h2>${exp ? 'Experience certificate' : 'Relieving letter'}</h2><p>This is to certify that <b>${esc(x.name)}</b>${e.id ? ` (${e.id})` : ''} worked with Buvvas One as <b>${esc(x.des)}</b> in the ${esc(x.dep)} department${e.j ? ` from ${e.j}` : ''} until ${fmtDY(x.lwd)}.</p><p>${exp ? 'During this time their work and conduct were found to be good. We wish them success in the future.' : 'They have been relieved of all duties with effect from the close of business on that date, and the full and final settlement is complete.'}</p>`);
-  toast('Letter downloaded');
+// HR-043: the relieving letter / experience certificate is a PDF made by the server (company details from Settings; the
+// settlement is called paid only when it is); every download is logged there
+export async function exitLetter(id, kind) {
+  try { await saveResponse(await exitsApi.letter(id, kind === 'exp' ? 'experience' : 'relieving')); toast('Letter downloaded'); }
+  catch (err) { toast(errorText(err)); }
 }
 
-// full and final settlement statement (HR, Admin): the server's estimate and the recorded amount, ready to print or save as PDF
+// HR-087: the full and final settlement statement is a PDF made by the server from the saved settlement (HR, Admin; the person
+// once it is paid); HR views are logged there
 export async function fnfStatement(id) {
-  const x = getDB().exits.find(z => z.id === id); if (!x) return;
-  const e = getDB().emp.find(z => z.name === x.name) || {};
-  let est = null;
-  try { est = (await exitsApi.fnfEstimate(id)).estimate || null; } catch (err) { if (!(x.fnf && x.fnf.amt)) { toast(errorText(err)); return; } }
-  openLetter(fnfStatementHTML(x, e, est), `FnF-statement-${x.name.replace(/\W+/g, '-')}.html`);
+  try { await saveResponse(await exitsApi.fnfStatement(id), `FnF-${id}.pdf`); toast('Settlement statement downloaded'); }
+  catch (err) { toast(errorText(err)); }
 }

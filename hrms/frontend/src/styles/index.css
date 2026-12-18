@@ -12,3 +12,11 @@
   #payslip { position: absolute; left: 0; top: 0; width: 100%; max-width: none; box-shadow: none; }
   .no-print { display: none; }
 }
+
+/* HRM-008 (phones): a grid or flex cell never grows wider than the screen because of a table or a long row inside it;
+   tables scroll inside their own box, and a long row of segment buttons scrolls instead of widening the page */
+.grid > *, .flex-1 { min-width: 0; }
+.seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.seg button { flex-shrink: 0; white-space: nowrap; }
+/* buttons that start or end the day are big enough to tap on a phone */
+@media (max-width: 640px) { [data-punch] { height: 44px; padding-left: 1.1rem; padding-right: 1.1rem; } }

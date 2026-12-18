@@ -25,7 +25,7 @@ const { WORK_DAYS, SHIFT_COLORS } = require('../config/schedule');
 const { lockReason } = require('../services/attLock');
 
 const ok = (res, data = {}, status = 200) => res.status(status).json({ success: true, ...data });
-const shiftOut = (s, people) => ({ id: s.shiftId, name: s.name, start: s.start, end: s.end, days: s.days, grace: s.grace, color: s.color, active: s.active, ...(people !== undefined ? { people } : {}) });
+const shiftOut = (s, people) => ({ id: s.shiftId, name: s.name, start: s.start, end: s.end, days: s.days, grace: s.grace, breakMinutes: s.breakMinutes || 0, color: s.color, active: s.active, ...(people !== undefined ? { people } : {}) });
 const ACTIVE_EMP = { isActive: true, status: { $ne: 'Exited' } };
 
 /** Employees whose roster this request may see: everyone for HR/Admin, self + reporting tree for a manager, self otherwise. */
@@ -77,6 +77,22 @@ async function assignOne(req, emp, shiftId, from, { source, reason = '', request
   return true;
 }
 
+/**
+ * HR-068 (decided 15 Dec 2026): an assignment may end on a date; the day after it the person goes back to the shift they
+ * would have had without it. A change already planned inside the range (or on the day back) is never overwritten: 'conflict'.
+ */
+async function assignRange(req, emp, shiftId, from, to, opts) {
+  if (!to) return assignOne(req, emp, shiftId, from, opts);
+  const after = T.addDays(to, 1);
+  const planned = await ShiftAssignment.findOne({ employee: emp._id, from: { $gt: from, $lte: after } }, 'from').session(opts.session || null).lean();
+  if (planned) return { conflict: planned.from };
+  const back = (await SC.shiftsOn([emp], after, after)).get(String(emp._id))[after];
+  const changed = await assignOne(req, emp, shiftId, from, opts);
+  if (back && back !== shiftId) await assignOne(req, emp, back, after, { ...opts, reason: `Back after the temporary shift ${from} to ${to}` });
+  return changed;
+}
+const toError = (from, to) => to === undefined || to === null || to === '' ? '' : !T.isoOk(to) ? 'End date must look like 2026-12-31' : to < from ? 'The end date cannot be before the start date' : T.daysBetween(from, to) > 366 ? 'A temporary shift can last at most a year' : '';
+
 /* ───────────── shifts ───────────── */
 
 /** GET /api/shifts – every shift with how many people (in your view) work it today */
@@ -90,6 +106,7 @@ exports.list = async (req, res) => {
   ok(res, { items: shifts.map(s => shiftOut(s, counts[s.shiftId] || 0)), defaultShiftId: await SC.defaultShiftId() });
 };
 
+const spanOf = (a, b) => { const m = x => +x.slice(0, 2) * 60 + +x.slice(3); return (m(b) - m(a) + 1440) % 1440; };
 function readShift(b, partial) {
   const errs = [], v = {};
   if (!partial || b.name !== undefined) { v.name = T.clean(b.name, 60); if (v.name.length < 2) errs.push(['name', 'Give the shift a name']); }
@@ -97,8 +114,11 @@ function readShift(b, partial) {
   if (!partial || b.end !== undefined) { v.end = String(b.end || ''); if (!T.HM_RX.test(v.end)) errs.push(['end', 'End time must look like 18:30']); }
   if (!partial || b.days !== undefined) { v.days = b.days === undefined ? 'Mon–Sat' : b.days; if (!WORK_DAYS.includes(v.days)) errs.push(['days', `Working days must be one of: ${WORK_DAYS.join(', ')}`]); }
   if (!partial || b.grace !== undefined) { v.grace = b.grace === undefined || b.grace === '' ? 10 : Number(b.grace); if (!Number.isInteger(v.grace) || v.grace < 0 || v.grace > 120) errs.push(['grace', 'Grace period must be 0 to 120 minutes']); }
+  // HR-068: break allowance in minutes (0 = none)
+  if (!partial || b.breakMinutes !== undefined) { v.breakMinutes = b.breakMinutes === undefined || b.breakMinutes === '' ? 0 : Number(b.breakMinutes); if (!Number.isInteger(v.breakMinutes) || v.breakMinutes < 0 || v.breakMinutes > 240) errs.push(['breakMinutes', 'Break must be 0 to 240 minutes']); }
   if (!partial || b.color !== undefined) { v.color = b.color === undefined ? 'blue' : b.color; if (!SHIFT_COLORS.includes(v.color)) errs.push(['color', 'Choose a colour from the list']); }
   if (v.start && v.end && v.start === v.end) errs.push(['end', 'The shift cannot start and end at the same time']);
+  if (v.start && v.end && v.breakMinutes && v.breakMinutes >= spanOf(v.start, v.end)) errs.push(['breakMinutes', 'The break must be shorter than the shift']);
   return { v, errs };
 }
 
@@ -115,7 +135,7 @@ exports.create = async (req, res) => {
     await Shift.create({ shiftId, ...v, createdBy: req.user._id, updatedBy: req.user._id });
   } catch (e) { if (e.code === 11000) return T.bad(res, [['name', 'A shift with this name already exists']]); throw e; }
   await SC.syncMasters();
-  await S.audit(req, 'Shifts', `Created shift ${v.name} (${v.start}–${v.end}, ${v.days}, grace ${v.grace} min)`, shiftId);
+  await S.audit(req, 'Shifts', `Created shift ${v.name} (${v.start}–${v.end}, ${v.days}, grace ${v.grace} min, break ${v.breakMinutes} min)`, shiftId);
   ok(res, { message: `${v.name} shift created`, item: shiftOut(await Shift.findOne({ shiftId }).lean()) }, 201);
 };
 
@@ -126,6 +146,7 @@ exports.update = async (req, res) => {
   if (!s) return T.fail(res, 404, 'Shift not found');
   const b = req.body || {}, { v, errs } = readShift(b, true);
   if ((v.start || s.start) === (v.end || s.end)) errs.push(['end', 'The shift cannot start and end at the same time']);
+  else if ((v.breakMinutes ?? s.breakMinutes ?? 0) >= spanOf(v.start || s.start, v.end || s.end)) errs.push(['breakMinutes', 'The break must be shorter than the shift']);
   if (b.active !== undefined && typeof b.active !== 'boolean') errs.push(['active', 'active must be true or false']);
   if (errs.length) return T.bad(res, errs);
   if (v.name && v.name.toLowerCase() !== s.nameKey && await Shift.exists({ nameKey: v.name.toLowerCase() })) return T.bad(res, [['name', 'A shift with this name already exists']]);
@@ -143,7 +164,7 @@ exports.update = async (req, res) => {
   Object.assign(s, v); if (b.active !== undefined) s.active = b.active; s.updatedBy = req.user._id;
   try { await s.save(); } catch (e) { if (e.code === 11000) return T.bad(res, [['name', 'A shift with this name already exists']]); throw e; }
   await SC.syncMasters();
-  await S.audit(req, 'Shifts', b.active === false ? `Retired shift ${s.name}` : `Edited shift ${s.name} (${s.start}–${s.end}, ${s.days}, grace ${s.grace} min)`, s.shiftId, changed);
+  await S.audit(req, 'Shifts', b.active === false ? `Retired shift ${s.name}` : `Edited shift ${s.name} (${s.start}–${s.end}, ${s.days}, grace ${s.grace} min, break ${s.breakMinutes || 0} min)`, s.shiftId, changed);
   ok(res, { message: b.active === false ? `${s.name} retired` : `${s.name} updated`, item: shiftOut(s) });
 };
 
@@ -157,6 +178,8 @@ exports.roster = async (req, res) => {
   if (T.daysBetween(from, to) > 61) return T.bad(res, [['to', 'A roster covers at most 62 days']]);
   const scope = await rosterScope(req);
   const f = { ...ACTIVE_EMP, ...(scope ? { _id: { $in: scope } } : {}) };
+  // HR-013: ?self=1 – only the caller's own row (My workspace: "My shift this week")
+  if (q.self === '1') { const me = await selfEmployee(req); f._id = me ? me._id : null; }
   if (q.department) f.department = T.clean(q.department, 60);
   if (q.q) { const rx = new RegExp(T.esc(T.clean(q.q, 60)), 'i'); f.$or = [{ name: rx }, { employeeId: rx }, { department: rx }]; }
   const pg = { ...T.page(q) }; if (!q.limit) { pg.limit = 200; pg.skip = (pg.page - 1) * 200; } // a roster usually shows everyone on one page
@@ -193,13 +216,15 @@ exports.assign = async (req, res) => {
   const errs = [];
   if (!shift) errs.push(['shiftId', 'Choose an active shift']);
   const fe = fromError(from) || (T.isoOk(from) && await lockedError(from)); if (fe) errs.push(['from', fe]);
+  const until = b.to || '', te = T.isoOk(from) ? toError(from, until) : ''; if (te) errs.push(['to', te]);
   if (errs.length) return T.bad(res, errs);
   const emp = await S.findEmployee(req, res, b.employeeId); if (!emp) return;
   if (!emp.isActive || emp.status === 'Exited') return T.fail(res, 409, `${emp.name} is no longer active.`);
-  const changed = await withTransaction(session => assignOne(req, emp, shift.shiftId, from, { source: 'Individual', reason: b.reason, session }));
+  const changed = await withTransaction(session => assignRange(req, emp, shift.shiftId, from, until, { source: 'Individual', reason: b.reason, session }));
+  if (changed && changed.conflict) return T.fail(res, 409, `${emp.name} already has a shift change from ${changed.conflict}. Pick an end date before it, or change that one first.`);
   if (!changed) return ok(res, { message: `${emp.name} is already on ${shift.name} from ${from}`, changed: false });
-  await S.audit(req, 'Shifts', `Moved ${emp.name} to ${shift.name} shift from ${from}${b.reason ? ': ' + T.clean(b.reason, 200) : ''}`, emp.employeeId);
-  ok(res, { message: `${emp.name} moved to ${shift.name}`, changed: true });
+  await S.audit(req, 'Shifts', `Moved ${emp.name} to ${shift.name} shift from ${from}${until ? ` until ${until}` : ''}${b.reason ? ': ' + T.clean(b.reason, 200) : ''}`, emp.employeeId);
+  ok(res, { message: `${emp.name} moved to ${shift.name}${until ? ` from ${from} until ${until}` : ''}`, changed: true });
 };
 
 /** POST /api/shifts/assign-team (HR, Admin) { department, shiftId, from?, office? } – everyone active in the department */
@@ -210,14 +235,21 @@ exports.assignTeam = async (req, res) => {
   if (!dep) errs.push(['department', 'Choose a department']);
   if (!shift) errs.push(['shiftId', 'Choose an active shift']);
   const fe = fromError(from) || (T.isoOk(from) && await lockedError(from)); if (fe) errs.push(['from', fe]);
+  const until = b.to || '', te = T.isoOk(from) ? toError(from, until) : ''; if (te) errs.push(['to', te]);
   if (errs.length) return T.bad(res, errs);
   const f = { ...ACTIVE_EMP, department: dep }; if (b.office) f.office = T.clean(b.office, 80);
   const emps = await Employee.find(f);
   if (!emps.length) return T.fail(res, 404, `Nobody active in ${dep}${b.office ? ' at ' + f.office : ''}.`);
-  let moved = 0;
-  for (const e of emps) { if (await withTransaction(session => assignOne(req, e, shift.shiftId, from, { source: 'Team', reason: `Team assignment: ${dep}`, session }))) moved++; }
-  await S.audit(req, 'Shifts', `Moved ${dep}${b.office ? ' (' + f.office + ')' : ''} to ${shift.name} shift from ${from}: ${moved} of ${emps.length} people changed`, shift.shiftId);
-  ok(res, { message: moved ? `${moved} people in ${dep} moved to ${shift.name}${moved < emps.length ? ` (${emps.length - moved} were already on it)` : ''}` : `Everyone in ${dep} is already on ${shift.name}`, moved, total: emps.length });
+  let moved = 0; const skipped = [];
+  for (const e of emps) {
+    const x = await withTransaction(session => assignRange(req, e, shift.shiftId, from, until, { source: 'Team', reason: `Team assignment: ${dep}`, session }));
+    if (x && x.conflict) skipped.push(`${e.name} (change from ${x.conflict})`); else if (x) moved++;
+  }
+  const same = emps.length - moved - skipped.length;
+  await S.audit(req, 'Shifts', `Moved ${dep}${b.office ? ' (' + f.office + ')' : ''} to ${shift.name} shift from ${from}${until ? ` until ${until}` : ''}: ${moved} of ${emps.length} people changed${skipped.length ? `; skipped ${skipped.join(', ')}` : ''}`, shift.shiftId);
+  const parts = [moved ? `${moved} people in ${dep} moved to ${shift.name}` : `Nobody in ${dep} was moved`];
+  if (same) parts.push(`${same} already on it`); if (skipped.length) parts.push(`${skipped.length} skipped because a shift change is already planned: ${skipped.join(', ')}`);
+  ok(res, { message: parts.join('; '), moved, skipped, total: emps.length });
 };
 
 /* ───────────── history ───────────── */
@@ -355,3 +387,4 @@ exports.cancelRequest = async (req, res) => {
 };
 
 exports.assignOne = assignOne;
+exports.fromError = fromError; exports.lockedError = lockedError; // HR-020: bulk shift changes use the same checks

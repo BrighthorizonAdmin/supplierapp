@@ -27,4 +27,17 @@ async function inviteLogin(emp, email, { role = 'EMPLOYEE' } = {}) {
   return { ok: true, userId: user._id, email: addr, emailed: mail.sent > 0, message: mail.sent ? `Login created for ${addr}; an invite email was sent.` : `Login created for ${addr}. No email was sent (${mail.reason}); tell them to use "Forgot password" on the sign-in page to set their password.` };
 }
 
-module.exports = { inviteLogin };
+/**
+ * HRM-002: a login follows its employee record. Why the login of this user must stay off, or '' when it may be switched on.
+ * Someone deactivated, exited or past their last working day is let back in by changing the record, never the login alone.
+ */
+async function loginStaysOff(userId) {
+  const emp = await Employee.findOne({ user: userId }, 'name status isActive').lean();
+  if (!emp) return '';
+  if (emp.status === 'Exited') return `${emp.name} has left the company, so the login stays off.`;
+  if (emp.isActive === false) return `${emp.name}'s employee record is deactivated. Reactivate the record in Employees; the login is switched on with it.`;
+  if (await require('../models/EmployeeExit').exists({ employee: emp._id, status: 'Serving notice', loginDisabled: true })) return `${emp.name}'s last working day has passed. Change the last working day in Employees › Resigned; the login is switched on with it.`;
+  return '';
+}
+
+module.exports = { inviteLogin, loginStaysOff };

@@ -87,7 +87,8 @@ function toClient(emp, level, { managerName = '—', linkedUser, maskIds = false
   const em0 = out.emerg[0];
   out.ec = em0 ? em0.name + (em0.rel ? ` (${em0.rel.toLowerCase()})` : '') : '';
   out.ecPhone = em0 ? em0.phone || '' : '';
-  out.notes = (e.hrNotes || []).map(n => ({ nid: String(n._id), date: isoDate(n.date), by: n.byName || '', text: n.text }));
+  // HR-021: removed notes are kept in the record but not shown; earlier texts of an edited note come along as versions
+  out.notes = (e.hrNotes || []).filter(n => !n.deletedAt).map(n => ({ nid: String(n._id), date: isoDate(n.date), by: n.byName || '', text: n.text, editedBy: n.editedByName || '', editedAt: n.editedAt ? new Date(n.editedAt).toISOString() : '', versions: (n.versions || []).map(v => ({ text: v.text, by: v.byName || '', at: v.at ? new Date(v.at).toISOString() : '' })) }));
   out.leaveOv = e.leaveOverrides || {};
   out.sal = e.salaryStructure || undefined;
   out.rehire = e.rehireEligible || '';

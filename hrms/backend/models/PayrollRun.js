@@ -15,6 +15,7 @@ const schema = new mongoose.Schema(
       amount: { type: Number, min: 0 }, // rupees (days for loss of pay)
       note: { type: String, maxlength: 200 },
       by: String, at: { type: Date, default: Date.now },
+      source: String, // HR-085: 'projection' when HR accepted the tax projection's suggestion
     }],
     steps: [{ _id: false, step: Number, label: String, by: String, byId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, at: Date }],
     totals: { employees: Number, gross: Number, reimbursements: Number, pf: Number, pt: Number, tds: Number, lop: Number, loans: Number, net: Number },

@@ -7,10 +7,11 @@ import { openModal, toast } from './ui.js';
 import { saveResponse } from './docs.js';
 import { errorText } from '../api/client.js';
 import RejectModal from '../components/modals/RejectModal.jsx';
+import ClaimPayModal from '../components/modals/ClaimPayModal.jsx';
 
 // Category limits come from the server (GET /api/claims/policy)
 export const claimLimits = () => getDB().claimLimits || {};
-export const CL_TONE = { 'Manager approval': 'warn', 'Finance approval': 'info', Approved: 'vio', Paid: 'good', Rejected: 'bad', Withdrawn: 'neu' };
+export const CL_TONE = { 'Manager approval': 'warn', 'Finance approval': 'info', Approved: 'vio', 'Added to salary': 'info', Paid: 'good', Rejected: 'bad', Withdrawn: 'neu' };
 
 // the server says which step, if any, is waiting for this user (never their own claim)
 export const claimCan = c => !!c.canApprove;
@@ -21,7 +22,9 @@ export function claimAct(id, a) {
     openModal(createElement(RejectModal, { onReject: reason => claimsApi.reject(id, reason).then(async r => { await reload('claims'); return r.message; }) }));
     return;
   }
-  const call = { approve: () => claimsApi.approve(id), pay: () => claimsApi.pay(id), withdraw: () => claimsApi.withdraw(id) }[a];
+  // HR-089: pay with the next payroll that is not frozen, or the month after (the server lists both)
+  if (a === 'pay') { claimsApi.payMonths().then(r => openModal(createElement(ClaimPayModal, { id, months: r.months }))).catch(err => toast(errorText(err))); return; }
+  const call = { approve: () => claimsApi.approve(id), withdraw: () => claimsApi.withdraw(id) }[a];
   if (call) act(call, { reload: ['claims'] });
 }
 

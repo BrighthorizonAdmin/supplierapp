@@ -7,6 +7,11 @@ const S = require('../services/employeeService');
 const F = require('../services/employeeFields');
 const { revokeAllForUser } = require('../services/session');
 const { exitRow } = require('./employeeController');
+const FNF = require('../services/fnf');
+const Loan = require('../models/Loan');
+const Reimbursement = require('../models/Reimbursement');
+const Asset = require('../models/Asset');
+const AssetHistory = require('../models/AssetHistory');
 
 const TYPES = ['Resignation', 'Termination', 'Retirement', 'End of contract', 'Absconding'];
 const CHECKLIST = ['Handover and knowledge transfer', 'Company assets returned', 'Reimbursements and advances cleared', 'Email, HRMS and CRM access revoked', 'Exit interview', 'Full and final settlement'];
@@ -58,13 +63,15 @@ exports.create = async (req, res) => {
   const by = await S.actorName(req);
   const x = new EmployeeExit({
     exitId: 'EX' + (await Counter.next('exit', 1)), employee: emp._id, type: b.type, resignationDate: b.res, lastWorkingDay: b.lwd, reason, rehire: b.rehire,
-    status: 'Serving notice', checklist: CHECKLIST.map(t => ({ t, done: done })), hist: [`${stamp()} · Exit form saved by ${by} (rehire: ${b.rehire})`], createdBy: req.user._id,
+    // HR-087: a back-dated exit has its checklist ticked, except the settlement, which is ticked only when it is paid
+    status: 'Serving notice', checklist: CHECKLIST.map(t => ({ t, done: done && !/Full and final/.test(t) })), hist: [`${stamp()} · Exit form saved by ${by} (rehire: ${b.rehire})`], createdBy: req.user._id,
   });
   emp.rehireEligible = b.rehire;
   if (done) await finish(req, x, emp); else await emp.save();
   await x.save();
   await S.addHistory(req, emp, 'Exit', `${b.type}: resigned ${b.res}, last day ${b.lwd}. Rehire: ${b.rehire}. ${reason}`, b.res);
   await S.audit(req, 'Exit', `${b.type} for ${emp.name}, last day ${b.lwd}, rehire ${b.rehire}${done ? '; login disabled' : ''}`, x.exitId);
+  await tellExit(emp, done ? `${emp.name}'s exit (${b.type.toLowerCase()}) is recorded; last working day ${b.lwd}` : `${emp.name}'s exit (${b.type.toLowerCase()}) has started; last working day ${b.lwd}`, done ? null : `HR started your exit (${b.type.toLowerCase()}); your last working day is ${b.lwd}`);
   return res.status(201).json({ success: true, message: done ? `${emp.name} marked as exited` : `Exit started; ${emp.name} serves notice until ${b.lwd}`, exit: exitRow(x, emp) });
 };
 
@@ -85,6 +92,31 @@ exports.getOne = async (req, res) => {
   return res.json({ success: true, exit: exitRow(x, emp) });
 };
 
+/**
+ * HR-043: GET /api/exits/:exitId/letter/:kind (relieving | experience) – the letter as a PDF, made on the server.
+ * HR and Admin, or the person who left; only once the exit is completed. The company's name and address come from
+ * Settings › Payroll › Company; the letter says the settlement is paid only when it is. Every download is logged.
+ */
+exports.letter = async (req, res) => {
+  const kind = String(req.params.kind || '');
+  if (!['relieving', 'experience'].includes(kind)) return res.status(400).json({ success: false, message: 'Letter must be relieving or experience' });
+  const { x, emp } = await loadExit(req, res);
+  if (!x) return;
+  const lv = await accessLevel(req, emp);
+  if (lv !== 'hr' && lv !== 'self') return res.status(403).json({ success: false, message: 'Only HR, Admin or the person who left can download this letter.' });
+  if (x.status !== 'Completed') return res.status(409).json({ success: false, message: 'The letter is available once the exit is completed.' });
+  const company = (await require('../services/payrollCalc').getSettings()).company || {};
+  if (!company.name) return res.status(409).json({ success: false, message: 'Add the company name in Settings › Payroll before issuing letters.' });
+  const today = S.localToday(), title = kind === 'experience' ? 'Experience-certificate' : 'Relieving-letter';
+  const pdf = await require('../services/letterPdf').letterPdf({
+    kind, company: { name: company.name, address: company.address, city: company.city }, name: emp.name, employeeId: emp.employeeId,
+    designation: emp.designation, department: emp.department, joined: F.isoDate(emp.dateOfJoining), lastDay: x.lastWorkingDay,
+    settlementPaid: !!(x.fnf && x.fnf.status === 'Paid'), issued: today, ref: `${x.exitId}/${kind === 'experience' ? 'EXP' : 'REL'}`,
+  });
+  await S.audit(req, 'Exit', `Downloaded the ${kind === 'experience' ? 'experience certificate' : 'relieving letter'} of ${emp.name}`, x.exitId);
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${title}-${emp.employeeId}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }).send(pdf);
+};
+
 /** PATCH /api/exits/:exitId/checklist/:index  { done } (HR, Admin) */
 exports.checklist = async (req, res) => {
   const { x, emp } = await loadExit(req, res);
@@ -93,6 +125,12 @@ exports.checklist = async (req, res) => {
   const i = Number(req.params.index);
   if (!Number.isInteger(i) || i < 0 || i >= x.checklist.length) return res.status(404).json({ success: false, message: 'Checklist item not found' });
   if (typeof (req.body || {}).done !== 'boolean') return S.sendErrors(res, [['done', 'done must be true or false']]);
+  // HR-043: nobody ticks their own exit checklist
+  const self = await selfEmployee(req);
+  if (self && self._id.equals(emp._id)) return res.status(403).json({ success: false, message: 'Your own exit is processed by someone else in HR.' });
+  // HR-043: the settlement item follows the settlement itself (ticked when Admin marks it paid), so an exit cannot be completed
+  // with the settlement unpaid by ticking the box
+  if (/Full and final/.test(x.checklist[i].t)) return res.status(409).json({ success: false, message: 'This item is ticked when the settlement is marked paid (Settlement › Paid, by Admin).' });
   if (req.body.done === true && /assets returned/i.test(x.checklist[i].t)) {
     const held = await require('../models/Asset').find({ holder: emp._id, status: 'Assigned' }, 'tag model').lean();
     if (held.length) return res.status(409).json({ success: false, message: `${emp.name} still holds ${held.map(a => `${a.tag} (${a.model})`).join(', ')}. Record the return in Assets first.`, assets: held.map(a => a.tag) });
@@ -106,13 +144,29 @@ exports.checklist = async (req, res) => {
 };
 
 /** POST /api/exits/:exitId/:action  approve | reject | withdraw | complete (HR, Admin) */
+/** HR-042: tells the reporting manager (and, when `toEmployee` is given, the person) about an exit. */
+async function tellExit(emp, toManager, toEmployee) {
+  if (emp.reportingManager) await inbox.toEmployees([emp.reportingManager], { icon: 'door-open', text: toManager, link: 'hr-employees?tab=resigned' });
+  if (toEmployee) await inbox.toEmployees([emp._id], { icon: 'door-open', text: toEmployee, link: 'hr-exit' });
+}
+
 exports.action = async (req, res) => {
   const { x, emp } = await loadExit(req, res);
   if (!x) return;
   const act = req.params.action, by = await S.actorName(req);
   if (!['approve', 'reject', 'withdraw', 'complete'].includes(act)) return res.status(404).json({ success: false, message: 'Unknown action' });
+  // HR-042: nobody decides their own exit (the page hid the buttons; the server now refuses as well)
+  const self = await selfEmployee(req);
+  if (self && self._id.equals(emp._id)) return res.status(403).json({ success: false, message: 'Your own exit is processed by someone else in HR.' });
   if (!ACTIVE.includes(x.status)) return res.status(409).json({ success: false, message: `This exit is already ${x.status.toLowerCase()}` });
-  if (act === 'approve') { if (x.status !== 'Pending approval') return res.status(409).json({ success: false, message: 'Already approved' }); x.status = 'Serving notice'; x.hist.push(`${stamp()} · Approved by ${by}`); }
+  if (act === 'approve') {
+    if (x.status !== 'Pending approval') return res.status(409).json({ success: false, message: 'Already approved' });
+    // HR-042: a resignation gets its rehire flag when HR approves it (an exit HR starts has it from the form)
+    const rehire = (req.body || {}).rehire;
+    if (!x.rehire && !['Yes', 'No'].includes(rehire)) return S.sendErrors(res, [['rehire', 'Choose whether they can be rehired']]);
+    if (['Yes', 'No'].includes(rehire)) { x.rehire = rehire; emp.rehireEligible = rehire; await emp.save(); }
+    x.status = 'Serving notice'; x.hist.push(`${stamp()} · Approved by ${by} (rehire: ${x.rehire})`);
+  }
   else if (act === 'reject') { x.status = 'Rejected'; x.hist.push(`${stamp()} · Rejected by ${by}`); }
   else if (act === 'withdraw') { x.status = 'Withdrawn'; x.hist.push(`${stamp()} · Withdrawn by ${by}`); }
   else {
@@ -125,7 +179,10 @@ exports.action = async (req, res) => {
     await S.addHistory(req, emp, 'Exit', `Exit completed. Last working day ${x.lastWorkingDay}.`, S.localToday());
   }
   await x.save();
-  await S.audit(req, 'Exit', `${emp.name}: ${x.status.toLowerCase()}`, x.exitId);
+  await S.audit(req, 'Exit', `${emp.name}: ${x.status.toLowerCase()}${act === 'approve' ? ` (rehire ${x.rehire})` : ''}`, x.exitId);
+  const msg = { approve: [`${emp.name}'s resignation is approved; last working day ${x.lastWorkingDay}`, `Your resignation is approved. Your last working day is ${x.lastWorkingDay}.`],
+    reject: [`${emp.name}'s resignation was not approved`, 'Your resignation was not approved. Talk to HR.'], withdraw: [`${emp.name}'s exit was withdrawn`, 'Your exit was withdrawn by HR.'] }[act];
+  if (msg) await tellExit(emp, ...msg);
   return res.json({ success: true, message: `${emp.name}: ${x.status.toLowerCase()}`, exit: exitRow(x, emp) });
 };
 
@@ -150,7 +207,7 @@ exports.changeLwd = async (req, res) => {
   let restored = false;
   if (x.loginDisabled && lwd >= S.localToday() && emp.status !== 'Exited') {
     // the new day has not ended yet: the scheduler checks this exit again after it
-    if (emp.user) { await User.updateOne({ _id: emp.user }, { $set: { isActive: true } }); restored = true; }
+    if (emp.user && emp.isActive !== false) { await User.updateOne({ _id: emp.user }, { $set: { isActive: true } }); restored = true; }
     x.loginDisabled = false;
   }
   x.hist.push(`${stamp()} · Last working day changed ${was} → ${lwd} by ${by}: ${reason}${restored ? '; login enabled again' : ''}`);
@@ -198,50 +255,93 @@ exports.withdrawMine = async (req, res) => {
   return res.json({ success: true, message: 'Resignation withdrawn', exit: exitRow(x, emp) });
 };
 
-/** GET /api/exits/:exitId/fnf-estimate (HR, Admin) – a starting point for the settlement, from payroll data; HR checks and enters the amount */
+/** GET /api/exits/:exitId/fnf-estimate (HR, Admin) – the settlement worked out from payroll data (services/fnf.js) */
 exports.fnfEstimate = async (req, res) => {
   const { x, emp } = await loadExit(req, res); if (!x) return;
-  const P = require('../services/payrollCalc'), Loan = require('../models/Loan');
-  const { balanceFor } = require('./managerTimeController');
-  const month = x.lastWorkingDay.slice(0, 7), D = P.daysIn(month), day = +x.lastWorkingDay.slice(8, 10);
-  const g = await P.monthlyGross(emp, month), s = await P.getSettings();
-  const lines = [];
-  if (!g) return res.json({ success: true, estimate: null, message: `${emp.name} has no salary information; enter the settlement by hand.` });
-  lines.push([`Salary for ${day} of ${D} days in ${month}`, Math.round(g.amount / D * day)]);
-  const el = ((await balanceFor(emp, +month.slice(0, 4))).find(b => b.type === 'Earned leave') || { remaining: 0 }).remaining;
-  if (el) lines.push([`Earned leave encashment (${el} days, basic ÷ 26)`, Math.round(g.amount * s.structure.basicPct / 100 / 26 * el)]);
-  const loans = await Loan.find({ employee: emp._id, status: 'Active' }).lean(), bal = await P.loanBalances(loans);
-  for (const l of loans) if (bal.get(String(l._id))) lines.push([`${l.type} balance (${l.loanId})`, -bal.get(String(l._id))]);
-  // unreturned company assets (Assets register): their replacement value is recovered
-  const held = await require('../models/Asset').find({ holder: emp._id, status: 'Assigned' }, 'tag model value').lean();
-  for (const a of held) lines.push([`Unreturned asset ${a.tag} (${a.model})${a.value ? '' : ': value not set in Assets'}`, -(a.value || 0)]);
-  const gr = P.gratuityFor(s, emp, x.lastWorkingDay, g.amount);
-  if (gr.eligible) lines.push([`Gratuity (${gr.note.replace(/\.$/, '')})`, gr.amount]);
-  res.json({ success: true, estimate: { lines, total: lines.reduce((a, [, v]) => a + v, 0), gratuity: gr,
-    note: `Before statutory deductions (PF, PT, TDS) and notice-period recovery, which HR checks separately. ${gr.eligible ? '' : 'Gratuity: ' + gr.note + ' '}${held.length ? `${held.length} unreturned asset(s) deducted at their replacement value.` : 'No company assets outstanding.'}` } });
+  const est = await FNF.estimate(x, emp);
+  if (!est) return res.json({ success: true, estimate: null, message: `${emp.name} has no salary information; enter the settlement by hand, with the reason.` });
+  res.json({ success: true, estimate: est });
 };
 
-/** PUT /api/exits/:exitId/fnf (HR, Admin) { amount, status } – "Paid" only by Admin; it ticks the checklist */
+const inr = n => (n < 0 ? '−' : '') + '₹' + Math.abs(Math.round(n)).toLocaleString('en-IN');
+
+/**
+ * PUT /api/exits/:exitId/fnf (HR, Admin) { amount, status, reason } – HR-087: the amount may be below zero (the leaver owes the
+ * company); an amount that differs from the estimate needs a reason; the working is saved with it. "Paid" only by Admin: it
+ * ticks the checklist and closes the loans recovered in the settlement.
+ */
 exports.fnf = async (req, res) => {
   const { x, emp } = await loadExit(req, res); if (!x) return;
   const self = await selfEmployee(req);
   if (self && self._id.equals(emp._id)) return res.status(403).json({ success: false, message: 'Someone else has to handle your own settlement.' });
-  const b = req.body || {}, amount = b.amount === '' || b.amount == null ? NaN : Math.round(Number(b.amount)), status = b.status;
-  if (!(amount >= 0 && amount <= 100000000)) return S.sendErrors(res, [['amount', 'Net settlement in rupees']]);
+  const b = req.body || {}, amount = b.amount === '' || b.amount == null ? NaN : Math.round(Number(b.amount)), status = b.status, reason = F.clean(b.reason, 500, true) || '';
+  if (!(amount >= -100000000 && amount <= 100000000)) return S.sendErrors(res, [['amount', 'Net settlement in rupees (below zero when the employee owes the company)']]);
   if (!['Not started', 'In progress', 'Paid'].includes(status)) return S.sendErrors(res, [['status', 'Status: Not started, In progress or Paid']]);
   if (status === 'Paid' && req.role !== 'ADMIN') return res.status(403).json({ success: false, message: 'Only Admin marks a settlement as paid.' });
-  if (['Rejected', 'Withdrawn'].includes(x.status)) return res.status(409).json({ success: false, message: `This exit is ${x.status.toLowerCase()}.` });
+  if (['Rejected', 'Withdrawn', 'Pending approval'].includes(x.status)) return res.status(409).json({ success: false, message: x.status === 'Pending approval' ? 'Approve the exit first.' : `This exit is ${x.status.toLowerCase()}.` });
   if (x.fnf && x.fnf.status === 'Paid') return res.status(409).json({ success: false, message: 'The settlement is already paid.' });
   if (status === 'Paid') {
     const open = openItems(x, [/Full and final/]);
     if (open.length) return res.status(409).json({ success: false, message: `Close the other checklist items before paying the settlement. Still open: ${open.join(', ')}.`, open });
   }
-  const by = await S.actorName(req);
-  x.fnf = { status, amt: amount };
+  const est = await FNF.estimate(x, emp), estTotal = est ? est.total : null;
+  if ((estTotal === null || amount !== estTotal) && reason.length < 5) return S.sendErrors(res, [['reason', estTotal === null ? 'No estimate (no salary information): say how the amount was worked out' : `The amount differs from the estimate (${inr(estTotal)}): say why (e.g. notice-period recovery, PF/PT/TDS)`]]);
+  const by = await S.actorName(req), prev = x.fnf || {};
+  const closed = [];
+  if (status === 'Paid' && est) for (const l of est.loans) {
+    const done = await Loan.findOneAndUpdate({ loanId: l.loanId, status: 'Active' }, { $set: { status: 'Closed' }, $push: { repayments: { amount: l.balance, date: S.localToday(), reason: `Recovered in the full and final settlement ${x.exitId}`, by, at: new Date() } } });
+    if (done) closed.push(l.loanId);
+  }
+  // HR-089: claims paid in this settlement
+  if (status === 'Paid' && est && est.claims.length) await Reimbursement.updateMany({ claimId: { $in: est.claims }, status: { $in: ['Approved', 'Added to salary', 'Paid'] } }, { $set: { status: 'Paid', 'payment.method': 'Full and final settlement', 'payment.exitId': x.exitId, 'payment.paidAt': new Date(), 'payment.byName': by }, $push: { history: { by, action: `Paid in the full and final settlement ${x.exitId}` } } });
+  x.fnf = { status, amt: amount, lines: est ? est.lines : [], estimate: estTotal, reason, by, at: new Date(), closedLoans: closed,
+    ...(status === 'Paid' ? { paidBy: by, paidAt: new Date() } : {}), previous: [...(prev.previous || []), ...(prev.at || prev.amt ? [{ status: prev.status, amt: prev.amt, estimate: prev.estimate, reason: prev.reason, by: prev.by, at: prev.at }] : [])].slice(-20) };
   if (status === 'Paid') { const i = x.checklist.findIndex(c => /Full and final/.test(c.t)); if (i >= 0) x.checklist[i].done = true; }
-  x.hist.push(`${stamp()} · Settlement ${status.toLowerCase()} · ₹${amount.toLocaleString('en-IN')} (${by})`);
-  x.markModified('checklist'); await x.save();
-  await S.audit(req, 'Exit', `Settlement for ${emp.name}: ${status}, ₹${amount.toLocaleString('en-IN')}`, x.exitId);
-  if (status === 'Paid') await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your full and final settlement of ₹${amount.toLocaleString('en-IN')} is paid`, link: 'hr-exit' });
-  return res.json({ success: true, message: `Settlement ${status.toLowerCase()}`, exit: exitRow(x, emp) });
+  const owes = amount < 0, word = owes ? `recovery of ${inr(-amount)} from the employee` : inr(amount);
+  x.hist.push(`${stamp()} · Settlement ${status.toLowerCase()} · ${word}${reason ? ` – ${reason}` : ''} (${by})${closed.length ? `; loans closed: ${closed.join(', ')}` : ''}`);
+  x.markModified('checklist'); x.markModified('fnf'); await x.save();
+  await S.audit(req, 'Exit', `Settlement for ${emp.name}: ${status}, ${word}${estTotal !== null ? ` (estimate ${inr(estTotal)})` : ''}${reason ? `; ${reason}` : ''}${closed.length ? `; closed ${closed.join(', ')}` : ''}`, x.exitId);
+  if (status === 'Paid') await inbox.toEmployees([emp._id], { icon: 'wallet', text: owes ? `Your full and final settlement is closed: ${inr(-amount)} is due from you to the company` : `Your full and final settlement of ${inr(amount)} is paid`, link: 'hr-exit' });
+  return res.json({ success: true, message: `Settlement ${status.toLowerCase()}${closed.length ? `; ${closed.length} loan(s) closed` : ''}`, exit: exitRow(x, emp) });
 };
+
+/**
+ * POST /api/exits/:exitId/assets/:tag/recover (HR, Admin) { note } – HR-087: an asset the leaver does not return is recovered
+ * through the settlement at its replacement value. It leaves the person and is retired, so "Company assets returned" can be ticked.
+ */
+exports.recoverAsset = async (req, res) => {
+  const { x, emp } = await loadExit(req, res); if (!x) return;
+  const self = await selfEmployee(req);
+  if (self && self._id.equals(emp._id)) return res.status(403).json({ success: false, message: 'Someone else has to handle your own settlement.' });
+  if (!FNF.LEAVING.includes(x.status)) return res.status(409).json({ success: false, message: 'Only for an approved or completed exit.' });
+  if (x.fnf && x.fnf.status === 'Paid') return res.status(409).json({ success: false, message: 'The settlement is already paid.' });
+  const note = F.clean((req.body || {}).note, 300, true) || '';
+  if (note.length < 5) return S.sendErrors(res, [['note', 'Say why it is recovered instead of returned (e.g. lost, kept by the employee)']]);
+  const a = await Asset.findOne({ tag: String(req.params.tag || '').toUpperCase(), holder: emp._id, status: 'Assigned' });
+  if (!a) return res.status(404).json({ success: false, message: `${emp.name} does not hold that asset.` });
+  if (!(a.value > 0)) return res.status(409).json({ success: false, message: `Set the replacement value of ${a.tag} in Assets first.` });
+  const by = await S.actorName(req);
+  const done = await Asset.findOneAndUpdate({ _id: a._id, holder: emp._id, status: 'Assigned' }, { $set: { status: 'Retired', holder: null, recoveredInFnf: { exitId: x.exitId, employee: emp._id, amount: a.value, note, by, at: new Date() } } });
+  if (!done) return res.status(409).json({ success: false, message: 'This asset changed just now.' });
+  await AssetHistory.create({ asset: a._id, tag: a.tag, action: 'Retired', employee: emp._id, employeeName: emp.name, date: S.localToday(), note: `Not returned: ${inr(a.value)} recovered in the settlement ${x.exitId}. ${note}`.slice(0, 300), by: req.user._id, byName: by });
+  x.hist.push(`${stamp()} · Asset ${a.tag} not returned: ${inr(a.value)} recovered in the settlement (${by})`); await x.save();
+  await S.audit(req, 'Exit', `${emp.name}: asset ${a.tag} recovered in the settlement (${inr(a.value)}): ${note}`, x.exitId);
+  const ex = await require('../services/assetExit').sync(emp._id, `${a.tag} recovered in the settlement`); // HR-113
+  const fresh = ex ? await EmployeeExit.findById(x._id) : x;
+  return res.json({ success: true, message: `${a.tag} will be recovered in the settlement (${inr(a.value)})${ex && ex.done ? '. No assets left: "Company assets returned" is ticked.' : ''}`, exit: exitRow(fresh, emp) });
+};
+
+/** GET /api/exits/:exitId/fnf-statement (HR, Admin, or the person) – HR-087: the saved settlement as a PDF; HR views are logged */
+exports.fnfStatement = async (req, res) => {
+  const { x, emp } = await loadExit(req, res); if (!x) return;
+  const self = await selfEmployee(req), own = !!(self && self._id.equals(emp._id));
+  if (!own && !['HR', 'ADMIN'].includes(req.role)) return res.status(403).json({ success: false, message: 'You do not have permission to do this.' });
+  if (!x.fnf || !x.fnf.at) return res.status(404).json({ success: false, message: 'No settlement has been recorded yet.' });
+  if (own && x.fnf.status !== 'Paid') return res.status(404).json({ success: false, message: 'Your settlement statement is available once it is paid.' });
+  const co = (await require('../services/payrollCalc').getSettings()).company || {};
+  const pdf = await require('../services/fnfPdf').fnfPdf({ company: co, exit: { exitId: x.exitId, type: x.type, resignationDate: x.resignationDate, lastWorkingDay: x.lastWorkingDay }, employee: { name: emp.name, employeeId: emp.employeeId, designation: emp.designation || '', department: emp.department || '', doj: emp.dateOfJoining ? new Date(emp.dateOfJoining).toISOString().slice(0, 10) : '' }, fnf: x.fnf });
+  if (!own) await S.audit(req, 'Exit', `Opened the settlement statement of ${emp.name}`, x.exitId);
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="FnF-${x.exitId}-${emp.employeeId}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+  return res.send(pdf);
+};
+

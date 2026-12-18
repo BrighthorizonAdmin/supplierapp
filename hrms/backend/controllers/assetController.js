@@ -133,6 +133,8 @@ exports.assign = async (req, res) => {
   if (errs.length) return T.bad(res, errs);
   const emp = await S.findEmployee(req, res, b.employeeId); if (!emp) return;
   if (!emp.isActive || emp.status === 'Exited') return T.fail(res, 409, `${emp.name} is no longer active.`);
+  const doj = emp.dateOfJoining ? new Date(emp.dateOfJoining).toISOString().slice(0, 10) : ''; // HR-113: not before they joined
+  if (doj && since < doj) return T.bad(res, [['since', `${emp.name} joined on ${doj}; the handover date cannot be earlier`]]);
   const done = await withTransaction(async session => {
     const x = await Asset.findOneAndUpdate({ _id: a._id, status: 'In stock' }, { $set: { status: 'Assigned', holder: emp._id, since, condition: cond, updatedBy: req.user._id } }, { new: true, session });
     if (!x) return null;
@@ -141,7 +143,8 @@ exports.assign = async (req, res) => {
   });
   if (!done) return T.fail(res, 409, a.status === 'Assigned' ? `${a.tag} is already assigned. Record its return first.` : `${a.tag} is ${a.status.toLowerCase()} and cannot be assigned.`);
   await S.audit(req, 'Assets', `Assigned ${a.tag} to ${emp.name}`, a.tag);
-  ok(res, { message: `${a.tag} assigned to ${emp.name}` });
+  const ex = await require('../services/assetExit').sync(emp._id, `${a.tag} handed over`); // HR-113: reopens the exit item if they are leaving
+  ok(res, { message: `${a.tag} assigned to ${emp.name}${ex ? `. ${emp.name} is leaving: "Company assets returned" on exit ${ex.exitId} is open again.` : ''}` });
 };
 
 /** POST /api/assets/:tag/return (Admin) { condition, note? } – back to stock, or to repair if it needs it */
@@ -159,7 +162,8 @@ exports.returnAsset = async (req, res) => {
   });
   if (!done) return T.fail(res, 409, `${a.tag} is not assigned to anyone.`);
   await S.audit(req, 'Assets', `${a.tag} returned by ${holder ? holder.name : '—'} (${cond.toLowerCase()})`, a.tag);
-  ok(res, { message: `${a.tag} returned${status === 'Under repair' ? ' and sent for repair' : ' to stock'}` });
+  const ex = await require('../services/assetExit').sync(a.holder, `${a.tag} returned`); // HR-113: the last return clears the exit item
+  ok(res, { message: `${a.tag} returned${status === 'Under repair' ? ' and sent for repair' : ' to stock'}${ex && ex.done ? `. All assets are back: "Company assets returned" is ticked on exit ${ex.exitId}.` : ''}` });
 };
 
 /** POST /api/assets/:tag/condition (Admin) { condition, note? } – an unassigned asset that needs repair goes to repair */

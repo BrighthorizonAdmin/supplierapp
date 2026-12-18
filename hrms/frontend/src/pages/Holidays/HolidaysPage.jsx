@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useStore } from '../../store/store.js';
+import { atOffice } from '../../utils/attendance.js';
 import { empByName, isHR } from '../../utils/hr.js';
 import { MON, TODAY } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD } from '../../utils/format.js';
@@ -24,26 +26,29 @@ export default function HolidaysPage() {
   const [pick, setSt] = useUiKey('hol-st', null);
   // HR picks any state's list (or all of them); everyone else sees the list of their own office's state
   const st = hr ? (pick === 'All' || db.holStates.includes(pick) ? pick : db.holStates.includes(db.myState) ? db.myState : 'All') : db.myState;
-  const H = db.holidays.filter(h => h.date.startsWith(YEAR) && (st === 'All' || h.state === st)).sort((a, b) => a.date.localeCompare(b.date) || a.state.localeCompare(b.state));
+  // HRM-009: HR can look at one branch's calendar; everyone else already gets only their own
+  const [br, setBr] = useState(''), branch = db.offices.find(o => o.active && o.name === br && (st === 'All' || o.state === st));
+  const H = db.holidays.filter(h => h.date.startsWith(YEAR) && (st === 'All' || h.state === st) && (!branch || (h.state === branch.state && atOffice(h, branch.name)))).sort((a, b) => a.date.localeCompare(b.date) || a.state.localeCompare(b.state));
   const next = H.find(h => h.date >= TODAY && h.type !== 'Optional');
   const opt = db.optHol, optLeft = opt ? opt.remaining : 0;
   const offs = db.offices.filter(o => o.active && (st === 'All' || o.state === st));
   const del = h => act(() => holidaysApi.remove(h.id), { reload: ['schedule'] });
   const remind = h => act(() => holidaysApi.notify(h.id), { reload: ['schedule'] });
-  const sub = hr ? 'One list per state. Every office follows the list of its state; national holidays are in every list.'
+  const sub = hr ? 'One list per state, plus holidays for single offices. Choose an office to see its own calendar.'
     : db.myState ? `Your office (${me.loc || '—'}) follows the ${db.myState} holiday list.` : db.holNotice || 'Loading your holiday list…';
 
   return (
     <>
       <PageHead title={`Holidays ${YEAR}${st && st !== 'All' ? ' · ' + st : ''}`} sub={sub}>
         {hr && db.holStates.length ? <Seg uiKey="hol-st" options={[['All states', 'All'], ...db.holStates.map(s => [s, s])]} value={st} onChange={setSt} /> : null}
+        {hr ? <select aria-label="Office calendar" className="field !h-8 !w-auto text-[12.5px]" value={branch ? br : ''} onChange={ev => setBr(ev.target.value)}><option value="">All offices</option>{db.offices.filter(o => o.active && (st === 'All' || o.state === st)).map(o => <option key={o.name}>{o.name}</option>)}</select> : null}
         {hr ? <><Button icon="building-2" onClick={() => openModal(<OfficeModal />)}>Add office</Button><Button kind="p" icon="plus" onClick={() => openModal(<HolidayModal state={st} />)}>Add holiday</Button></> : null}
       </PageHead>
       <div className="grid lg:grid-cols-[1fr_320px] gap-3 items-start">
         <Card flush>
           {H.length ? <ul className="divide-y divide-line">{H.map(h => {
             const past = h.date < TODAY, [, m, d] = h.date.split('-');
-            const scope = [st === 'All' ? h.state : '', h.dept && h.dept !== 'All departments' ? h.dept + ' only' : ''].filter(Boolean).join(' · ');
+            const scope = [st === 'All' ? h.state : '', h.dept && h.dept !== 'All departments' ? h.dept + ' only' : '', h.offices && h.offices.length ? h.offices.join(', ') + ' only' : ''].filter(Boolean).join(' · ');
             const desc = h.desc || HOL_DESC[h.name];
             return (
               <li key={h.id} className={`flex items-center gap-3 px-4 py-2.5 ${past ? 'opacity-55' : ''}`}>
