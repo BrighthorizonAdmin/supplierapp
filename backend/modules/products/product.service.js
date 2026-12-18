@@ -220,12 +220,18 @@ const getProducts = async (query = {}) => {
   if (query.isFeatured !== undefined) match.isFeatured = query.isFeatured === 'true';
   if (query.category) match.category = query.category;
   if (query.brand) match.brand = query.brand;
-  if (query.search) match.$text = { $search: query.search };
+  // Part-of-word search: "KH80" or "80" finds "HS-KH80UL". Spaces, hyphens and
+  // other separators are optional, so "hs kh80" and "hskh80" find it too.
+  const chars = String(query.search || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (chars) {
+    const re = new RegExp(chars.split('').join('[^a-z0-9]*'), 'i');
+    match.$or = [{ name: re }, { productCode: re }, { sku: re }, { brand: re }, { tags: re }];
+  }
 
-  const sortOpts = query.search ? { score: { $meta: 'textScore' } } : { createdAt: -1 };
+  const sortOpts = { createdAt: -1 };
 
   const [data, total] = await Promise.all([
-    Product.find(match, query.search ? { score: { $meta: 'textScore' } } : {})
+    Product.find(match)
       .populate('createdBy', 'name')
       .sort(sortOpts)
       .skip(skip)
