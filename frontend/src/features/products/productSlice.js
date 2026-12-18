@@ -1,6 +1,7 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit';
 import api from '../../services/api';
 import toast from 'react-hot-toast';
+import { shrinkImageForUpload } from '../../utils/shrinkImage';
 
 export const fetchProducts = createAsyncThunk('product/fetchAll', async (params, { rejectWithValue }) => {
   try {
@@ -40,14 +41,17 @@ export const uploadProductImages = createAsyncThunk(
       let product = null;
       for (const file of files) {
         const formData = new FormData();
-        formData.append('image', file);
+        formData.append('image', await shrinkImageForUpload(file));
         const { data } = await api.post(`/products/${id}/images`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
         product = data.data;
       }
       return product;
-    } catch (err) { return rejectWithValue(err.response?.data?.message); }
+    } catch (err) {
+      if (err.response?.status === 413) return rejectWithValue('Image is too large for the server to accept. Try a smaller image.');
+      return rejectWithValue(err.response?.data?.message || err.message);
+    }
   }
 );
 

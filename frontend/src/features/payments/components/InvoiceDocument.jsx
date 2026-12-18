@@ -266,7 +266,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
                 {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
                     {item.serialNumbers.map((serial, serialIndex) => (
-                      <span key={serialIndex} style={{ fontFamily: "Consolas, 'Courier New', monospace", fontSize: '10px', fontWeight: 'bold', color: BLUE, background: '#eef4ff', border: '1px solid #c4d7f2', borderRadius: '3px', display: 'inline-block', padding: '2px 5px', lineHeight: '13px', wordBreak: 'break-all' }}>{serial}</span>
+                      <span key={serialIndex} style={{ fontFamily: "Consolas, 'Courier New', monospace", fontSize: '10px', fontWeight: 'bold', color: BLUE, background: '#eef4ff', border: '1px solid #c4d7f2', borderRadius: '3px', display: 'inline-block', padding: '2px 5px', lineHeight: '13px', maxWidth: '100%', overflowWrap: 'anywhere' }}>{serial}</span>
                     ))}
                   </div>
                 )}
