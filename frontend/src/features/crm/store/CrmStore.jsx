@@ -39,8 +39,14 @@ export const CrmStore = ({ children }) => {
     crmApi.users().then(setUsers).catch(() => {});
   }, [reloadLeads, reloadOpps, reloadMasters, reloadProspects]);
 
-  // refresh every minute so "Not started" and activity colours stay current
-  useEffect(() => { const t2 = setInterval(() => { reloadLeads(); reloadOpps(); }, 60000); return () => clearInterval(t2); }, [reloadLeads, reloadOpps]);
+  // refresh every minute so "Not started" and activity colours stay current;
+  // prospects too, so a prospect saved in another tab or by a colleague appears in the dropdowns without a page refresh
+  useEffect(() => { const t2 = setInterval(() => { reloadLeads(); reloadOpps(); reloadProspects(); }, 60000); return () => clearInterval(t2); }, [reloadLeads, reloadOpps, reloadProspects]);
+  useEffect(() => {
+    const onFocus = () => { reloadProspects(); reloadMasters(); };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [reloadProspects, reloadMasters]);
 
   // keep the list in step after a lead is saved on the lead screen
   const putLead = useCallback((l) => {
@@ -58,12 +64,21 @@ export const CrmStore = ({ children }) => {
     setOpps((list) => { const slim = { ...o, timeline: undefined, messages: (o.timeline || []).length || 1 }; const i = list.findIndex((x) => x._id === o._id); if (i < 0) return [slim, ...list]; const n = [...list]; n[i] = { ...n[i], ...slim }; return n; });
   }, []);
 
+  // dropdown helpers: people lists from Masters (empty list = everyone) and active prospects; the value already on a record always stays
+  const idOf = (v) => String((v && v._id) || v || '');
+  const people = useCallback((list, ...keep) => {
+    const ids = ((masters.people || {})[list] || []).map(String);
+    const k = keep.map(idOf).filter(Boolean);
+    return ids.length ? users.filter((u) => ids.includes(String(u._id)) || k.includes(String(u._id))) : users;
+  }, [masters, users]);
+  const activePros = useCallback((...keep) => { const k = keep.map(idOf).filter(Boolean); return prospects.filter((p) => (p.active !== false && !p.mergedInto) || k.includes(String(p._id))); }, [prospects]);
+
   const value = useMemo(() => ({
     leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp,
-    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters,
+    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters, people, activePros,
     users, prospects, setProspects, reloadProspects,
     nl, setNl, patchNl: (p) => setNl((s) => ({ ...s, ...p })),
-  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, users, prospects, reloadProspects, nl]);
+  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, people, activePros, users, prospects, reloadProspects, nl]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };

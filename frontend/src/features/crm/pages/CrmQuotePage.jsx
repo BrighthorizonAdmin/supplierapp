@@ -27,7 +27,7 @@ const CrmQuotePage = () => {
   const acc = useCrmAccess();
   const canWrite = acc.can('quotes', 'write');
   const meName = useSelector((s) => s.auth.user?.name) || '';
-  const { users, prospects, M } = useCrm();
+  const { users, prospects, M, activePros } = useCrm();
   const [q, setQ] = useState(null);
   const [lines, setLines] = useState([]);
   const linesRef = useRef([]);
@@ -205,7 +205,7 @@ const CrmQuotePage = () => {
   );
 
   /* ── fields ── */
-  const custOpts = prospects.map((p) => [p._id, p.name + (p.type === 'Individual' && p.company ? ` (${p.company.name || ''})` : '') + (p.gstin ? ` – ${p.gstin}` : '')]);
+  const custOpts = activePros(q.customer).map((p) => [p._id, p.name + (p.type === 'Individual' && p.company ? ` (${p.company.name || ''})` : '') + (p.gstin ? ` – ${p.gstin}` : '')]);
   const custP = prospects.find((p) => p._id === idOf(q.customer));
   // Attention: the customer's contacts (prospect master contacts + individuals linked to the company); several can be tagged
   const contactList = [...(custP?.contacts || []).filter((c) => (c.kind || 'Contact') === 'Contact' && c.name).map((c) => ({ name: c.name, email: c.email || '', job: c.job || '' })),

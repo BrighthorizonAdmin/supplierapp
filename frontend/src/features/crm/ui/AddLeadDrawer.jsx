@@ -1,7 +1,7 @@
 // Buvvas CRM — "Add lead" side panel (mockup ACTN.addLead + dupCheck): checks business name and phone before saving.
 import { useEffect, useState } from 'react';
 import { Drawer, Btn, Note, useToast } from './kit';
-import { crmApi, errMsg, isQuietError } from '../crmApi';
+import { crmApi, errMsg, isQuietError, phoneOk, phoneChars, PHONE_HINT } from '../crmApi';
 import { useCrm } from '../store/CrmStore';
 
 const SRC = ['IndiaMART', 'Meta ads', 'Google Ads', 'WhatsApp', 'Website', 'JustDial', 'Field visit', 'Call list'];
@@ -12,7 +12,8 @@ const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
   const [f, setF] = useState({ name: '', contactName: '', phone: '', city: 'Hyderabad', source: SRC[0], requirement: '' });
   const [dup, setDup] = useState(undefined); // undefined = not checked, null = no match, object = match
   const [busy, setBusy] = useState(false);
-  const s = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const s = (k) => (e) => setF((x) => ({ ...x, [k]: k === 'phone' ? phoneChars(e.target.value) : e.target.value }));
+  const blocked = !!(dup && dup.oppCode); // same business: blocked; similar names only warn
 
   useEffect(() => {
     const n = f.name.trim(); const p = f.phone.replace(/\D/g, '');
@@ -23,13 +24,14 @@ const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
 
   const save = async () => {
     if (!f.name.trim() || !f.phone.trim()) { toast('Enter the business name and phone first'); return; }
+    if (!phoneOk(f.phone)) { toast(`Phone: ${PHONE_HINT}`); return; }
     setBusy(true);
     try { const o = await crmApi.createOpp(f); putOpp(o); toast(`Lead saved and assigned to ${meName || 'you'}`); onSaved(o); }
     catch (e) { setBusy(false); if (!isQuietError(e)) toast(errMsg(e)); }
   };
 
   let box = null;
-  if (dup) {
+  if (blocked) {
     box = (
       <Note tone="bad" ic="copy-x">
         <b>This lead already exists</b> and is owned by <b>{dup.owner}</b>.<br />
@@ -40,12 +42,14 @@ const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
         </div>
       </Note>
     );
-  } else if (dup === null) box = <Note tone="good" ic="circle-check">No match on phone or business name. You can save this lead.</Note>;
+  } else if (dup && dup.similar) {
+    box = <Note tone="warn" ic="search-check"><b>Similar names exist</b> (not the same business, so you can still save):{dup.similar.map((x) => <div key={x.oppCode} className="sm"><span className="mono">{x.oppCode}</span> · {x.name} · {x.city} · {x.owner}</div>)}</Note>;
+  } else if (dup === null) box = <Note tone="good" ic="circle-check">No lead with this business name or phone. You can save this lead.</Note>;
   else box = <Note tone="info" ic="search-check">Type the business name or phone. The app checks for duplicates as you type.</Note>;
 
   return (
     <Drawer title="Add lead" sub="The app checks phone and business name before saving, so the same customer is never added twice." onClose={onClose}
-      foot={<><Btn t="Cancel" k="s" onClick={onClose} /><Btn t="Save lead" ic="check" k="p" disabled={!!dup || busy} onClick={save} /></>}>
+      foot={<><Btn t="Cancel" k="s" onClick={onClose} /><Btn t="Save lead" ic="check" k="p" disabled={blocked || busy} onClick={save} /></>}>
       <div className="grid" style={{ gap: 12 }}>
         <label className="f"><span>Business name</span><input className="field" placeholder="e.g. Sri Lakshmi Supermarket" value={f.name} onChange={s('name')} autoFocus /></label>
         <div className="grid g2"><label className="f"><span>Contact person</span><input className="field" value={f.contactName} onChange={s('contactName')} /></label><label className="f"><span>Phone</span><input className="field" placeholder="+91" value={f.phone} onChange={s('phone')} /></label></div>

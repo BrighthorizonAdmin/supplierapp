@@ -15,9 +15,15 @@ export const crmApi = {
   targets: (month) => api.get('/crm/targets', { params: { month } }).then(d),
   setTarget: (month, userId, amount) => api.put(`/crm/targets/${month}/${userId}`, { amount }).then(d),
 
+  saveCity: (body) => api.post('/crm/masters-city', body).then(d),
+  removeCity: (name) => api.delete(`/crm/masters-city/${encodeURIComponent(name)}`).then(d),
+  setPeople: (list, ids) => api.put(`/crm/masters-people/${list}`, { ids }).then(d),
+
   prospects: (params) => api.get('/crm/prospects', { params }).then(d),
+  checkProspect: (params) => api.get('/crm/prospects-check', { params }).then(d),
   createProspect: (body) => api.post('/crm/prospects', body).then(d),
   updateProspect: (id, body) => api.put(`/crm/prospects/${id}`, body).then(d),
+  mergeProspects: (keep, ids) => api.post('/crm/prospects-merge', { keep, ids }).then(d),
 
   leads: () => api.get('/crm/leads').then(d),
   nextLeadCode: () => api.get('/crm/leads-next-code').then(d),
@@ -49,6 +55,7 @@ export const crmApi = {
   oppLost: (id, body) => api.patch(`/crm/opps/${id}/lost`, body).then(d),
   oppRestore: (id) => api.patch(`/crm/opps/${id}/restore`).then(d),
   oppTag: (id, userId, handover) => api.post(`/crm/opps/${id}/tag`, { userId, handover }).then(d),
+  oppHandoverReply: (id, accept, note) => api.post(`/crm/opps/${id}/handover-reply`, { accept, note }).then(d),
   oppTimeline: (id, body) => api.post(`/crm/opps/${id}/timeline`, body).then(d),
   oppAddActivity: (id, body) => api.post(`/crm/opps/${id}/activities`, body).then(d),
   oppEditActivity: (id, aid, body) => api.put(`/crm/opps/${id}/activities/${aid}`, body).then(d),
@@ -93,6 +100,14 @@ export const crmApi = {
   sendInvoice: (id, body) => api.post(`/crm/invoices/${id}/send`, body).then(d),
   invoiceNote: (id, text) => api.post(`/crm/invoices/${id}/timeline`, { text }).then(d),
 };
+
+// Same input rules as the server: phone / mobile = numbers only (6–15 digits, + spaces - allowed); email = a real address.
+export const phoneOk = (v) => { if (!v) return true; const n = String(v).replace(/\D/g, '').length; return /^[+\d\s\-().]+$/.test(String(v)) && n >= 6 && n <= 15; };
+export const emailOk = (v) => !v || /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(v).trim());
+export const PHONE_HINT = 'Numbers only (6 to 15 digits; +, spaces and - are allowed)';
+export const EMAIL_HINT = 'Enter a valid email, for example name@company.com';
+// keep only characters a phone number can have while typing
+export const phoneChars = (v) => String(v || '').replace(/[^\d+\s\-()]/g, '');
 
 // Message to show for a failed call (the app's interceptor already toasts 403 / 5xx).
 export const errMsg = (e, fallback = 'Something went wrong') => e?.response?.data?.message || fallback;

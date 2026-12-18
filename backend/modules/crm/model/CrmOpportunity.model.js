@@ -26,6 +26,16 @@ schema.add({
   invoiceBranch: { type: String, trim: true, default: '' },          // branch the invoice is raised from
   salesBuddy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   misTag: { type: String, trim: true, default: '' },                 // Sales / MIS tag
+  // hand over to field: the field person accepts or declines
+  handover: {
+    to: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    at: { type: Date },
+    status: { type: String, enum: ['', 'Pending', 'Accepted', 'Declined'], default: '' },
+    repliedAt: { type: Date },
+    note: { type: String, trim: true, default: '' },
+  },
+  mergedLeads: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CrmLead' }], // leads merged into this opportunity on convert
 });
 
 module.exports = mongoose.model('CrmOpportunity', schema);

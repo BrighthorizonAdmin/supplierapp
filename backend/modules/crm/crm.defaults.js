@@ -21,4 +21,11 @@ const DEFAULT_MASTERS = {
   'Lost Reasons': ['Requirement postponed', 'Lost to competitor - price', 'Feature Gaps', 'Poor qualification', 'Not Reachable', 'Vertical Not Mapped', 'Junk-Marketing', 'Very Low Budget', 'Silent after demo', 'Lost to competitor - fit', 'Lost to competitor - perception', 'Silent after quote'],
 };
 
-module.exports = { DEFAULT_MASTERS };
+// City master: city -> state (picking a city on a form fills its state). Only used to fill the list the first time.
+const DEFAULT_CITIES = {
+  Hyderabad: 'Telangana', Secunderabad: 'Telangana', Warangal: 'Telangana', Karimnagar: 'Telangana',
+  Visakhapatnam: 'Andhra Pradesh', Vijayawada: 'Andhra Pradesh', Guntur: 'Andhra Pradesh', Tirupati: 'Andhra Pradesh', Nellore: 'Andhra Pradesh',
+  Bengaluru: 'Karnataka', Mysuru: 'Karnataka', Chennai: 'Tamil Nadu', Coimbatore: 'Tamil Nadu', Kochi: 'Kerala', Pune: 'Maharashtra', Mumbai: 'Maharashtra',
+};
+
+module.exports = { DEFAULT_MASTERS, DEFAULT_CITIES };

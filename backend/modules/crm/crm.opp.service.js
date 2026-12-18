@@ -13,7 +13,7 @@ const { mine } = require('./crm.access');
 const auto = require('./crm.automation');
 
 const { OPP_STAGES, PROB } = CrmOpportunity;
-const { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf } = _h;
+const { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf, checkPresales, checkPhone, nameKey, phoneKey, similarName } = _h;
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 
 const POPULATE = [
@@ -22,6 +22,7 @@ const POPULATE = [
   { path: 'salesperson', select: 'name email' }, { path: 'presales1', select: 'name email' }, { path: 'presales2', select: 'name email' },
   { path: 'generatedBy', select: 'name email' }, { path: 'createdBy', select: 'name email' }, { path: 'followers', select: 'name email' },
   { path: 'activities.assignedTo', select: 'name email' }, { path: 'fromLead', select: 'leadCode name source createdAt' }, { path: 'salesBuddy', select: 'name email' },
+  { path: 'handover.to', select: 'name email' }, { path: 'handover.by', select: 'name email' }, { path: 'mergedLeads', select: 'leadCode name source createdAt' },
 ];
 const find = async (id) => { const o = isId(id) ? await CrmOpportunity.findById(id) : null; if (!o) throw new AppError('Opportunity not found', 404); return o; };
 const withProb = (o) => ({ ...o, probability: PROB[o.stage] ?? 0 });
@@ -69,23 +70,25 @@ const updateOpp = async (id, data, user) => {
   const lines = [];
   const { stage, expectedRevenue } = data;
   const rest = { ...data };
-  ['stage', 'expectedRevenue', 'requirement', 'expectedClosing', 'stagnant', 'stagnantDate', 'followers', 'invoiceBranch', 'misTag', 'salesBuddy', 'wonDate'].forEach((k) => delete rest[k]);
+  ['stage', 'expectedRevenue', 'requirement', 'expectedClosing', 'stagnant', 'stagnantDate', 'followers', 'invoiceBranch', 'misTag', 'salesBuddy', 'wonDate', 'handover', 'mergedLeads'].forEach((k) => delete rest[k]);
   const { set, unset } = pickLead(rest);
+  checkPresales(set, unset, o);
+  // expected revenue: numbers only (commas, spaces and ₹ are fine); letters are refused, never silently turned into 0
+  let rev;
+  if (expectedRevenue !== undefined) {
+    const raw = String(expectedRevenue ?? '').replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+    if (raw !== '' && !/^\d+(\.\d+)?$/.test(raw)) throw new AppError('Expected Revenue: enter numbers only, for example 45000', 400);
+    rev = Math.round(Number(raw) || 0);
+  }
 
   if (stage !== undefined && stage !== o.stage) {
     if (!OPP_STAGES.includes(stage) || stage === 'Lost') throw new AppError('Invalid stage', 400);
     lines.push(`Stage changed from <b>${esc(o.stage)}</b> to <b>${esc(stage)}</b>`);
     o.stage = stage;
-    if (stage === 'Won') {
-      // Won (requirement doc): final revenue and actual deal closing date
-      const wd = data.wonDate ? new Date(data.wonDate) : new Date();
-      o.wonLostDate = Number.isNaN(wd.getTime()) ? new Date() : wd; o.lost = false;
-    }
+    // Won: the closing date is the day the deal is won (today); a past or future date is not accepted
+    if (stage === 'Won') { o.wonLostDate = new Date(); o.lost = false; }
   }
-  if (expectedRevenue !== undefined) {
-    const v = Math.max(0, Math.round(Number(String(expectedRevenue).replace(/[^\d.]/g, '')) || 0));
-    if (v !== o.expectedRevenue) { lines.push(`Expected value changed from ${inr(o.expectedRevenue)} to <b>${inr(v)}</b>`); o.expectedRevenue = v; }
-  }
+  if (rev !== undefined && rev !== o.expectedRevenue) { lines.push(`Expected value changed from ${inr(o.expectedRevenue)} to <b>${inr(rev)}</b>`); o.expectedRevenue = rev; }
   Object.keys(OPP_FIELDS).forEach((k) => {
     if (data[k] === undefined) return;
     let v = data[k];
@@ -160,10 +163,39 @@ const tagUser = async (id, userId, handover, user) => {
   if (!isId(userId)) throw new AppError('Choose a person', 400);
   const nm = await userName(userId);
   if (!nm) throw new AppError('Person not found', 404);
+  if (handover && String(userId) === String(o.salesperson || '')) throw new AppError('Choose someone other than the salesperson', 400);
+  if (handover && o.handover && o.handover.status === 'Pending' && String(o.handover.to) === String(userId)) throw new AppError(`${nm} has not replied to the hand-over yet`, 400);
   if (!o.followers.some((f) => String(f) === String(userId))) o.followers.push(userId);
   const owner = await userName(o.salesperson);
-  o.timeline.push({ kind: 'change', text: handover ? `Handed over to field: <b>${esc(nm)}</b> will close. ${esc(owner || 'The owner')} stays as the generating associate for the incentive split` : `<b>${esc(nm)}</b> tagged on this lead (full access)`, ...by(user) });
+  if (handover) o.handover = { to: userId, by: user.id, at: new Date(), status: 'Pending', note: '' };
+  o.timeline.push({ kind: 'change', text: handover ? `Handed over to field: <b>${esc(nm)}</b> · waiting for ${esc(nm)} to accept. ${esc(owner || 'The owner')} stays as the generating associate for the incentive split` : `<b>${esc(nm)}</b> tagged on this lead (full access)`, ...by(user) });
   await o.save();
+  // the field person gets a bell notification with a link to the opportunity
+  if (String(userId) !== String(user.id)) {
+    await auto.notifyUser(userId, {
+      title: handover ? `${user.name || 'Someone'} handed over an opportunity to you` : `${user.name || 'Someone'} tagged you on an opportunity`,
+      message: handover ? `${o.oppCode} · "${o.name}". Open it and click Accept or Decline.` : `${o.oppCode} · "${o.name}". You now have full access.`,
+    }, user, { type: 'CrmOpportunity', id: o._id });
+  }
+  return getOpp(id, user);
+};
+
+// Hand over: the field person accepts or declines; the owner and whoever handed it over are told
+const handoverReply = async (id, { accept, note }, user) => {
+  const o = await find(id);
+  const h = o.handover || {};
+  if (h.status !== 'Pending') throw new AppError('There is no hand-over waiting for a reply', 400);
+  if (String(h.to) !== String(user.id) && !user.all) throw new AppError('Only the person it was handed over to can reply', 403);
+  const n = String(note || '').trim().slice(0, 500);
+  o.handover.status = accept ? 'Accepted' : 'Declined';
+  o.handover.repliedAt = new Date(); o.handover.note = n;
+  const who = String(h.to) === String(user.id) ? (user.name || 'The field person') : `${(await userName(h.to)) || 'The field person'} (reply entered by ${user.name || 'a manager'})`;
+  if (!accept) o.followers = o.followers.filter((f) => String(f) !== String(h.to));
+  o.timeline.push({ kind: 'change', text: `${esc(who)} <b>${accept ? 'accepted' : 'declined'}</b> the hand-over${n ? `: ${esc(n)}` : ''}`, ...by(user) });
+  await o.save();
+  for (const to of [...new Set([String(o.salesperson || ''), String(h.by || '')])].filter((x) => x && x !== String(user.id))) {
+    await auto.notifyUser(to, { title: `Hand-over ${accept ? 'accepted' : 'declined'}`, message: `${who} ${accept ? 'accepted' : 'declined'} ${o.oppCode} · "${o.name}"${n ? `: ${n}` : ''}` }, user, { type: 'CrmOpportunity', id: o._id });
+  }
   return getOpp(id, user);
 };
 
@@ -236,7 +268,9 @@ const convertLead = async (leadId, { mode, salesperson, mergeInto, mergeLeads },
   let opp;
   if (mode === 'merge' && mergeInto) {
     opp = await findFor(mergeInto, user);
+    if (opp.stage === 'Lost') throw new AppError('That opportunity is lost. Restore it first, or convert this lead to a new opportunity', 400);
     opp.timeline.push({ kind: 'change', text: `Lead <b>${esc(lead.leadCode)}</b> (${esc(lead.name)}) merged into this opportunity`, ...by(user) });
+    if (!opp.mergedLeads.some((x) => String(x) === String(lead._id))) opp.mergedLeads.push(lead._id);
     await opp.save();
     lead.timeline.push({ kind: 'change', text: `Merged into opportunity <b>${esc(opp.oppCode)}</b>`, ...by(user) });
   } else {
@@ -259,10 +293,14 @@ const convertLead = async (leadId, { mode, salesperson, mergeInto, mergeLeads },
   // other open leads of the same customer, merged into this opportunity
   const ids = (Array.isArray(mergeLeads) ? mergeLeads : []).filter((x) => isId(x) && String(x) !== String(lead._id));
   if (ids.length) {
-    await CrmLead.updateMany({ _id: { $in: ids }, converted: { $exists: false } }, {
-      $set: { archived: true },
-      $push: { timeline: { kind: 'change', text: `Merged into the opportunity of <b>${esc(lead.name)}</b>`, ...by(user) } },
-    });
+    const open = (await CrmLead.find({ _id: { $in: ids }, converted: { $exists: false } }).select('_id').lean()).map((x) => x._id);
+    if (open.length) {
+      await CrmLead.updateMany({ _id: { $in: open } }, {
+        $set: { archived: true, converted: opp._id, closedDate: new Date() },
+        $push: { timeline: { kind: 'change', text: `Merged into opportunity <b>${esc(opp.oppCode)}</b> (${esc(opp.name)})`, ...by(user) } },
+      });
+      await CrmOpportunity.updateOne({ _id: opp._id }, { $addToSet: { mergedLeads: { $each: open } } });
+    }
   }
   return { opportunity: await getOpp(opp._id, user), merged: mode === 'merge' };
 };
@@ -281,19 +319,25 @@ const snooze = async (id, user) => {
 };
 
 /* Add lead (mockup addLead): duplicate check on business name and phone, then a new opportunity in Suspect */
-const dupCheck = async ({ name, phone }) => {
-  const n = String(name || '').trim().toLowerCase();
-  const p = String(phone || '').replace(/\D/g, '');
-  if (n.length < 4 && p.length < 4) return null;
-  const all = await CrmOpportunity.find({}).select('oppCode name city phone stage salesperson').populate('salesperson', 'name').lean();
-  const d = all.find((o) => (n.length >= 4 && String(o.name).toLowerCase().includes(n)) || (p.length >= 4 && String(o.phone || '').replace(/\D/g, '').endsWith(p.slice(-Math.min(p.length, 10)))));
-  return d ? { oppCode: d.oppCode, name: d.name, city: d.city, phone: mask(d.phone), stage: d.stage, owner: d.salesperson ? d.salesperson.name : 'Unassigned' } : null;
+// blocked only by the SAME business (same name ignoring case/punctuation/Pvt Ltd, or the same 10-digit phone);
+// names that merely share a word ("Mart", "Stores") are listed as "similar" and do not block
+const card = (d) => ({ oppCode: d.oppCode, name: d.name, city: d.city, phone: mask(d.phone), stage: d.stage, owner: d.salesperson ? d.salesperson.name : 'Unassigned' });
+const dupScan = async ({ name, phone }) => {
+  const nk = nameKey(name); const pk = phoneKey(phone);
+  const pFull = pk.length === 10 ? pk : '';
+  if (nk.length < 3 && !pFull) return { dup: null, similar: [] };
+  const all = await CrmOpportunity.find({}).select('oppCode name city phone mobile stage salesperson').populate('salesperson', 'name').lean();
+  const d = all.find((o) => (nk.length >= 3 && nameKey(o.name) === nk) || (pFull && [o.phone, o.mobile].some((x) => phoneKey(x) === pFull)));
+  const similar = d ? [] : all.filter((o) => String(name || '').trim().length >= 3 && similarName(name, o.name)).slice(0, 5).map(card);
+  return { dup: d ? card(d) : null, similar };
 };
+const dupCheck = async (q) => { const r = await dupScan(q); return r.dup ? r.dup : r.similar.length ? { similar: r.similar } : null; };
 const createOpp = async (data, user) => {
   const name = String(data.name || '').trim(); const phone = String(data.phone || '').trim();
   if (!name || !phone) throw new AppError('Enter the business name and phone first', 400);
-  const dup = await dupCheck({ name, phone });
-  if (dup) throw new AppError(`This lead already exists and is owned by ${dup.owner}`, 409);
+  checkPhone('Phone', phone);
+  const { dup } = await dupScan({ name, phone });
+  if (dup) throw new AppError(`This lead already exists (${dup.oppCode} · ${dup.name}) and is owned by ${dup.owner}`, 409);
   const o = await CrmOpportunity.create({
     oppCode: await generateCode(CrmOpportunity, 'OP', 'oppCode', 'yyyyMM'),
     name, phone, contactName: String(data.contactName || '').trim() || '—', city: String(data.city || '').trim(), source: String(data.source || '').trim(),
@@ -312,4 +356,4 @@ const accessRequest = async (id, kind, user) => {
   return { owner: ow || 'the owner' };
 };
 
-module.exports = { snooze, dupCheck, createOpp, accessRequest, listOpps, getOpp, updateOpp, markLost, restore, tagUser, addTimeline, saveActivity, completeActivity, convertCandidates, convertLead, OPP_STAGES, PROB, PRI };
+module.exports = { handoverReply, snooze, dupCheck, createOpp, accessRequest, listOpps, getOpp, updateOpp, markLost, restore, tagUser, addTimeline, saveActivity, completeActivity, convertCandidates, convertLead, OPP_STAGES, PROB, PRI };

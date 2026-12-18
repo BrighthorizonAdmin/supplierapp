@@ -8,7 +8,7 @@ const CrmLead = require('./model/CrmLead.model');
 const CrmProspect = require('./model/CrmProspect.model');
 const CrmMaster = require('./model/CrmMaster.model');
 const User = require('../auth/model/User.model');
-const { DEFAULT_MASTERS } = require('./crm.defaults');
+const { DEFAULT_MASTERS, DEFAULT_CITIES } = require('./crm.defaults');
 const { AppError } = require('../../middlewares/error.middleware');
 const { generateCode } = require('../../utils/autoCode');
 const { leadVisible, leadFilter } = require('./crm.access');
@@ -20,6 +20,37 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const isId = (v) => mongoose.Types.ObjectId.isValid(v) && String(v).length === 24;
 const PRI = ['', 'Low', 'Medium', 'High'];
 const SP_TEAMS = 'Salesperson Teams';
+const CITY = 'City'; // values = city names, map = city -> state
+const PEOPLE = 'People Lists'; // map = { salesperson: [userId], presales: [userId], generatedBy: [userId] }
+const PEOPLE_KEYS = ['salesperson', 'presales', 'generatedBy'];
+
+/* ── input checks (phone / mobile: numbers only; email: a real address) ── */
+const digits = (x) => String(x || '').replace(/\D/g, '');
+const phoneOk = (v) => { if (!v) return true; const d = digits(v); return /^[+\d\s\-().]+$/.test(String(v)) && d.length >= 6 && d.length <= 15; };
+const emailOk = (v) => !v || /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(v).trim());
+const PHONE_MSG = 'enter numbers only (6 to 15 digits; +, spaces and - are allowed)';
+const checkPhone = (label, v) => { if (!phoneOk(v)) throw new AppError(`${label}: ${PHONE_MSG}`, 400); };
+const checkEmail = (label, v) => { if (!emailOk(v)) throw new AppError(`${label}: enter a valid email address, for example name@company.com`, 400); };
+const samePeople = (a, b) => { const x = String(a || ''); return !!x && x === String(b || ''); };
+
+/* ── duplicate keys: names without case, punctuation or Pvt/Ltd; phones by their last 10 digits ── */
+const normName = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ')
+  .replace(/\b(m s|pvt|private|ltd|limited|llp|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const nameKey = (s) => normName(s).replace(/ /g, '');
+const phoneKey = (x) => { const d = digits(x); return d.length >= 10 ? d.slice(-10) : d.length >= 6 ? d : ''; };
+// common words that alone do not make two names similar ("Mart", "Stores", "Sri" ...)
+const STOP = new Set(['sri', 'shri', 'sree', 'and', 'mart', 'store', 'stores', 'traders', 'trading', 'enterprise', 'enterprises', 'shop', 'super', 'supermarket', 'supermarkets', 'market', 'india', 'group', 'industries', 'retail', 'fresh', 'new', 'solutions', 'services', 'agency', 'agencies', 'company', 'co']);
+const sigWords = (s) => normName(s).split(' ').filter((w) => w.length >= 3 && !STOP.has(w));
+const similarName = (a, b) => {
+  const ka = nameKey(a); const kb = nameKey(b);
+  if (!ka || !kb) return false;
+  if (ka === kb) return true;
+  if (Math.min(ka.length, kb.length) >= 6 && (ka.includes(kb) || kb.includes(ka))) return true;
+  const wa = sigWords(a); const wb = new Set(sigWords(b));
+  if (!wa.length || !wb.size) return false;
+  const shared = wa.filter((w) => wb.has(w)).length;
+  return shared > 0 && shared / Math.min(wa.length, wb.size) >= 0.67;
+};
 
 const LEAD_POPULATE = [
   { path: 'prospect', populate: { path: 'company', select: 'name street street2 city state pin country gstin contacts' } },
@@ -30,6 +61,7 @@ const LEAD_POPULATE = [
   { path: 'generatedBy', select: 'name email' },
   { path: 'createdBy', select: 'name email' },
   { path: 'activities.assignedTo', select: 'name email' },
+  { path: 'converted', select: 'oppCode name stage' },
 ];
 const findLead = async (id, user) => {
   const lead = isId(id) ? await CrmLead.findById(id) : null;
@@ -49,14 +81,78 @@ const userName = async (id) => { if (!id || !isId(id)) return ''; const u = awai
 const getMasters = async () => {
   const docs = await CrmMaster.find().lean();
   const have = new Set(docs.map((d) => d.category));
-  const missing = [...Object.keys(DEFAULT_MASTERS), SP_TEAMS].filter((c) => !have.has(c));
+  const missing = [...Object.keys(DEFAULT_MASTERS), SP_TEAMS, CITY, PEOPLE].filter((c) => !have.has(c));
   if (missing.length) {
-    await CrmMaster.insertMany(missing.map((category) => ({ category, values: DEFAULT_MASTERS[category] || [], map: {} })), { ordered: false }).catch(() => {});
+    await CrmMaster.insertMany(missing.map((category) => (category === CITY
+      ? { category, values: Object.keys(DEFAULT_CITIES), map: { ...DEFAULT_CITIES } }
+      : { category, values: DEFAULT_MASTERS[category] || [], map: {} })), { ordered: false }).catch(() => {});
     return getMasters();
   }
-  const out = { lists: {}, salespersonTeams: {} };
-  docs.forEach((d) => { if (d.category === SP_TEAMS) out.salespersonTeams = d.map || {}; else if (!String(d.category).startsWith('_')) out.lists[d.category] = d.values; });
+  const out = { lists: {}, salespersonTeams: {}, cityState: {}, people: {} };
+  docs.forEach((d) => {
+    if (d.category === SP_TEAMS) out.salespersonTeams = d.map || {};
+    else if (d.category === PEOPLE) out.people = d.map || {};
+    else if (d.category === CITY) { out.lists[CITY] = [...(d.values || [])].sort((a, b) => a.localeCompare(b)); out.cityState = d.map || {}; }
+    else if (!String(d.category).startsWith('_')) out.lists[d.category] = d.values;
+  });
   return out;
+};
+
+/* City master: add / rename / change state. Same city twice (any case) is refused. */
+const saveCity = async ({ name, state, old }, userId) => {
+  const nm = String(name || '').trim().replace(/\s+/g, ' ');
+  const st = String(state || '').trim();
+  if (!nm) throw new AppError('Enter the city name', 400);
+  if (!/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(nm)) throw new AppError('City: use letters only', 400);
+  await getMasters();
+  const doc = await CrmMaster.findOne({ category: CITY });
+  const vals = [...(doc.values || [])];
+  const map = { ...(doc.map || {}) };
+  const oldName = old ? vals.find((v) => v.toLowerCase() === String(old).trim().toLowerCase()) : null;
+  const clash = vals.find((v) => v.toLowerCase() === nm.toLowerCase() && v !== oldName);
+  if (clash) throw new AppError(`${clash} is already in the City master`, 409);
+  if (oldName) { vals.splice(vals.indexOf(oldName), 1); delete map[oldName]; }
+  vals.push(nm); map[nm] = st;
+  doc.values = vals; doc.map = map; doc.updatedBy = userId; doc.markModified('map');
+  await doc.save();
+  // a new state typed with the city joins the State master too
+  if (st) {
+    const sd = await CrmMaster.findOne({ category: 'State' });
+    if (sd && !(sd.values || []).some((v) => v.toLowerCase() === st.toLowerCase())) { sd.values.push(st); await sd.save(); }
+  }
+  return getMasters();
+};
+const removeCity = async (name, userId) => {
+  await getMasters();
+  const doc = await CrmMaster.findOne({ category: CITY });
+  const v = (doc.values || []).find((x) => x.toLowerCase() === String(name || '').trim().toLowerCase());
+  if (!v) throw new AppError('City not found', 404);
+  doc.values = doc.values.filter((x) => x !== v);
+  const map = { ...(doc.map || {}) }; delete map[v];
+  doc.map = map; doc.updatedBy = userId; doc.markModified('map');
+  await doc.save();
+  return getMasters();
+};
+// a city typed on a form that is not in the master yet is added then and there (with the state given)
+const learnCity = async (city, state, userId) => {
+  const c = String(city || '').trim();
+  if (!c || !/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(c)) return;
+  const doc = await CrmMaster.findOne({ category: CITY }).lean();
+  if (doc && (doc.values || []).some((v) => v.toLowerCase() === c.toLowerCase())) return;
+  await saveCity({ name: c, state }, userId).catch(() => {});
+};
+
+/* People lists: who shows in the Salesperson / Presales / Lead Generated By dropdowns (empty list = everyone) */
+const setPeople = async (list, ids, userId) => {
+  if (!PEOPLE_KEYS.includes(list)) throw new AppError('Unknown list', 400);
+  if (!Array.isArray(ids)) throw new AppError('Ids must be a list', 400);
+  await getMasters();
+  const doc = await CrmMaster.findOne({ category: PEOPLE });
+  const map = { ...(doc.map || {}) };
+  map[list] = [...new Set(ids.filter(isId).map(String))];
+  doc.map = map; doc.updatedBy = userId; doc.markModified('map');
+  await doc.save();
+  return map;
 };
 
 const updateMaster = async (category, values, userId) => {
@@ -89,7 +185,7 @@ const teamOf = async (spId) => {
 
 const PROSPECT_FIELDS = ['type', 'name', 'company', 'title', 'job', 'purpose', 'street', 'street2', 'city', 'state', 'pin', 'country', 'baCode', 'subAccount', 'license',
   'gstTreatment', 'gstin', 'pan', 'landline', 'phone', 'email', 'website', 'grade', 'productLines', 'tags', 'invoiceBranch', 'salesperson', 'paymentTerms',
-  'priceList', 'notes', 'about', 'stores', 'turnover', 'established', 'employees', 'swCurrent', 'swPast', 'msmeStatus', 'msmeType', 'msmeNo', 'contacts'];
+  'priceList', 'notes', 'about', 'stores', 'turnover', 'established', 'employees', 'swCurrent', 'swPast', 'msmeStatus', 'msmeType', 'msmeNo', 'contacts', 'active'];
 const pickProspect = (data) => {
   const out = {};
   const unset = {};
@@ -100,11 +196,24 @@ const pickProspect = (data) => {
   });
   if (out.type === 'Company') { delete out.company; unset.company = 1; }
   if ('license' in out) out.license = !!out.license;
+  if ('active' in out) out.active = out.active !== false;
   if (Array.isArray(out.productLines)) out.productLines = out.productLines.map(String);
-  if (Array.isArray(out.contacts)) out.contacts = out.contacts.filter((c) => c && c.name).slice(0, 100);
+  ['name', 'phone', 'landline', 'email', 'city', 'state'].forEach((k) => { if (typeof out[k] === 'string') out[k] = out[k].trim(); });
+  checkPhone('Mobile', out.phone); checkPhone('Landline', out.landline); checkEmail('Email', out.email);
+  if (Array.isArray(out.contacts)) {
+    out.contacts = out.contacts.filter((c) => c && String(c.name || '').trim()).slice(0, 100).map((c) => {
+      const n = String(c.name).trim();
+      checkEmail(`Contact ${n} · Email`, c.email); checkPhone(`Contact ${n} · Phone`, c.phone); checkPhone(`Contact ${n} · Mobile`, c.mobile);
+      return { ...c, name: n, isDefault: !!c.isDefault };
+    });
+    // only one default contact
+    let seen = false;
+    out.contacts.forEach((c) => { if (c.isDefault) { if (seen) c.isDefault = false; seen = true; } });
+  }
   return { out, unset };
 };
 
+const PRO_POP = ['company', 'name street city state pin gstin contacts'];
 const listProspects = async (query = {}) => {
   const match = {};
   if (query.type) match.type = query.type;
@@ -112,25 +221,112 @@ const listProspects = async (query = {}) => {
     const r = { $regex: rx(query.search), $options: 'i' };
     match.$or = [{ name: r }, { city: r }, { gstin: r }, { phone: r }, { code: r }];
   }
-  return CrmProspect.find(match).populate('company', 'name street city state pin gstin contacts').sort({ createdAt: 1 }).lean();
+  return CrmProspect.find(match).populate(...PRO_POP).populate('mergedInto', 'code name').sort({ createdAt: 1 }).lean();
 };
+
+/* Duplicate check (create / edit / live hint in the form):
+ * blocked = same name (ignoring case, dots, Pvt/Ltd), same GSTIN, or a mobile / email used by another prospect or its contacts.
+ * similar = names that look alike (not blocked, only shown). An individual and its own company may share a phone or email. */
+const phonesOf = (p) => [p.phone, p.landline, ...(p.contacts || []).flatMap((c) => [c.phone, c.mobile])].map(phoneKey).filter(Boolean);
+const emailsOf = (p) => [p.email, ...(p.contacts || []).map((c) => c.email)].map((e) => String(e || '').trim().toLowerCase()).filter(Boolean);
+const prospectDup = async (data, exceptId) => {
+  const all = await CrmProspect.find({ mergedInto: { $exists: false } }).select('code name type company phone landline email gstin contacts active city').lean();
+  const me = { ...data };
+  const nk = nameKey(me.name); const ph = new Set(phonesOf(me)); const em = new Set(emailsOf(me)); const gst = String(me.gstin || '').trim().toUpperCase();
+  const related = (o) => (me.company && String(me.company) === String(o._id)) || (exceptId && String(o.company || '') === String(exceptId))
+    || (me.company && o.company && String(o.company) === String(me.company));
+  let dup = null; const similar = [];
+  for (const o of all) {
+    if (exceptId && String(o._id) === String(exceptId)) continue;
+    let why = '';
+    if (nk && o.type === (me.type || 'Company') && nameKey(o.name) === nk) why = 'the same name';
+    else if (gst && String(o.gstin || '').toUpperCase() === gst) why = `the same GSTIN (${gst})`;
+    else if (!related(o)) {
+      const p = phonesOf(o).find((x) => ph.has(x)); const e = emailsOf(o).find((x) => em.has(x));
+      if (p) why = `the same mobile number (…${p.slice(-4)})`; else if (e) why = `the same email (${e})`;
+    }
+    if (why && !dup) dup = { _id: o._id, code: o.code, name: o.name, active: o.active !== false, why };
+    else if (!why && me.name && similarName(me.name, o.name) && similar.length < 5) similar.push({ _id: o._id, code: o.code, name: o.name, city: o.city || '', active: o.active !== false });
+  }
+  return { dup, similar };
+};
+const blockDup = async (data, exceptId) => {
+  const { dup } = await prospectDup(data, exceptId);
+  if (dup) throw new AppError(`Duplicate prospect: ${dup.code} ${dup.name}${dup.active ? '' : ' (inactive)'} already has ${dup.why}. Use that prospect, or merge the two in Masters → Prospect.`, 409);
+};
+const checkProspect = async (q = {}) => prospectDup({ name: q.name, type: q.type || 'Company', company: isId(q.company) ? q.company : undefined, phone: q.phone, landline: q.landline, email: q.email, gstin: q.gstin, contacts: [] }, isId(q.id) ? q.id : undefined);
 
 const createProspect = async (data, userId) => {
   const { out } = pickProspect(data);
   if (!out.name || !String(out.name).trim()) throw new AppError('Enter the name', 400);
+  await blockDup(out);
   out.code = await generateCode(CrmProspect, 'P', 'code', 'yyyyMM');
   out.createdBy = userId;
   const doc = await CrmProspect.create(out);
-  return CrmProspect.findById(doc._id).populate('company', 'name street city state pin gstin contacts').lean();
+  await learnCity(out.city, out.state, userId);
+  return CrmProspect.findById(doc._id).populate(...PRO_POP).lean();
 };
 
-const updateProspect = async (id, data) => {
+const updateProspect = async (id, data, userId) => {
   if (!isId(id)) throw new AppError('Prospect not found', 404);
   const { out, unset } = pickProspect(data);
+  const cur = await CrmProspect.findById(id).lean();
+  if (!cur) throw new AppError('Prospect not found', 404);
+  if ('name' in out && !String(out.name || '').trim()) throw new AppError('Enter the name', 400);
+  // only the identity fields are checked, and only against other prospects
+  if (['name', 'type', 'company', 'phone', 'landline', 'email', 'gstin', 'contacts'].some((k) => k in out)) await blockDup({ ...cur, ...out, company: 'company' in unset ? undefined : (out.company || cur.company) }, id);
   const doc = await CrmProspect.findByIdAndUpdate(id, { $set: out, ...(Object.keys(unset).length ? { $unset: unset } : {}) }, { returnDocument: 'after', runValidators: true })
-    .populate('company', 'name street city state pin gstin contacts').lean();
-  if (!doc) throw new AppError('Prospect not found', 404);
+    .populate(...PRO_POP).lean();
+  if (out.city) await learnCity(out.city, out.state, userId);
   return doc;
+};
+
+/* Merge prospects (Masters → Prospect): the kept one takes over every lead, opportunity, quotation, invoice and linked individual;
+ * the others' contacts and empty fields are copied over and they become inactive ("merged into ..."). */
+const mergeProspects = async ({ keep, ids }, userId) => {
+  if (!isId(keep)) throw new AppError('Choose the prospect to keep', 400);
+  const others = [...new Set((Array.isArray(ids) ? ids : []).filter(isId).map(String))].filter((x) => x !== String(keep));
+  if (!others.length) throw new AppError('Select at least 2 prospects to merge', 400);
+  const k = await CrmProspect.findById(keep);
+  if (!k) throw new AppError('Prospect not found', 404);
+  const rest = await CrmProspect.find({ _id: { $in: others } });
+  if (rest.length !== others.length) throw new AppError('Prospect not found', 404);
+  const CrmOpportunity = require('./model/CrmOpportunity.model');
+  const move = async (Model, field) => Model.updateMany({ [field]: { $in: others } }, { $set: { [field]: k._id } });
+  await move(CrmLead, 'prospect'); await move(CrmLead, 'referredBy');
+  await move(CrmOpportunity, 'prospect'); await move(CrmOpportunity, 'referredBy');
+  await move(require('./model/CrmQuotation.model'), 'customer');
+  await move(require('./model/CrmInvoice.model'), 'customer');
+  await CrmProspect.updateMany({ company: { $in: others }, _id: { $ne: k._id } }, { $set: { company: k._id } });
+  const sig = (c) => `${String(c.name || '').toLowerCase()}|${phoneKey(c.phone || c.mobile)}|${String(c.email || '').toLowerCase()}`;
+  const have = new Set((k.contacts || []).map(sig));
+  for (const r of rest) {
+    PROSPECT_FIELDS.filter((f) => !['type', 'name', 'company', 'contacts', 'active', 'productLines', 'license', 'country'].includes(f)).forEach((f) => { if (!k.get(f) && r.get(f)) k.set(f, r.get(f)); });
+    (r.contacts || []).forEach((c) => { const o = c.toObject(); delete o._id; o.isDefault = false; if (!have.has(sig(o))) { k.contacts.push(o); have.add(sig(o)); } });
+    r.active = false; r.mergedInto = k._id;
+    await r.save();
+  }
+  if (k.company && others.includes(String(k.company))) k.company = undefined;
+  k.active = true;
+  await k.save();
+  return { kept: await CrmProspect.findById(k._id).populate(...PRO_POP).lean(), merged: rest.map((r) => r.code) };
+};
+
+// what a prospect puts in a lead's Contact section: an individual itself, or the company's default contact (else its first contact)
+const contactOf = async (pid) => {
+  if (!pid || !isId(pid)) return null;
+  const p = await CrmProspect.findById(pid).populate('company', 'city state').lean();
+  if (!p) return null;
+  if (p.type === 'Individual') return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, city: p.city || p.company?.city, state: p.state || p.company?.state };
+  const cs = (p.contacts || []).filter((c) => !c.kind || c.kind === 'Contact');
+  const c = cs.find((x) => x.isDefault) || cs[0] || {};
+  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, city: p.city, state: p.state };
+};
+// fill only the empty fields of the lead (typed values are never overwritten)
+const fillFromProspect = async (pid, current, set) => {
+  const info = await contactOf(pid);
+  if (!info) return;
+  Object.entries(info).forEach(([k, v]) => { if (v && !current(k) && set[k] === undefined) set[k] = v; });
 };
 
 /* ───────────────────────── Leads ───────────────────────── */
@@ -178,9 +374,16 @@ const pickLead = (data) => {
     if (k === 'receivedAt') { if (!v) { unset[k] = 1; return; } v = new Date(v); if (Number.isNaN(v.getTime())) throw new AppError('Invalid received date', 400); }
     if (k === 'actStatus' && !['', 'planned', 'none', 'late'].includes(v)) throw new AppError('Invalid activity status', 400);
     if (typeof v === 'string') v = v.trim();
+    if (k === 'phone' || k === 'mobile') checkPhone(LEAD_FIELDS[k], v);
+    if (k === 'email') checkEmail('Email', v);
     set[k] = v;
   });
   return { set, unset };
+};
+// Presales Person 1 and 2 must be two different people
+const checkPresales = (set, unset, rec) => {
+  const v = (k) => (k in set ? set[k] : k in unset ? '' : (rec && rec[k]) || '');
+  if (samePeople(v('presales1'), v('presales2'))) throw new AppError('Presales Person 1 and Presales Person 2 must be different people', 400);
 };
 
 // first real action (call, note, message, activity, stage change) by the assigned salesperson
@@ -214,6 +417,8 @@ const getLeadById = async (id, user) => {
 const createLead = async (data, user, { quiet } = {}) => {
   const { set } = pickLead(data);
   if (!set.name) throw new AppError('Lead Name is required', 400);
+  checkPresales(set, {}, null);
+  if (set.prospect) await fillFromProspect(set.prospect, () => '', set);
   let rr = null;
   if (!set.salesperson) { rr = await auto.nextSalesperson(set.salesTeam); if (rr) { set.salesperson = rr.id; if (!set.salesTeam) set.salesTeam = rr.team; } }
   if (set.salesperson && !set.salesTeam) set.salesTeam = await teamOf(set.salesperson);
@@ -234,6 +439,7 @@ const createLead = async (data, user, { quiet } = {}) => {
 const updateLead = async (id, data, user) => {
   const lead = await findLead(id, user);
   const { set, unset } = pickLead(data);
+  checkPresales(set, unset, lead);
   const lines = [];
 
   // Mockup rules: moving to Interested makes it a Prospect deal with at least 40% probability.
@@ -246,13 +452,8 @@ const updateLead = async (id, data, user) => {
     if (set.salesperson && String(set.salesperson) !== String(lead.salesperson || '')) set.salesTeam = await teamOf(set.salesperson);
     if ('salesperson' in unset) set.salesTeam = '';
   }
-  // Prospect chosen: contact name fills from the prospect when empty.
-  if (set.prospect && String(set.prospect) !== String(lead.prospect || '') && !lead.contactName && set.contactName === undefined) {
-    const p = await CrmProspect.findById(set.prospect).populate('company', 'contacts').lean();
-    const c = p && (p.type === 'Company' ? p : p.company);
-    if (p && p.type === 'Individual') set.contactName = p.name;
-    else if (c && c.contacts && c.contacts[0] && c.contacts[0].name) set.contactName = c.contacts[0].name;
-  }
+  // Prospect chosen: the empty Contact fields fill from the prospect's default contact (or the individual itself).
+  if (set.prospect && String(set.prospect) !== String(lead.prospect || '')) await fillFromProspect(set.prospect, (k) => lead.get(k), set);
 
   for (const k of [...Object.keys(set), ...Object.keys(unset)]) {
     if (QUIET.includes(k)) continue;
@@ -454,30 +655,54 @@ const importLeads = async (rows, user) => {
   const ph = (x) => String(x || '').replace(/\D/g, '').slice(-10);
   const seenPh = new Set(existing.map((e) => ph(e.phone)).filter(Boolean));
   const seenEm = new Set(existing.map((e) => (e.email || '').toLowerCase()).filter(Boolean));
-  let created = 0; let skipped = 0;
-  for (const r of rows.slice(0, 2000)) {
+  let created = 0; let skipped = 0; let prospectsMade = 0;
+  const reasons = [];
+  const skip = (i, why) => { skipped++; if (reasons.length < 50) reasons.push(`Row ${i + 2}: ${why}`); };
+  // Company column → the Prospect master: an existing company with the same name is linked, otherwise it is created
+  const pros = await CrmProspect.find({ type: 'Company', mergedInto: { $exists: false } }).select('name').lean();
+  const byKey = new Map(pros.map((x) => [nameKey(x.name), x._id]));
+  const list = rows.slice(0, 2000);
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
     const name = String(r.lead || r.name || '').trim();
-    if (!name) { skipped++; continue; }
-    const p = ph(r.phone); const em = String(r.email || '').toLowerCase().trim();
-    if ((p && seenPh.has(p)) || (em && seenEm.has(em))) { skipped++; continue; }
+    if (!name) { skip(i, 'no lead name'); continue; }
+    const p = ph(r.phone || r.mobile); const em = String(r.email || '').toLowerCase().trim();
+    if (!phoneOk(r.phone)) { skip(i, `phone "${r.phone}" is not a number`); continue; }
+    if (!phoneOk(r.mobile)) { skip(i, `mobile "${r.mobile}" is not a number`); continue; }
+    if (!emailOk(em)) { skip(i, `email "${r.email}" is not valid`); continue; }
+    if ((p && seenPh.has(p)) || (em && seenEm.has(em))) { skip(i, 'a lead with this phone or email already exists'); continue; }
     const sp = users.find((u) => u.name.toLowerCase() === String(r.salesperson || '').toLowerCase().trim());
-    await createLead({ name, contactName: r.contact || '', email: em, phone: r.phone || '', city: r.city || '', source: r.source || 'Excel Upload', campaign: r.campaign || '', salesperson: sp ? String(sp._id) : '' }, user, { quiet: true });
+    let prospect = '';
+    const coName = String(r.company || '').trim();
+    if (coName) {
+      prospect = byKey.get(nameKey(coName));
+      if (!prospect) {
+        const body = { type: 'Company', name: coName, city: r.city || '', state: r.state || '', phone: r.phone || r.mobile || '', email: em, contacts: r.contact ? [{ kind: 'Contact', name: r.contact, email: em, phone: r.phone || '', mobile: r.mobile || '', isDefault: true }] : [] };
+        try { prospect = (await createProspect(body, user.id))._id; prospectsMade++; } catch (e) {
+          // same phone / email as another prospect: link that one instead of making a duplicate
+          const { dup } = await prospectDup(body); prospect = dup ? dup._id : '';
+        }
+        if (prospect) byKey.set(nameKey(coName), prospect);
+      }
+    }
+    if (r.city) await learnCity(r.city, r.state, user.id);
+    await createLead({ name, prospect: prospect ? String(prospect) : '', contactName: r.contact || '', email: em, phone: r.phone || '', mobile: r.mobile || '', city: r.city || '', state: r.state || '', source: r.source || 'Excel Upload', campaign: r.campaign || '', salesperson: sp ? String(sp._id) : '' }, user, { quiet: true });
     if (p) seenPh.add(p); if (em) seenEm.add(em);
     created++;
   }
-  return { created, skipped };
+  return { created, skipped, reasons, prospects: prospectsMade };
 };
 
 // next lead number, shown on a new (unsaved) lead like the mockup
 const nextLeadCode = async () => generateCode(CrmLead, 'LD', 'leadCode', 'yyyyMM');
 
 // shared with the opportunity service
-const _h = { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf };
+const _h = { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf, checkPresales, checkPhone, nameKey, phoneKey, similarName, digits };
 
 module.exports = {
   _h, nextLeadCode, mergeSelected,
-  listUsers, getMasters, updateMaster, setSalespersonTeam,
-  listProspects, createProspect, updateProspect,
+  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, removeCity, setPeople,
+  listProspects, createProspect, updateProspect, checkProspect, mergeProspects,
   getLeads, getLeadById, createLead, updateLead, addTimeline, saveActivity, completeActivity,
   markLost, restoreLead, setArchived, duplicateLead, getSimilar, mergeLeads, importLeads,
 };

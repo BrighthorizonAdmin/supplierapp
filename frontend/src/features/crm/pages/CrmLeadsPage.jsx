@@ -40,7 +40,7 @@ const CrmLeadsPage = () => {
   const canArc = acc.can('leads', 'archive');
   const actOk = (l) => (l === 'Export' ? canExp : ['Archive', 'Unarchive', 'Merge'].includes(l) ? canArc : canWrite);
   const me = useSelector((s) => s.auth.user?.name) || '';
-  const { leads, leadsLoaded, reloadLeads, putLead, putOpp, nl: st, patchNl } = useCrm();
+  const { leads, leadsLoaded, reloadLeads, reloadProspects, reloadMasters, putLead, putOpp, nl: st, patchNl } = useCrm();
   const [selIds, setSelIds] = useState([]);
   const [pop, setPop, togglePop] = usePop();
   const [dx, setDx] = useState({});
@@ -407,7 +407,12 @@ const CrmLeadsPage = () => {
       {dlg?.k === 'merge' && <MergeDlg leads={dlg.leads} onClose={() => setDlg(null)} onMerge={async (b) => { try { const keep = await crmApi.mergeSelected(b); setDlg(null); setSelIds([]); await reloadLeads(); toast(`${b.ids.length} leads merged into ${keep.leadCode} (the oldest)`); } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); } }} />}
       {dlg?.k === 'bmsg' && <BulkMsgDlg leads={dlg.leads} kind={dlg.kind} toast={toast} onClose={() => setDlg(null)} onSend={async (b, ls) => { let ok = 0; for (const l of ls) { try { putLead(await crmApi.addTimeline(l._id, b)); ok++; } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); } } setDlg(null); setSelIds([]); toast(`${b.kind === 'mail' ? 'Email' : 'SMS'} saved to ${ok} lead${ok === 1 ? '' : 's'}`); }} />}
       {dlg?.k === 'import' && <ImportDlg toast={toast} onClose={() => setDlg(null)} onImport={async (rs) => {
-        try { const r = await crmApi.importLeads(rs); setDlg(null); await reloadLeads(); toast(`${r.created} lead${r.created === 1 ? '' : 's'} imported${r.skipped ? `, ${r.skipped} skipped (duplicate or no name)` : ''}`); } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); }
+        try {
+          const r = await crmApi.importLeads(rs); await reloadLeads(); reloadProspects(); reloadMasters();
+          if (!r.skipped) setDlg(null); // skipped rows stay listed in the window with the reason
+          toast(`${r.created} lead${r.created === 1 ? '' : 's'} imported${r.prospects ? `, ${r.prospects} new compan${r.prospects === 1 ? 'y' : 'ies'} added to the Prospect master` : ''}${r.skipped ? `, ${r.skipped} skipped` : ''}`);
+          return r;
+        } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); return null; }
       }} />}
     </div>
   );

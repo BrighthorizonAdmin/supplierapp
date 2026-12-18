@@ -22,11 +22,16 @@ module.exports = {
   getTargets: h((req) => auto.getTargets(req.query.month), 'Targets fetched'),
   setTarget: h((req) => auto.setTarget(req.params.month, req.params.userId, req.body.amount, req.user.id), 'Target saved'),
   setSalespersonTeam: h((req) => svc.setSalespersonTeam(req.params.userId, req.body.team, req.user.id), 'Sales team saved'),
+  saveCity: h((req) => svc.saveCity(req.body, req.user.id), 'City saved'),
+  removeCity: h((req) => svc.removeCity(req.params.name, req.user.id), 'City removed'),
+  setPeople: h((req) => svc.setPeople(req.params.list, req.body.ids, req.user.id), 'List saved'),
 
   // prospects
   listProspects: h((req) => svc.listProspects(req.query), 'Prospects fetched'),
+  checkProspect: h((req) => svc.checkProspect(req.query), 'Checked'),
   createProspect: h((req) => svc.createProspect(req.body, req.user.id), 'Prospect created', 201),
-  updateProspect: h((req) => svc.updateProspect(req.params.id, req.body), 'Prospect updated'),
+  updateProspect: h((req) => svc.updateProspect(req.params.id, req.body, req.user.id), 'Prospect updated'),
+  mergeProspects: h((req) => svc.mergeProspects(req.body, req.user.id), 'Prospects merged'),
 
   // leads
   getLeads: h((req) => svc.getLeads(me(req)), 'Leads fetched'),
@@ -61,6 +66,7 @@ module.exports = {
   oppLost: h((req) => opp.markLost(req.params.id, req.body, me(req)), 'Opportunity marked as lost'),
   oppRestore: h((req) => opp.restore(req.params.id, me(req)), 'Opportunity restored'),
   oppTag: h((req) => opp.tagUser(req.params.id, req.body.userId, !!req.body.handover, me(req)), 'Saved'),
+  oppHandoverReply: h((req) => opp.handoverReply(req.params.id, req.body, me(req)), (req) => (req.body.accept ? 'Hand-over accepted' : 'Hand-over declined')),
   oppTimeline: h((req) => opp.addTimeline(req.params.id, req.body, me(req)), 'Saved to the opportunity'),
   oppAddActivity: h((req) => opp.saveActivity(req.params.id, req.body, me(req)), 'Activity saved'),
   oppEditActivity: h((req) => opp.saveActivity(req.params.id, req.body, me(req), req.params.activityId), 'Activity saved'),

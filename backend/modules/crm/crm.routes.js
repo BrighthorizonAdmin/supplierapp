@@ -29,6 +29,9 @@ router.get('/insights', R, c.insights);
 
 router.get('/masters', R, c.getMasters);
 router.put('/masters/salesperson-team/:userId', MW, c.setSalespersonTeam);
+router.post('/masters-city', W, c.saveCity); // a new city can be added from the prospect form too
+router.delete('/masters-city/:name', MW, c.removeCity);
+router.put('/masters-people/:list', MW, c.setPeople);
 router.put('/masters/:category', MW, c.updateMaster);
 router.get('/assignment', R, c.getAssign);
 router.put('/assignment', MW, c.setAssign);
@@ -36,7 +39,9 @@ router.get('/targets', R, c.getTargets);
 router.put('/targets/:month/:userId', MW, c.setTarget);
 
 router.get('/prospects', R, c.listProspects);
+router.get('/prospects-check', R, c.checkProspect);
 router.post('/prospects', W, c.createProspect);
+router.post('/prospects-merge', MW, c.mergeProspects);
 router.put('/prospects/:id', W, c.updateProspect);
 
 router.get('/leads', LR, c.getLeads);
@@ -69,6 +74,7 @@ router.patch('/opps/:id', OW, c.updateOpp);
 router.patch('/opps/:id/lost', OW, c.oppLost);
 router.patch('/opps/:id/restore', OW, c.oppRestore);
 router.post('/opps/:id/tag', OW, c.oppTag);
+router.post('/opps/:id/handover-reply', OR, c.oppHandoverReply); // the field person may only have view access
 router.post('/opps/:id/timeline', OW, c.oppTimeline);
 router.post('/opps/:id/activities', OW, c.oppAddActivity);
 router.put('/opps/:id/activities/:activityId', OW, c.oppEditActivity);
