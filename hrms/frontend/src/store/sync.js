@@ -146,7 +146,9 @@ export async function loadRecruitment() {
 const mapClaim = c => ({ id: c.id, name: c.name, empId: c.employeeId, cat: c.category, date: c.date, amt: c.amount, desc: c.description, bill: c.bill, status: c.status, hist: c.history.length ? c.history : ['—'], rejReason: c.rejectReason || undefined, payMonth: c.payrollMonth, paidIn: c.paidIn || '', canApprove: c.canApprove, canPay: c.canPay, canWithdraw: c.canWithdraw });
 export async function loadClaims() {
   const hr = ['admin', 'hr'].includes(getRole());
-  const [policy, mine, appr, all] = await Promise.all([claimsApi.policy(), soft(claimsApi.list('mine')), lead() ? soft(claimsApi.list('approve')) : null, hr ? soft(claimsApi.list('all')) : null]);
+  // the full list for HR / Admin (everyone) and for managers too (the server limits it to their reporting tree), so a claim
+  // stays under Team claims after the manager approves it (it was loaded only while it waited for them)
+  const [policy, mine, appr, all] = await Promise.all([claimsApi.policy(), soft(claimsApi.list('mine')), lead() ? soft(claimsApi.list('approve')) : null, hr || lead() ? soft(claimsApi.list('all')) : null]);
   const rows = [...(all ? all.items : []), ...(appr ? appr.items : []), ...(mine ? mine.items.map(c => ({ ...c, name: c.name || me() })) : [])].map(mapClaim);
   setData({ claims: byId(rows), claimLimits: policy.limits, claimsLoaded: true });
 }
