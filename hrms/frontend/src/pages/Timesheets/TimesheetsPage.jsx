@@ -5,7 +5,7 @@ import { act, submit } from '../../utils/act.js';
 import { ST_TONE, TODAY } from '../../data/constants.js';
 import { addDays, fmtD } from '../../utils/format.js';
 import { downloadCSV } from '../../utils/csv.js';
-import { loadWorklogs } from '../../store/sync.js';
+import { loadWorklogs, liveToday } from '../../store/sync.js';
 import { errorText } from '../../api/client.js';
 import { toast } from '../../utils/ui.js';
 import { openModal, useUiKey } from '../../utils/ui.js';
@@ -48,13 +48,14 @@ export default function TimesheetsPage() {
   const { db, role } = useStore();
   const lead = role !== 'employee';
   const [tab, setTab] = useUiKey('ts-tab', lead ? 'Team' : 'Mine');
+  const entries = l => `${l.length} entr${l.length === 1 ? 'y' : 'ies'}`;
   const [f, setF] = useUiKey('ts-f', 'All');
   const [q, setQ] = useState('');
   const view = lead ? tab : 'Mine';
   // HR-055: the time record by employee and date: any range (up to a year), one person or everyone, exported as CSV
-  const from = db.wlFrom || addDays(TODAY, -30), to = db.wlTo || TODAY;
+  const now = liveToday(), from = db.wlFrom || addDays(now, -30), to = db.wlTo || now;
   const [who, setWho] = useState('');
-  const setRange = (a, b) => { if (!a || !b || a > b) { toast('Choose a start date on or before the end date'); return; } if ((Date.parse(b) - Date.parse(a)) / 864e5 > 366) { toast('Choose at most one year'); return; } loadWorklogs(a, b).catch(err => toast(errorText(err))); };
+  const setRange = (a, b) => { if (!a || !b || a > b) { toast('Choose a start date on or before the end date'); return; } if ((Date.parse(b) - Date.parse(a)) / 864e5 > 366) { toast('Choose at most one year'); return; } loadWorklogs(a, b, true).catch(err => toast(errorText(err))); }; // a picked range is kept
   const all = view === 'Mine' ? db.worklogs : db.teamLogs;
   const people = [...new Set(db.teamLogs.map(w => w.name))].sort();
   const list = view === 'Mine' || !who ? all : all.filter(w => w.name === who);
@@ -64,12 +65,13 @@ export default function TimesheetsPage() {
   return (
     <>
       <PageHead title="Timesheets" sub={`Time logged from ${fmtD(from)} to ${fmtD(to)}. Approved entries cannot be changed.`}>
-        <input type="date" aria-label="From" className="field !h-8 !w-36 text-[12.5px]" key={'f' + from} defaultValue={from} max={TODAY} onChange={e => setRange(e.target.value, to)} />
-        <input type="date" aria-label="To" className="field !h-8 !w-36 text-[12.5px]" key={'t' + to} defaultValue={to} max={TODAY} onChange={e => setRange(from, e.target.value)} />
+        <input type="date" aria-label="From" className="field !h-8 !w-36 text-[12.5px]" key={'f' + from} defaultValue={from} max={now} onChange={e => setRange(e.target.value, to)} />
+        <input type="date" aria-label="To" className="field !h-8 !w-36 text-[12.5px]" key={'t' + to} defaultValue={to} max={now} onChange={e => setRange(from, e.target.value)} />
         <Button icon="download" onClick={exportIt}>Export</Button>
         <Button kind="p" icon="plus" onClick={() => openModal(<LogModal />)}>Log time</Button>
       </PageHead>
-      <StatRow items={[['Hours logged', sum(list.filter(w => w.status !== 'Rejected'))], ['Waiting for approval', list.filter(w => w.status === 'Submitted').length], ['Approved hours', sum(list.filter(w => w.status === 'Approved'))], ['Rejected', list.filter(w => w.status === 'Rejected').length]]} />
+      {/* every card in hours, with the number of entries under it (the waiting and rejected cards used to count entries) */}
+      <StatRow items={[['Hours logged', `${sum(list.filter(w => w.status !== 'Rejected'))} h`, entries(list.filter(w => w.status !== 'Rejected'))], ['Waiting for approval', `${sum(list.filter(w => w.status === 'Submitted'))} h`, entries(list.filter(w => w.status === 'Submitted'))], ['Approved', `${sum(list.filter(w => w.status === 'Approved'))} h`, entries(list.filter(w => w.status === 'Approved'))], ['Rejected', `${sum(list.filter(w => w.status === 'Rejected'))} h`, entries(list.filter(w => w.status === 'Rejected'))]]} />
       <Card flush>
         <div className="p-4 flex flex-wrap items-center gap-2 border-b border-line">
           {lead ? <Seg uiKey="ts-tab" options={[['Team', 'Team'], ['Mine', 'Mine']]} value={view} onChange={setTab} /> : null}

@@ -82,10 +82,14 @@ export async function loadTasks() {
 
 /* ───────────── timesheets ───────────── */
 const mapLog = (w, fallbackName) => ({ id: w.id, name: w.name || fallbackName, empId: w.employeeId, date: w.date, task: w.task, project: w.project || '', client: w.client || '', start: w.start, end: w.end, overnight: !!w.overnight, hours: w.hours, status: w.status, comment: w.reviewComment || '' });
-// HR-055: the range picked on the Timesheets page is kept, so reloading after a change keeps it
-export async function loadWorklogs(from = store.db.wlFrom || addDays(TODAY, -30), to = store.db.wlTo || TODAY) {
+// HR-055: the range picked on the Timesheets page is kept, so reloading after a change keeps it. Without a picked range it is
+// the last 30 days up to the real today (not the day the tab was opened: TODAY is fixed when the app loads)
+export const liveToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+export async function loadWorklogs(from, to, picked = false) {
+  const custom = picked || (!!store.db.wlCustom && from === undefined);
+  if (from === undefined) { from = custom ? store.db.wlFrom : addDays(liveToday(), -30); to = custom ? store.db.wlTo : liveToday(); }
   const [mine, team] = await Promise.all([soft(worklogsApi.mine(from, to)), lead() ? soft(managerApi.timesheets({ from, to })) : null]);
-  setData({ wlFrom: from, wlTo: to, worklogs: mine ? mine.items.map(w => mapLog(w, me())) : [], teamLogs: team ? team.items.map(w => mapLog(w)) : [] });
+  setData({ wlFrom: from, wlTo: to, wlCustom: custom, worklogs: mine ? mine.items.map(w => mapLog(w, me())) : [], teamLogs: team ? team.items.map(w => mapLog(w)) : [] });
 }
 
 /* ───────────── shifts and shift change requests, offices, holidays (this year and next, so January shows in December) ───────────── */
