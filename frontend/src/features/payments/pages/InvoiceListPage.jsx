@@ -190,11 +190,11 @@ const InvoiceListPage = () => {
     {
       key: 'balance',
       label: 'Balance',
-      render: (v) => (
+      render: (v, row) => { v = row.status === 'cancelled' ? 0 : v; return (
         <span className={v > 0 ? 'text-red-600 font-bold' : 'text-green-600 font-semibold'}>
           {fmt(v)}
         </span>
-      ),
+      ); },
     },
     {
       key: 'status',

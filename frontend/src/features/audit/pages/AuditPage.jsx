@@ -1226,7 +1226,7 @@ const AuditPage = () => {
                     <td className="px-4 py-3 text-slate-600 capitalize">{inv.paymentMode || '—'}</td>
                     <td className="px-4 py-3 font-semibold text-slate-800 whitespace-nowrap">{fmtRs(inv.totalAmount)}</td>
                     <td className="px-4 py-3 text-green-600 whitespace-nowrap">{fmtRs(inv.amountPaid)}</td>
-                    <td className="px-4 py-3 text-red-500 whitespace-nowrap">{fmtRs(inv.balance)}</td>
+                    <td className="px-4 py-3 text-red-500 whitespace-nowrap">{fmtRs(inv.status === 'cancelled' ? 0 : inv.balance)}</td>
                     <td className="px-4 py-3 text-slate-500">{inv.salesmanName || '—'}</td>
                   </tr>
                 ))}

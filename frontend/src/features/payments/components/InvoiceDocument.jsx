@@ -384,7 +384,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
             <tr style={{ borderTop: '1px solid #bbb' }}><td style={sumLabel}>Received Amount</td><td style={sumValue}>₹{money(inv.amountPaid)}</td></tr>
             <tr style={{ borderTop: '1px solid #bbb' }}>
               <td style={{ padding: '6px 0 4px' }}>Balance</td>
-              <td style={{ padding: '6px 0 4px', textAlign: 'right' }}>₹{money(Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)))}</td>
+              <td style={{ padding: '6px 0 4px', textAlign: 'right' }}>₹{money(inv.status === 'cancelled' ? 0 : Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)))}</td>
             </tr>
             {!isPaid && (!isB2C && inv.dueDate) ? (
               <tr><td style={sumLabel}>Due Date</td><td style={sumValue}>{fmtDt(inv.dueDate)}</td></tr>

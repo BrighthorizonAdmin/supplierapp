@@ -139,6 +139,8 @@ const invoiceSchema = new mongoose.Schema({
   },
   issuedAt: { type: Date },
   cancelledAt: { type: Date },
+  // Set once a cancelled invoice's stock and serials have gone back (see applyCancelStock)
+  cancelStockReturnedAt: { type: Date, default: null },
 
   // Set when this invoice itself took the stock (an invoice made directly in
   // Sales Invoice, not from an order). Order invoices leave it to the order.
@@ -161,9 +163,9 @@ invoiceSchema.pre('save', async function () {
   this.invoiceNumber = formatCode('INV', seq);
 });
 
-// Keep balance in sync
+// Keep balance in sync — nothing is owed on a cancelled invoice
 invoiceSchema.pre('save', async function () {
-  this.balance = Math.max(0, this.totalAmount - this.amountPaid);
+  this.balance = this.status === 'cancelled' ? 0 : Math.max(0, this.totalAmount - this.amountPaid);
 });
 
 invoiceSchema.index({ dealerId: 1 });
