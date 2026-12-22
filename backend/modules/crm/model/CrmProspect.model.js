@@ -15,6 +15,12 @@ const contactSchema = new mongoose.Schema(
     phone: { type: String, trim: true, default: '' },
     mobile: { type: String, trim: true, default: '' },
     address: { type: String, trim: true, default: '' },
+    // address parts (kept so an address can be edited again); "address" above is the joined text
+    street: { type: String, trim: true, default: '' },
+    city: { type: String, trim: true, default: '' },
+    zip: { type: String, trim: true, default: '' },
+    state: { type: String, trim: true, default: '' },
+    isDefault: { type: Boolean, default: false }, // the default contact fills the Contact section of a lead
     notes: { type: String, trim: true, default: '' },
     license: { type: Boolean, default: false },
     gift: { type: String, trim: true, default: '' },
@@ -41,6 +47,8 @@ const crmProspectSchema = new mongoose.Schema(
     notes: s, about: s, stores: s, turnover: s, established: s, employees: s,
     swCurrent: s, swPast: s, msmeStatus: s, msmeType: s, msmeNo: s,
     contacts: [contactSchema],
+    active: { type: Boolean, default: true }, // inactive = hidden from every dropdown, kept on old records
+    mergedInto: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmProspect' }, // set when merged into another prospect
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }

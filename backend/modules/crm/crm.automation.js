@@ -86,6 +86,13 @@ const notifyMentions = async (users, by, rec) => {
   }
 };
 
+// one bell notification to one person about a CRM record (hand-over, tag)
+const notifyUser = async (to, { title, message }, by, rec) => notify({
+  recipientId: to, title, message, type: 'info',
+  relatedEntity: { entityType: rec.type, entityId: rec.id },
+  createdBy: by.id,
+});
+
 /* ───────── 2. follow-up reminders ───────── */
 
 const SOON_MIN = 15;
@@ -202,6 +209,6 @@ const startAutomation = () => {
 };
 
 module.exports = {
-  getAssign, setAssign, nextSalesperson, mentionedUsers, markMentions, notifyMentions,
+  getAssign, setAssign, nextSalesperson, mentionedUsers, markMentions, notifyMentions, notifyUser,
   remind, syncWebsite, getTargets, setTarget, startAutomation, tick, K_ASSIGN, K_TARGETS, K_WEB,
 };

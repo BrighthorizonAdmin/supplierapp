@@ -56,11 +56,20 @@ export const AICON = { Call: 'phone', Email: 'mail', Meeting: 'users', Demo: 'pr
 export const fmtS = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
 /* field controls (mockup lin / lsel / lm2o / lrow / lchips / lsec) */
-export const Lin = ({ v, onSave, ph = '', type = 'text', cls = '', id, style, disabled }) => {
+// filter: cleans each keystroke (e.g. phone = numbers only); check: returns a message when the value is not valid, then it is not saved
+export const Lin = ({ v, onSave, ph = '', type = 'text', cls = '', id, style, disabled, filter, check, onBad, inputMode }) => {
   const [x, setX] = useState(v ?? '');
-  useEffect(() => { setX(v ?? ''); }, [v]);
-  return <input className={`lf-in ${cls}`} id={id ? `od-${id}` : undefined} type={type} value={x} placeholder={ph} style={style} disabled={disabled}
-    onChange={(e) => setX(e.target.value)} onBlur={() => { if (String(x) !== String(v ?? '')) onSave(x); }} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); }} />;
+  const [bad, setBad] = useState(false);
+  useEffect(() => { setX(v ?? ''); setBad(false); }, [v]);
+  const blur = () => {
+    if (String(x) === String(v ?? '')) { setBad(false); return; }
+    const msg = check ? check(String(x).trim()) : '';
+    if (msg) { setBad(true); if (onBad) onBad(msg); return; } // stays red until fixed; nothing is saved
+    setBad(false); onSave(x);
+  };
+  return <input className={`lf-in ${cls}`} id={id ? `od-${id}` : undefined} type={type} value={x} placeholder={ph} disabled={disabled} inputMode={inputMode} aria-invalid={bad || undefined}
+    style={bad ? { ...(style || {}), boxShadow: 'inset 0 -2px 0 var(--bad)' } : style}
+    onChange={(e) => { setX(filter ? filter(e.target.value) : e.target.value); setBad(false); }} onBlur={blur} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') { setX(v ?? ''); setBad(false); } }} />;
 };
 export const Lsel = ({ v, opts, onSave, id, style, disabled, ph = '' }) => (
   <select className="lf-in" id={id ? `od-${id}` : undefined} value={v ?? ''} style={style} disabled={disabled} onChange={(e) => onSave(e.target.value)}>

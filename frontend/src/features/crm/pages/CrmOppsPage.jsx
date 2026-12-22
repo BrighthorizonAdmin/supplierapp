@@ -31,8 +31,11 @@ const CrmOppsPage = () => {
   const cf = useColFilter('opps');
 
   const list = useMemo(() => {
-    let l = opps.filter((o) => o.stage !== 'Lost' && (f === 'All' || o.stage === f));
-    if (myAct && myId) l = l.filter((o) => String(o.salesperson?._id || o.salesperson || '') === String(myId) || (o.activities || []).some((a) => String(a.assignedTo?._id || a.assignedTo || '') === String(myId)));
+    // Lost opportunities are kept: they show under the Lost filter (and can be restored from there)
+    let l = opps.filter((o) => (f === 'Lost' ? o.stage === 'Lost' : o.stage !== 'Lost' && (f === 'All' || o.stage === f)));
+    const rid = (v) => String((v && v._id) || v || '');
+    // My Activities: mine, an activity assigned to me, tagged on it, or handed over to me
+    if (myAct && myId) l = l.filter((o) => rid(o.salesperson) === String(myId) || (o.activities || []).some((a) => rid(a.assignedTo) === String(myId)) || (o.followers || []).some((x) => rid(x) === String(myId)) || rid(o.handover?.to) === String(myId));
     if (q) { const qq = q.toLowerCase(); l = l.filter((o) => [o.name, o.contactName, o.email, o.phone, o.salesperson?.name, o.city, o.oppCode].join(' ').toLowerCase().includes(qq)); }
     return cf.apply(l, (o, k) => ({ sp: o.salesperson?.name || 'Unassigned', name: o.name, contact: o.contactName, email: o.locked ? '' : o.email, rev: o.expectedRevenue || 0, stage: o.stage, upd: o.lastUpdate || '', by: o.lastBy || 'System' }[k]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -50,7 +53,7 @@ const CrmOppsPage = () => {
 
   const segRow = (
     <div className="row wrap" style={{ padding: '12px 14px 0' }}>
-      <Seg opts={[['All', 'All'], ...STG.map((s) => [`${s} · ${opps.filter((o) => o.stage === s).length}`, s])]} value={f} onChange={(v) => { setF(v); setPage(1); }} />
+      <Seg opts={[['All', 'All'], ...[...STG, 'Lost'].map((s) => [`${s} · ${opps.filter((o) => o.stage === s).length}`, s])]} value={f} onChange={(v) => { setF(v); setPage(1); }} />
       <span className="sp" /><span className="sm muted">{tot} opportunities</span>
     </div>
   );
@@ -96,7 +99,7 @@ const CrmOppsPage = () => {
           <tr key={o._id} className={`click ${o.locked ? 'lock' : ''}`} onClick={() => open(o)}>
             <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selIds.includes(o._id)} onChange={(e) => toggle(o._id, e.target.checked)} aria-label={`Select ${o.name}`} /></td>
             <td><Person n={o.salesperson?.name || 'Unassigned'} /></td>
-            <td><b style={{ color: 'var(--ink)' }}>{o.name}</b><div className="mono">{o.oppCode}{o.phone ? ` · ${o.phone}` : ''}</div></td>
+            <td><b style={{ color: 'var(--ink)' }}>{o.name}</b>{o.handover?.status === 'Pending' && <> <Pill t="Hand-over pending" tone="warn" ic="map-pin" /></>}<div className="mono">{o.oppCode}{o.phone ? ` · ${o.phone}` : ''}</div>{o.stage === 'Lost' && o.lostReason && <div className="sm muted">Lost: {o.lostReason}</div>}</td>
             <td>{o.contactName}</td>
             <td>{o.locked ? <span className="row sm"><I n="lock" />Hidden</span> : (o.email || <span className="muted">—</span>)}</td>
             <td className="r num">{o.locked ? '—' : inr(o.expectedRevenue || 0)}</td>
@@ -111,7 +114,7 @@ const CrmOppsPage = () => {
       })}</tbody>
       <tfoot><tr><td colSpan={5} /><td className="r num">{inr(sum)}</td><td colSpan={6} /></tr></tfoot>
     </table></div>
-  ) : <div className="empty">{!oppsLoaded ? 'Loading…' : myAct && opps.some((o) => o.stage !== 'Lost') ? <>No opportunities with your activities. <button type="button" className="btn g xs" onClick={() => setMyAct(false)}>Show all opportunities</button></> : 'No opportunities in this view.'}</div>;
+  ) : <div className="empty">{!oppsLoaded ? 'Loading…' : myAct && opps.some((o) => o.stage !== 'Lost') && f !== 'Lost' ? <>No opportunities with your activities. <button type="button" className="btn g xs" onClick={() => setMyAct(false)}>Show all opportunities</button></> : 'No opportunities in this view.'}</div>;
 
   return (
     <div className="fitroot">

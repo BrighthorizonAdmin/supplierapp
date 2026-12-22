@@ -9,11 +9,22 @@ import { ActStatusCard } from '../ui/ActStatus';
 import { Lin, Lsel, Lm2o, Lrow, Lsec, Lchips, Feed, Comm, CallEnd, NotesArea, AICON, LFM, fmtS } from '../ui/LeadParts';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
-import { crmApi, errMsg, isQuietError } from '../crmApi';
+import { crmApi, errMsg, isQuietError, phoneOk, emailOk, phoneChars, PHONE_HINT, EMAIL_HINT } from '../crmApi';
 import { useCrmAccess } from '../crmAccess';
 import { LST, PRI, odList } from '../store/leadModel';
 
 const idOf = (v) => (v && typeof v === 'object' ? v._id : v || '');
+const LEAD_DRAFT = 'crm.leadDraft'; // a new lead being typed survives a page refresh
+const chkPhone = (x) => (phoneOk(x) ? '' : PHONE_HINT);
+const chkEmail = (x) => (emailOk(x) ? '' : EMAIL_HINT);
+// what a prospect puts in the lead's Contact section (same rule as the server): an individual itself, else the company's default contact (else the first)
+export const contactFromProspect = (p, prospects) => {
+  if (!p) return {};
+  if (p.type === 'Individual') { const co = prospects.find((x) => x._id === idOf(p.company)) || {}; return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, city: p.city || co.city, state: p.state || co.state }; }
+  const cs = (p.contacts || []).filter((c) => !c.kind || c.kind === 'Contact');
+  const c = cs.find((x) => x.isDefault) || cs[0] || {};
+  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, city: p.city, state: p.state };
+};
 const CrmLeadPage = () => {
   const { id } = useParams();
   const isNew = id === 'new';
@@ -23,7 +34,7 @@ const CrmLeadPage = () => {
   const canWrite = acc.can('leads', 'write');
   const authUser = useSelector((s) => s.auth.user);
   const meName = authUser?.name || '';
-  const { leads, nl, putLead, reloadLeads, putOpp, M, users, prospects, setProspects, masters } = useCrm();
+  const { leads, nl, putLead, reloadLeads, putOpp, M, users, prospects, setProspects, masters, people, activePros } = useCrm();
   const [lead, setLead] = useState(null);
   const [tab, setTab] = useState('notes');
   const [cm, setCm] = useState('Call');
@@ -44,7 +55,9 @@ const CrmLeadPage = () => {
     if (isNew) {
       const me = users.find((u) => u.name === meName);
       crmApi.nextLeadCode().then((c) => setLead((l) => (l && l.draft ? { ...l, previewCode: c } : l))).catch(() => {});
-      setLead({ name: '', stage: 'Raw', probability: 0, dealType: 'Suspect', language: 'English', priority: 0, tags: [], verticals: [], source: 'Inbound Enquiry', salesperson: me ? me._id : '', salesTeam: me ? (masters.salespersonTeams[me._id] || '') : '', sizing: {}, software: {}, timeline: [], activities: [], draft: true });
+      let kept = null;
+      try { kept = JSON.parse(localStorage.getItem(LEAD_DRAFT) || 'null'); } catch { kept = null; }
+      setLead({ name: '', stage: 'Raw', probability: 0, dealType: 'Suspect', language: 'English', priority: 0, tags: [], verticals: [], source: 'Inbound Enquiry', salesperson: me ? me._id : '', salesTeam: me ? (masters.salespersonTeams[me._id] || '') : '', sizing: {}, software: {}, ...(kept || {}), timeline: [], activities: [], draft: true, restored: !!kept });
       return;
     }
     setLead(null);
@@ -54,6 +67,17 @@ const CrmLeadPage = () => {
   }, [id, isNew]);
 
   useEffect(() => () => clearInterval(callT.current), []);
+  // keep a new (unsaved) lead in this browser while it is typed; cleared on Save or Discard
+  useEffect(() => {
+    if (!lead || !lead.draft) return undefined;
+    const t = setTimeout(() => {
+      const { timeline, activities, draft, previewCode, restored, ...keep } = lead;
+      const typed = Object.entries(keep).some(([k, v]) => !['stage', 'probability', 'dealType', 'language', 'priority', 'source', 'salesperson', 'salesTeam'].includes(k) && (Array.isArray(v) ? v.length : v && typeof v === 'object' ? Object.keys(v).length : v));
+      try { if (typed) localStorage.setItem(LEAD_DRAFT, JSON.stringify(keep)); } catch { /* storage full */ }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [lead]);
+  const dropDraft = () => { try { localStorage.removeItem(LEAD_DRAFT); } catch { /* ignore */ } };
 
   const apply = (l) => { setLead(l); putLead(l); };
   const save = (patch) => {
@@ -81,15 +105,25 @@ const CrmLeadPage = () => {
   const plan = (n.activities || []).map((a) => ({ ...a, d: iso(a.due) }));
   const nCalls = acts.filter((x) => x.kind === 'call').length;
   const nMsg = acts.filter((x) => ['mail', 'sms', 'wa'].includes(x.kind)).length;
-  const userOpts = users.map((u) => [u._id, u.name]);
-  const proOpts = prospects.map((p) => [p._id, p.name + (p.gstin ? ` – ${p.gstin}` : '')]);
+  const uo = (list) => list.map((u) => [u._id, u.name]);
+  const spOpts = uo(people('salesperson', n.salesperson));
+  const pre1Opts = uo(people('presales', n.presales1).filter((u) => u._id !== idOf(n.presales2)));
+  const pre2Opts = uo(people('presales', n.presales2).filter((u) => u._id !== idOf(n.presales1)));
+  const genOpts = uo(people('generatedBy', n.generatedBy));
+  const proOpts = activePros(n.prospect).map((p) => [p._id, p.name + (p.gstin ? ` – ${p.gstin}` : '') + (p.active === false ? ' (inactive)' : '')]);
   const T = TODAY();
 
-  const onProspect = (v) => {
-    const p = prospects.find((x) => x._id === v);
+  // choosing a prospect fills the empty Contact fields from its default contact (a saved lead does the same on the server)
+  const onProspect = (v, list = prospects) => {
+    const p = list.find((x) => x._id === v);
     const patch = { prospect: v };
-    if (lead.draft && p && !lead.contactName) { const c = p.type === 'Company' ? p : prospects.find((x) => x._id === idOf(p.company)); if (p.type === 'Individual') patch.contactName = p.name; else if (c?.contacts?.[0]?.name) patch.contactName = c.contacts[0].name; }
+    if (lead.draft && p) Object.entries(contactFromProspect(p, list)).forEach(([k, x]) => { if (x && !lead[k]) patch[k] = x; });
     save(patch);
+  };
+  // the prospect window opened from a lead starts with the lead's details
+  const prefill = {
+    name: n.name || '', phone: n.mobile || n.phone || '', landline: n.mobile && n.phone ? n.phone : '', email: n.email || '', website: n.website || '', city: n.city || '', state: n.state || '',
+    contacts: n.contactName ? [{ kind: 'Contact', name: n.contactName, title: n.title || '', job: n.jobPosition || '', email: n.email || '', phone: n.phone || '', mobile: n.mobile || '', isDefault: true }] : [],
   };
   const onSp = (v) => save(lead.draft ? { salesperson: v, salesTeam: masters.salespersonTeams[v] || '' } : { salesperson: v });
   const onStage = (s) => {
@@ -105,8 +139,11 @@ const CrmLeadPage = () => {
     try {
       const body = { ...n };
       ['prospect', 'referredBy', 'salesperson', 'presales1', 'presales2', 'generatedBy'].forEach((k) => { body[k] = idOf(body[k]); });
-      ['timeline', 'activities', 'draft', 'previewCode'].forEach((k) => delete body[k]);
+      ['timeline', 'activities', 'draft', 'previewCode', 'restored'].forEach((k) => delete body[k]);
+      if (!phoneOk(body.phone) || !phoneOk(body.mobile)) { toast(`Phone / Mobile: ${PHONE_HINT}`); return null; }
+      if (!emailOk(body.email)) { toast(`Email: ${EMAIL_HINT}`); return null; }
       let l = await crmApi.createLead(body);
+      dropDraft();
       if (draftAct && draftAct.type) l = await crmApi.addActivity(l._id, { type: draftAct.type, summary: draftAct.summary, due: new Date(`${draftAct.due}T09:00:00`).toISOString(), assignedTo: body.salesperson || undefined, mode: 'plan' });
       putLead(l); toast('Lead saved'); navigate(`/crm/leads/${l._id}`, { replace: true });
       return l;
@@ -174,7 +211,7 @@ const CrmLeadPage = () => {
         {!n.draft && <div className="smart">{smart.map(([ic, t, c, k, f]) => <button type="button" key={t} onClick={f}><span className="sico" style={{ '--ch': `var(${k})` }}><I n={ic} /></span><span><span className="sm" style={{ fontWeight: 500 }}>{t}</span><b className="num">{c}</b></span></button>)}</div>}
       </div>
       {n.draft
-        ? <div className="row"><Btn t="Discard" ic="x" k="s" onClick={() => navigate('/crm/leads')} /><Btn t="Save" ic="check" k="p" onClick={saveDraft} /></div>
+        ? <div className="row"><Btn t="Discard" ic="x" k="s" onClick={() => { dropDraft(); navigate('/crm/leads'); }} /><Btn t="Save" ic="check" k="p" onClick={saveDraft} /></div>
         : <div className="row sm muted"><span className="num">{idx >= 0 ? idx + 1 : '–'} / {navList.length}</span><button type="button" className="ib" aria-label="Previous lead" onClick={() => rec(-1)}><I n="chevron-left" /></button><button type="button" className="ib" aria-label="Next lead" onClick={() => rec(1)}><I n="chevron-right" /></button></div>}
     </div>
   );
@@ -207,23 +244,23 @@ const CrmLeadPage = () => {
           <Lin id="contact" v={n.contactName} disabled={dis} onSave={(v) => save({ contactName: v })} />
           <select className="lf-in" style={{ flex: '0 0 96px', minWidth: 0 }} id="od-title" aria-label="Title" value={n.title || ''} disabled={dis} onChange={(e) => save({ title: e.target.value })}><option value="">Title</option>{M('Title').map((t) => <option key={t}>{t}</option>)}</select>
         </Lrow>
-        <Lrow label="Email" id="email"><Lin id="email" type="email" v={n.email} disabled={dis} onSave={(v) => save({ email: v })} /></Lrow>
+        <Lrow label="Email" id="email"><Lin id="email" type="email" v={n.email} disabled={dis} check={chkEmail} onBad={(m) => toast(`Email: ${m}`)} onSave={(v) => save({ email: v.trim() })} /></Lrow>
         <Lrow label="Job Position" id="job"><Lin id="job" v={n.jobPosition} disabled={dis} onSave={(v) => save({ jobPosition: v })} /></Lrow>
         <Lrow label="Phone" id="phone">
-          <Lin id="phone" type="tel" cls="num" v={n.phone} disabled={dis} onSave={(v) => save({ phone: v })} />
+          <Lin id="phone" type="tel" inputMode="tel" cls="num" v={n.phone} disabled={dis} filter={phoneChars} check={chkPhone} onBad={(m) => toast(`Phone: ${m}`)} onSave={(v) => save({ phone: v.trim() })} />
           {n.phone && !n.draft && <><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={startCall} aria-label="Call"><I n="phone" /></button><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={() => setDlg({ k: 'sms' })} aria-label="Send SMS"><I n="message-square" /></button></>}
         </Lrow>
-        <Lrow label="Mobile" id="mobile"><Lin id="mobile" type="tel" cls="num" v={n.mobile} disabled={dis} onSave={(v) => save({ mobile: v })} /></Lrow>
+        <Lrow label="Mobile" id="mobile"><Lin id="mobile" type="tel" inputMode="tel" cls="num" v={n.mobile} disabled={dis} filter={phoneChars} check={chkPhone} onBad={(m) => toast(`Mobile: ${m}`)} onSave={(v) => save({ mobile: v.trim() })} /></Lrow>
       </Lsec>
       <Lsec ic="users" t="Sales" c="--c-svc">
-        <Lrow label="Salesperson" id="sp"><Lm2o id="sp" v={idOf(n.salesperson)} opts={userOpts} disabled={dis} onSave={onSp} onMore={() => setDlg({ k: 'more', f: 'salesperson' })} /></Lrow>
-        <Lrow label="Presales Person 1" id="pre1"><Lm2o id="pre1" v={idOf(n.presales1)} opts={userOpts} disabled={dis} onSave={(v) => save({ presales1: v })} onMore={() => setDlg({ k: 'more', f: 'presales1' })} /></Lrow>
-        <Lrow label="Presales Person 2" id="pre2"><Lm2o id="pre2" v={idOf(n.presales2)} opts={userOpts} disabled={dis} onSave={(v) => save({ presales2: v })} onMore={() => setDlg({ k: 'more', f: 'presales2' })} /></Lrow>
+        <Lrow label="Salesperson" id="sp"><Lm2o id="sp" v={idOf(n.salesperson)} opts={spOpts} disabled={dis} onSave={onSp} onMore={() => setDlg({ k: 'more', f: 'salesperson' })} /></Lrow>
+        <Lrow label="Presales Person 1" id="pre1"><Lm2o id="pre1" v={idOf(n.presales1)} opts={pre1Opts} disabled={dis} onSave={(v) => save({ presales1: v })} onMore={() => setDlg({ k: 'more', f: 'presales1' })} /></Lrow>
+        <Lrow label="Presales Person 2" id="pre2"><Lm2o id="pre2" v={idOf(n.presales2)} opts={pre2Opts} disabled={dis} onSave={(v) => save({ presales2: v })} onMore={() => setDlg({ k: 'more', f: 'presales2' })} /></Lrow>
         <Lrow label="Sales Team" id="teamO"><Lsel id="teamO" v={n.salesTeam} disabled={dis} opts={M('Sales Team')} onSave={(v) => save({ salesTeam: v })} /></Lrow>
         <Lrow label="Type of Deal" id="dealType"><Lsel id="dealType" v={n.dealType} disabled={dis} opts={M('Type of Deal')} onSave={(v) => save({ dealType: v })} /></Lrow>
         <Lrow label="Deal Product or Service" id="product"><Lsel id="product" v={n.product} disabled={dis} opts={M('Deal Product or Service')} onSave={(v) => save({ product: v })} /></Lrow>
         <Lrow label="Brand" id="brand"><Lin id="brand" v={n.brand} disabled={dis} onSave={(v) => save({ brand: v })} /></Lrow>
-        <Lrow label="Lead Referred By" id="referred" sub="(External Contacts)"><Lm2o id="referred" v={idOf(n.referredBy)} opts={prospects.map((p) => [p._id, p.name])} disabled={dis} onSave={(v) => save({ referredBy: v })} onMore={() => setDlg({ k: 'more', f: 'referredBy' })} onCreate={() => setDlg({ k: 'prospect', target: 'referred' })} /></Lrow>
+        <Lrow label="Lead Referred By" id="referred" sub="(External Contacts)"><Lm2o id="referred" v={idOf(n.referredBy)} opts={activePros(n.referredBy).map((p) => [p._id, p.name])} disabled={dis} onSave={(v) => save({ referredBy: v })} onMore={() => setDlg({ k: 'more', f: 'referredBy' })} onCreate={() => setDlg({ k: 'prospect', target: 'referred' })} /></Lrow>
       </Lsec>
       <Lsec ic="tags" t="Classification" c="--ch-note">
         <Lrow label="Priority">
@@ -236,7 +273,7 @@ const CrmLeadPage = () => {
         <Lrow label="Vertical" cls="lwrap"><Lchips k="verticals" vals={n.verticals} opts={M('Vertical')} disabled={dis} onSave={(v) => save({ verticals: v })} /></Lrow>
         <Lrow label="Users Requirement" id="userReq"><Lsel id="userReq" v={n.userReq} disabled={dis} opts={M('User Requirement')} onSave={(v) => save({ userReq: v })} /></Lrow>
         <Lrow label="Sales Territory" id="territory"><Lsel id="territory" v={n.territory} disabled={dis} opts={M('Sales Territory')} onSave={(v) => save({ territory: v })} /></Lrow>
-        <Lrow label="Lead Generated By" id="genBy" sub="(Internal Contacts)"><Lm2o id="genBy" v={idOf(n.generatedBy)} opts={userOpts} disabled={dis} onSave={(v) => save({ generatedBy: v })} onMore={() => setDlg({ k: 'more', f: 'generatedBy' })} /></Lrow>
+        <Lrow label="Lead Generated By" id="genBy" sub="(Internal Contacts)"><Lm2o id="genBy" v={idOf(n.generatedBy)} opts={genOpts} disabled={dis} onSave={(v) => save({ generatedBy: v })} onMore={() => setDlg({ k: 'more', f: 'generatedBy' })} /></Lrow>
         <Lrow label="Source" id="source"><Lsel id="source" v={n.source} disabled={dis} opts={M('Source')} onSave={(v) => save({ source: v })} /></Lrow>
       </Lsec>
     </div>
@@ -264,6 +301,8 @@ const CrmLeadPage = () => {
         {acts1}<span className="sp" />
         <div className="stagebar" role="group" aria-label="Stage">{LST.map((s, i) => <button type="button" key={s} disabled={dis || n.lost} onClick={() => onStage(s)} className={i === cur ? 'on' : i < cur ? 'done' : ''} aria-pressed={i === cur}>{s}</button>)}</div>
       </div>
+      {n.draft && n.restored && <div style={{ margin: '16px 20px 0' }}><Note tone="info" ic="archive">Your unsaved lead was kept after the page refresh. Click <b>Save</b> to keep it, or <b>Discard</b> to start again.</Note></div>}
+      {n.converted && typeof n.converted === 'object' && <div style={{ margin: '16px 20px 0' }} id="od-convnote"><Note tone="good" ic="arrow-right-left">This lead is now part of opportunity <b>{n.converted.oppCode}</b> · {n.converted.name} ({n.converted.stage}). <button type="button" className="btn s xs" style={{ marginLeft: 6 }} onClick={() => navigate(`/crm/opps/${n.converted._id}`)}>Open opportunity</button></Note></div>}
       {n.archived && <div style={{ margin: '16px 20px 0' }}><Note tone="warn" ic="archive">This lead is archived. Use the gear menu to unarchive it.</Note></div>}
       {n.lost && <div style={{ margin: '16px 20px 0' }}><Note tone="bad" ic="circle-x"><b>Lost</b> · {n.lostReason}{n.lostRemarks ? ` · ${n.lostRemarks}` : ''}</Note></div>}
       <div className="hero">
@@ -336,9 +375,9 @@ const CrmLeadPage = () => {
       {dlg?.k === 'convert' && <ConvertDlg lead={n} toast={toast} onClose={() => setDlg(null)} onDone={(op, merged) => { putOpp(op); reloadLeads(); setDlg(null); navigate(`/crm/opps/${op._id}`); toast(merged ? 'Merged. The lead has moved to the Opportunities screen' : 'Opportunity created. The lead has moved to the Opportunities screen'); }} />}
       {dlg?.k === 'mail' && <MailDlg lead={n} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (!n.email) { toast('This lead has no email address yet'); return; } if (await log(b, 'Email saved to the lead')) setDlg(null); }} />}
       {dlg?.k === 'sms' && <SmsDlg lead={n} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (await log(b, 'SMS saved to the lead')) setDlg(null); }} />}
-      {dlg?.k === 'prospect' && <ProspectDlg target={dlg.target} prospect={dlg.p} toast={toast} onClose={() => setDlg(null)} onSave={async (body) => {
-        if (dlg.p) { try { const p = await crmApi.updateProspect(dlg.p._id, body); setProspects((l) => l.map((x) => (x._id === p._id ? p : x))); setDlg(null); toast(`${p.name} saved in the Prospect master`); } catch (e) { fail(e); } return; }
-        try { const p = await crmApi.createProspect(body); setProspects((l) => [...l, p]); setDlg(null); if (dlg.target === 'referred') save({ referredBy: p._id }); else onProspect(p._id); toast(`${p.name} saved in the Prospect master and selected on the lead`); } catch (e) { fail(e); }
+      {dlg?.k === 'prospect' && <ProspectDlg target={dlg.target} prospect={dlg.p} prefill={dlg.target === 'referred' ? undefined : prefill} toast={toast} onClose={() => setDlg(null)} onSave={async (body) => {
+        if (dlg.p) { try { const p = await crmApi.updateProspect(dlg.p._id, body); setProspects((l) => l.map((x) => (x._id === p._id ? p : x))); setDlg(null); toast(`${p.name} saved in the Prospect master`); return true; } catch (e) { fail(e); return false; } }
+        try { const p = await crmApi.createProspect(body); const list = [...prospects, p]; setProspects((l) => [...l, p]); setDlg(null); if (dlg.target === 'referred') save({ referredBy: p._id }); else onProspect(p._id, list); toast(`${p.name} saved in the Prospect master and selected on the lead`); return true; } catch (e) { fail(e); return false; }
       }} />}
       {dlg?.k === 'more' && <SearchMoreDlg field={dlg.f} onClose={() => setDlg(null)} onPick={(v) => { setDlg(null); if (dlg.f === 'prospect') onProspect(v); else if (dlg.f === 'salesperson') onSp(v); else save({ [dlg.f]: v }); }} />}
     </div>

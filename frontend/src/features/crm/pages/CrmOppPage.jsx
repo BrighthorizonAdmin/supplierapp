@@ -9,11 +9,16 @@ import AddLeadDrawer from '../ui/AddLeadDrawer';
 import { ActStatusCard } from '../ui/ActStatus';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
-import { crmApi, errMsg, isQuietError } from '../crmApi';
+import { crmApi, errMsg, isQuietError, phoneOk, emailOk, phoneChars, PHONE_HINT, EMAIL_HINT } from '../crmApi';
 import { useCrmAccess } from '../crmAccess';
 import { STG, STONE, SRCO, PRI, inr } from '../store/leadModel';
 
 const idOf = (v) => (v && typeof v === 'object' ? v._id : v || '');
+const chkPhone = (x) => (phoneOk(x) ? '' : PHONE_HINT);
+const chkEmail = (x) => (emailOk(x) ? '' : EMAIL_HINT);
+const money = (x) => String(x).replace(/[₹,\s]/g, '');
+// an empty box is refused too (typing letters must never wipe the value); type 0 for no revenue
+const chkMoney = (x) => (/^\d+(\.\d+)?$/.test(money(x)) ? '' : 'Enter numbers only, for example 45000 (type 0 for none)');
 const src = (s) => (s ? <Pill t={s} tone={(SRCO[s] || [''])[0]} ic={(SRCO[s] || [])[1]} /> : null);
 const Sec = ({ ic, t, c, full, children }) => <section className={`sec ${full ? 'full' : ''}`} style={{ '--ch': `var(${c})` }}><h4><span className="sico"><I n={ic} /></span>{t}</h4>{full ? <div className="cols">{children}</div> : children}</section>;
 
@@ -24,14 +29,14 @@ const CrmOppPage = () => {
   const acc = useCrmAccess();
   const canWrite = acc.can('opps', 'write');
   const meName = useSelector((s) => s.auth.user?.name) || '';
-  const { opps, putOpp, M, users, prospects } = useCrm();
+  const myId = useSelector((s) => s.auth.user?._id) || '';
+  const { opps, putOpp, M, users, prospects, people, activePros } = useCrm();
   const [o, setO] = useState(null);
   const [tab, setTab] = useState('notes');
   const [cm, setCm] = useState('Call');
   const [ff, setFf] = useState('All');
   const [dlg, setDlg] = useState(null);
   const [call, setCall] = useState(null);
-  const [tagIn, setTagIn] = useState('');
   const [nQ, setNQ] = useState(0); // CRM quotations raised on this opportunity
   const callT = useRef(null);
   useCrmPage('Opportunity', o && o.locked ? '' : 'f');
@@ -83,7 +88,15 @@ const CrmOppPage = () => {
   const pro = o.prospect && typeof o.prospect === 'object' ? o.prospect : prospects.find((p) => p._id === idOf(o.prospect));
   const co = pro ? (pro.type === 'Company' ? pro : pro.company) : null;
   const gst = (co && co.gstin) || '';
-  const userOpts = users.map((u) => [u._id, u.name]);
+  const uo = (list) => list.map((u) => [u._id, u.name]);
+  const spOpts = uo(people('salesperson', o.salesperson));
+  const pre1Opts = uo(people('presales', o.presales1).filter((u) => u._id !== idOf(o.presales2)));
+  const pre2Opts = uo(people('presales', o.presales2).filter((u) => u._id !== idOf(o.presales1)));
+  const genOpts = uo(people('generatedBy', o.generatedBy));
+  // Tag / Hand over: sales people only (Salesperson + Presales lists in Masters), never the owner
+  const tagUsers = [...people('salesperson'), ...people('presales')].filter((u, i, a) => a.findIndex((y) => y._id === u._id) === i && u._id !== idOf(o.salesperson));
+  const ho = o.handover || {};
+  const hoMine = ho.status === 'Pending' && String(idOf(ho.to)) === String(myId);
   const owner = o.salesperson?.name || 'Unassigned';
   const rec = (d) => { const i = navList.findIndex((x) => x._id === o._id); const nx = navList[(i + d + navList.length) % navList.length]; if (nx && nx._id) navigate(`/crm/opps/${nx._id}`); };
   const log = (body, msg) => run(() => crmApi.oppTimeline(id, body), msg);
@@ -115,7 +128,7 @@ const CrmOppPage = () => {
 
   /* ── sections ── */
   const dis = ro;
-  const phoneH = <span className="row"><span className="num">{o.phone}</span>{o.phone && <><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={startCall} aria-label="Call"><I n="phone" /></button><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={() => setCm('WhatsApp')} aria-label="WhatsApp"><I n="message-circle" /></button></>}</span>;
+  const phoneH = <span className="row" style={{ width: '100%' }}><Lin id="phone" type="tel" inputMode="tel" cls="num" v={o.phone} ph="+91" disabled={dis} filter={phoneChars} check={chkPhone} onBad={(m) => toast(`Phone: ${m}`)} onSave={(v) => save({ phone: v.trim() })} />{o.phone && <><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={startCall} aria-label="Call"><I n="phone" /></button><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={() => setCm('WhatsApp')} aria-label="WhatsApp"><I n="message-circle" /></button></>}</span>;
   const tags = o.tags || [];
   const sections = (
     <div className="secs">
@@ -129,34 +142,33 @@ const CrmOppPage = () => {
       </Sec>
       <Sec ic="contact" t="Contact" c="--ch-call">
         <Lrow label="Contact Name" id="contact"><Lin id="contact" v={o.contactName} disabled={dis} onSave={(v) => save({ contactName: v })} /></Lrow>
-        <Lrow label="Email" id="email"><Lin id="email" type="email" v={o.email} ph="Add an email" disabled={dis} onSave={(v) => save({ email: v })} /></Lrow>
+        <Lrow label="Email" id="email"><Lin id="email" type="email" v={o.email} ph="Add an email" disabled={dis} check={chkEmail} onBad={(m) => toast(`Email: ${m}`)} onSave={(v) => save({ email: v.trim() })} /></Lrow>
         <Lrow label="Job Position" id="job"><Lin id="job" v={o.jobPosition} ph="e.g. Purchase Manager" disabled={dis} onSave={(v) => save({ jobPosition: v })} /></Lrow>
-        <Lrow label="Phone">{phoneH}</Lrow>
-        <Lrow label="Mobile" id="mobile"><Lin id="mobile" v={o.mobile} ph="+91" disabled={dis} onSave={(v) => save({ mobile: v })} /></Lrow>
+        <Lrow label="Phone" id="phone">{phoneH}</Lrow>
+        <Lrow label="Mobile" id="mobile"><Lin id="mobile" type="tel" inputMode="tel" v={o.mobile} ph="+91" disabled={dis} filter={phoneChars} check={chkPhone} onBad={(m) => toast(`Mobile: ${m}`)} onSave={(v) => save({ mobile: v.trim() })} /></Lrow>
       </Sec>
       <Sec ic="users" t="Sales" c="--c-svc">
-        <Lrow label="Salesperson" id="owner"><Lsel id="owner" v={idOf(o.salesperson)} disabled={dis} opts={userOpts} onSave={(v) => save({ salesperson: v })} /></Lrow>
-        <Lrow label="Presales Person 1" id="presales"><Lsel id="presales" v={idOf(o.presales1)} disabled={dis} opts={userOpts} onSave={(v) => save({ presales1: v })} /></Lrow>
-        <Lrow label="Sales Buddy" id="buddy"><Lsel id="buddy" v={idOf(o.salesBuddy)} disabled={dis} opts={userOpts} onSave={(v) => save({ salesBuddy: v })} /></Lrow>
-        <Lrow label="Presales Person 2" id="presales2"><Lsel id="presales2" v={idOf(o.presales2)} disabled={dis} opts={userOpts} onSave={(v) => save({ presales2: v })} /></Lrow>
+        <Lrow label="Salesperson" id="owner"><Lsel id="owner" v={idOf(o.salesperson)} disabled={dis} opts={spOpts} onSave={(v) => save({ salesperson: v })} /></Lrow>
+        <Lrow label="Presales Person 1" id="presales"><Lsel id="presales" v={idOf(o.presales1)} disabled={dis} opts={pre1Opts} onSave={(v) => save({ presales1: v })} /></Lrow>
+        <Lrow label="Presales Person 2" id="presales2"><Lsel id="presales2" v={idOf(o.presales2)} disabled={dis} opts={pre2Opts} onSave={(v) => save({ presales2: v })} /></Lrow>
         <Lrow label="Sales Team" id="team"><Lsel id="team" v={o.salesTeam} disabled={dis} opts={M('Sales Team')} onSave={(v) => save({ salesTeam: v })} /></Lrow>
         <Lrow label="Type of Deal" id="dealType"><Lsel id="dealType" v={o.dealType} disabled={dis} opts={M('Type of Deal')} onSave={(v) => save({ dealType: v })} /></Lrow>
         <Lrow label="Deal Product or Service" id="product"><Lsel id="product" v={o.product} disabled={dis} opts={M('Deal Product or Service')} onSave={(v) => save({ product: v })} /></Lrow>
         <Lrow label="Brand" id="brand"><Lin id="brand" v={o.brand} disabled={dis} onSave={(v) => save({ brand: v })} /></Lrow>
-        <Lrow label="Lead Referred By" id="referred" sub="(External Contacts)"><Lsel id="referred" v={idOf(o.referredBy)} disabled={dis} opts={prospects.map((p) => [p._id, p.name])} onSave={(v) => save({ referredBy: v })} /></Lrow>
+        <Lrow label="Lead Referred By" id="referred" sub="(External Contacts)"><Lsel id="referred" v={idOf(o.referredBy)} disabled={dis} opts={activePros(o.referredBy).map((p) => [p._id, p.name])} onSave={(v) => save({ referredBy: v })} /></Lrow>
       </Sec>
       <Sec ic="tags" t="Classification" c="--ch-note">
         <div className="lf"><label>Priority</label><div className="lf-v"><span className="row" style={{ gap: 2 }}>{[1, 2, 3].map((i) => <button type="button" key={i} disabled={dis} onClick={() => save({ priority: i })} aria-label={`Priority ${PRI[i]}`} style={{ display: 'inline-flex', color: i <= stars ? '#e0a100' : 'var(--muted)', opacity: i <= stars ? 1 : 0.45 }}><I n="star" c={i <= stars ? 'fs' : ''} fill={i <= stars ? 'currentColor' : 'none'} /></button>)}</span><span className="sm muted">{PRI[stars] || ''}</span></div></div>
         <div className="lf lwrap"><label htmlFor="tagadd">Pipeline Tags</label><div className="lf-v row" style={{ gap: 4 }}>
           {tags.map((t) => <span key={t} className="chip">{t}{!dis && <button type="button" onClick={() => save({ tags: tags.filter((x) => x !== t) })} aria-label={`Remove ${t}`}><I n="x" /></button>}</span>)}
-          {!dis && <input id="tagadd" className="lf-in" style={{ flex: 1, minWidth: 60, height: 22 }} placeholder="Add tag" value={tagIn} onChange={(e) => setTagIn(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && tagIn.trim()) { save({ tags: [...tags, tagIn.trim()] }); setTagIn(''); } }} />}
+          {!dis && <select id="tagadd" className="lf-in" style={{ flex: 1, minWidth: 70 }} value="" onChange={(e) => e.target.value && save({ tags: [...tags, e.target.value] })} aria-label="Add pipeline tag"><option value="">{tags.length ? 'Add' : 'Select'}… (Tags master)</option>{M('Tags').filter((x) => !tags.includes(x)).map((x) => <option key={x}>{x}</option>)}</select>}
         </div></div>
         <Lrow label="Nature of Business" id="nature"><Lsel id="nature" v={o.nature} disabled={dis} opts={M('Nature of Business')} onSave={(v) => save({ nature: v })} /></Lrow>
         <Lrow label="Industry" id="industry"><Lsel id="industry" v={o.industry} disabled={dis} opts={M('Industry')} onSave={(v) => save({ industry: v })} /></Lrow>
         <Lrow label="Vertical" id="vertical"><Lsel id="vertical" v={(o.verticals || [])[0] || ''} disabled={dis} opts={M('Vertical')} onSave={(v) => save({ verticals: v ? [v] : [] })} /></Lrow>
         <Lrow label="Users Requirement" id="userReq"><Lsel id="userReq" v={o.userReq} disabled={dis} opts={M('User Requirement')} onSave={(v) => save({ userReq: v })} /></Lrow>
         <Lrow label="Sales Territory" id="territory"><Lsel id="territory" v={o.territory} disabled={dis} opts={M('Sales Territory')} onSave={(v) => save({ territory: v })} /></Lrow>
-        <Lrow label="Lead Generated By" id="genBy" sub="(Internal Contacts)"><Lsel id="genBy" v={idOf(o.generatedBy)} disabled={dis} opts={userOpts} onSave={(v) => save({ generatedBy: v })} /></Lrow>
+        <Lrow label="Lead Generated By" id="genBy" sub="(Internal Contacts)"><Lsel id="genBy" v={idOf(o.generatedBy)} disabled={dis} opts={genOpts} onSave={(v) => save({ generatedBy: v })} /></Lrow>
         <Lrow label="Source" id="src"><Lsel id="src" v={o.source} disabled={dis} opts={M('Source')} onSave={(v) => save({ source: v })} /></Lrow>
       </Sec>
       <Sec ic="sparkles" t="Opportunity fields" c="--ch-pink" full>
@@ -182,7 +194,7 @@ const CrmOppPage = () => {
     info: (
       <div className="grid g2" style={{ gap: '0 32px' }}>
         <div><Lrow label="Source query ID" id="srcRef"><Lin id="srcRef" cls="mono" v={o.srcRef} ph="e.g. IndiaMART query ID" disabled={dis} onSave={(v) => save({ srcRef: v })} /></Lrow><Lrow label="Created on">{fdate(iso(o.createdAt))}</Lrow><Lrow label="Created by">{o.createdBy?.name || 'System'}</Lrow></div>
-        <div><Lrow label="Converted from">{o.fromLead ? <span className="mono">{o.fromLead.leadCode}</span> : '—'}</Lrow><Lrow label="Last updated">{fdate(iso(o.updatedAt))}</Lrow><Lrow label="Campaign">{o.campaign || '—'}</Lrow></div>
+        <div><Lrow label="Converted from">{o.fromLead ? <a className="mono" style={{ cursor: 'pointer', color: 'var(--acc)' }} onClick={() => navigate(`/crm/leads/${o.fromLead._id}`)}>{o.fromLead.leadCode}</a> : '—'}</Lrow><Lrow label="Merged leads">{(o.mergedLeads || []).length ? <span id="od-merged" className="row wrap" style={{ gap: 6 }}>{o.mergedLeads.map((l) => <a key={l._id} className="mono" style={{ cursor: 'pointer', color: 'var(--acc)' }} title={l.name} onClick={() => navigate(`/crm/leads/${l._id}`)}>{l.leadCode}</a>)}</span> : '—'}</Lrow><Lrow label="Last updated">{fdate(iso(o.updatedAt))}</Lrow><Lrow label="Campaign">{o.campaign || '—'}</Lrow></div>
       </div>
     ),
     sizing: <><div className="grid g4" style={{ marginBottom: 12 }}>{[['stores', 'Stores'], ['counters', 'Billing counters'], ['bills', 'Bills per day'], ['peak', 'Peak hours']].map(([k, t]) => <div key={k} style={{ background: 'var(--fill)', borderRadius: 10, padding: '10px 12px' }}><label className="sm muted" htmlFor={`od-${k}`}>{t}</label><Lin id={k} cls="num" style={{ font: '600 17px var(--display)' }} v={sz[k]} ph="—" disabled={dis} onSave={(v) => save({ sizing: { ...sz, [k]: v } })} /></div>)}</div><p className="sm muted">Items and prices for this requirement are built in the quotation, from the catalogue.</p></>,
@@ -202,15 +214,22 @@ const CrmOppPage = () => {
         <span className="sp" />
         <div className="stagebar">{STG.map((s, i) => <button type="button" key={s} disabled={dis || o.stage === 'Lost'} onClick={() => onStage(s)} className={i === cur ? 'on' : i < cur ? 'done' : ''}>{s}</button>)}</div>
       </div>
+      {ho.status && <div style={{ margin: '16px 20px 0' }} id="od-hobox"><Note tone={ho.status === 'Accepted' ? 'good' : ho.status === 'Declined' ? 'bad' : 'warn'} ic="map-pin">
+        {ho.status === 'Pending' ? <>Handed over to <b>{ho.to?.name || 'the field person'}</b>{ho.by?.name ? <> by {ho.by.name}</> : null} on {fdate(iso(ho.at))} · <b>waiting for acceptance</b></>
+          : <><b>{ho.to?.name || 'The field person'}</b> {ho.status === 'Accepted' ? 'accepted' : 'declined'} the hand-over on {fdate(iso(ho.repliedAt))}{ho.note ? <> · {ho.note}</> : null}</>}
+        {(hoMine || (ho.status === 'Pending' && acc.scope === 'all')) && <span className="row" style={{ gap: 6, marginTop: 6 }}>
+          <Btn t="Accept" ic="check" k="p xs" onClick={() => run(() => crmApi.oppHandoverReply(id, true, ''), 'Hand-over accepted. The owner has been told')} />
+          <Btn t="Decline" ic="x" k="s xs" onClick={() => { const r = window.prompt('Reason for declining (optional)') ; if (r !== null) run(() => crmApi.oppHandoverReply(id, false, r), 'Hand-over declined. The owner has been told'); }} />
+        </span>}
+      </Note></div>}
       {o.stage === 'Lost' && <div style={{ margin: '16px 20px 0' }}><Note tone="bad" ic="circle-x"><b>Lost</b> · {o.lostReason}{o.lostRemarks ? ` · ${o.lostRemarks}` : ''} {canWrite && <button type="button" className="btn s xs" style={{ marginLeft: 8 }} onClick={() => run(() => crmApi.oppRestore(id), 'Opportunity restored')}>Restore</button>}</Note></div>}
       <div className="hero">
         <div className="row wrap" style={{ gap: 8, marginBottom: 6 }}><Pill t={o.stage} tone={STONE[o.stage]} />{src(o.source)}<span className="mono">{o.oppCode}</span><span className="sp" /><span className="row" style={{ gap: 2 }}>{[1, 2, 3].map((i) => <span key={i} style={{ color: i <= stars ? '#e0a100' : 'var(--muted)', opacity: i <= stars ? 1 : 0.35 }}><I n="star" /></span>)}</span></div>
         <label htmlFor="od-name" className="sm muted" style={{ position: 'absolute', left: -9999 }}>Opportunity name</label>
         <Lin id="name" cls="title-in" v={o.name} disabled={dis} onSave={(v) => (v.trim() ? save({ name: v }) : toast('Opportunity name is required'))} />
         <div className="hstats">
-          <div className="hstat" style={{ '--ch': 'var(--ch-call)' }}><label htmlFor="od-val">Expected revenue</label><div className="row" style={{ gap: 4 }}><span className="hv">₹</span><Lin id="val" cls="num hv" style={{ width: 130, height: 28 }} v={(o.expectedRevenue || 0).toLocaleString('en-IN')} disabled={dis} onSave={(v) => save({ expectedRevenue: v })} /></div></div>
+          <div className="hstat" style={{ '--ch': 'var(--ch-call)' }}><label htmlFor="od-val">Expected revenue</label><div className="row" style={{ gap: 4 }}><span className="hv">₹</span><Lin id="val" cls="num hv" inputMode="numeric" style={{ width: 130, height: 28 }} v={(o.expectedRevenue || 0).toLocaleString('en-IN')} disabled={dis} filter={(x) => x.replace(/[^\d,.₹\s]/g, '')} check={chkMoney} onBad={(m) => toast(`Expected revenue: ${m}`)} onSave={(v) => save({ expectedRevenue: money(v) })} /></div></div>
           <div className="hstat" style={{ '--ch': 'var(--c-crm)' }}><span className="lb">Probability</span><div className="row" style={{ gap: 8 }}><span className="hv num">{pr}%</span><div className="sp" style={{ minWidth: 70 }}><Bar p={pr} /></div></div></div>
-          <div className="hstat" style={{ '--ch': 'var(--ch-note)' }}><span className="lb">Weighted value</span><div className="hv num">{inr(((o.expectedRevenue || 0) * pr) / 100)}</div></div>
           <div className="hstat" style={{ '--ch': 'var(--c-svc)' }}><span className="lb">Salesperson</span><div className="row" style={{ gap: 7, height: 28 }}><Av n={owner} /><b style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{owner}</b></div></div>
           <div className="hstat" style={{ '--ch': 'var(--ch-act)' }}><span className="lb">Next step</span><div className="row" style={{ height: 28, whiteSpace: 'nowrap', overflow: 'hidden' }}>{pl.length ? <><b>{pl[0].type}</b><span className="sm muted">{fdate(pl[0].d)}</span></> : <span className="sm" style={{ color: 'var(--warn)', fontWeight: 600 }}>Nothing planned</span>}</div></div>
         </div>
@@ -259,22 +278,23 @@ const CrmOppPage = () => {
       {dlg?.k === 'add' && <AddLeadDrawer meName={meName} onClose={() => setDlg(null)} onSaved={(x) => { setDlg(null); navigate(`/crm/opps/${x._id}`); }} />}
       {dlg?.k === 'sched' && <SchedDlg lead={o} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => { const x = await run(() => crmApi.oppAddActivity(id, b), mode === 'plan' ? `${b.type} scheduled` : `${b.type} marked as done`); if (x) setDlg(mode === 'next' ? { k: 'sched' } : null); }} />}
       {dlg?.k === 'mail' && <MailDlg lead={o} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (!o.email) { toast('No email address yet'); return; } if (await log(b, 'Email saved to the opportunity')) setDlg(null); }} />}
-      {dlg?.k === 'won' && <WonDlg rev={o.expectedRevenue || 0} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.updateOpp(id, { stage: 'Won', expectedRevenue: b.revenue, wonDate: b.date }), 'Marked as Won. Revenue and closing date saved')) setDlg(null); }} />}
+      {dlg?.k === 'won' && <WonDlg rev={o.expectedRevenue || 0} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.updateOpp(id, { stage: 'Won', expectedRevenue: b.revenue }), 'Marked as Won. Revenue and closing date saved')) setDlg(null); }} />}
       {dlg?.k === 'lost' && <LostDrawer M={M} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.oppLost(id, b), 'Opportunity marked as lost')) setDlg(null); }} />}
-      {dlg?.k === 'tag' && <TagDlg users={users.filter((u) => u._id !== idOf(o.salesperson))} handover={dlg.handover} onClose={() => setDlg(null)} onPick={async (uid, nm) => { if (await run(() => crmApi.oppTag(id, uid, dlg.handover), dlg.handover ? `Handed over to ${nm}. Both names stay on the lead` : `${nm} can now see this lead in full`)) setDlg(null); }} />}
+      {dlg?.k === 'tag' && <TagDlg users={tagUsers} handover={dlg.handover} onClose={() => setDlg(null)} onPick={async (uid, nm) => { if (await run(() => crmApi.oppTag(id, uid, dlg.handover), dlg.handover ? `Handed over to ${nm}. Both names stay on the lead` : `${nm} can now see this lead in full`)) setDlg(null); }} />}
     </div>
   );
 };
 
 /* Won (requirement doc): update the final revenue and the actual deal closing date */
-export const WonDlg = ({ rev, onClose, onSave }) => {
+// Won: the closing date is always the day the deal is won (today), so it cannot be back-dated
+export const WonDlg = ({ rev, onClose, onSave, toast }) => {
   const [r, setR] = useState(String(rev || ''));
-  const [d, setD] = useState(TODAY());
+  const ok = () => { if (chkMoney(r)) { toast('Revenue: enter numbers only, for example 45000'); return; } onSave({ revenue: money(r) }); };
   return (
-    <Dlg title="Mark as Won" size="sm" onClose={onClose} foot={<><OB t="Mark as Won" cls="p" onClick={() => onSave({ revenue: r, date: new Date(`${d}T12:00:00`).toISOString() })} /><OB t="Cancel" onClick={onClose} /></>}>
-      <Ofr label="Revenue (₹)" id="wr"><input className="oin num" id="od-wr" value={r} onChange={(e) => setR(e.target.value)} placeholder="Final deal value" /></Ofr>
-      <Ofr label="Actual Closing Date" id="wd"><input className="oin" type="date" id="od-wd" value={d} onChange={(e) => setD(e.target.value)} /></Ofr>
-      <p className="ohint" style={{ margin: '8px 0 0' }}>The stage moves to Won and this date is saved as the Lost & Won Date.</p>
+    <Dlg title="Mark as Won" size="sm" onClose={onClose} foot={<><OB t="Mark as Won" cls="p" onClick={ok} /><OB t="Cancel" onClick={onClose} /></>}>
+      <Ofr label="Revenue (₹)" id="wr"><input className="oin num" id="od-wr" inputMode="numeric" value={r} onChange={(e) => setR(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="Final deal value" /></Ofr>
+      <Ofr label="Actual Closing Date" id="wd"><span className="oro" id="od-wd">{fdate(TODAY())} (today)</span></Ofr>
+      <p className="ohint" style={{ margin: '8px 0 0' }}>The stage moves to Won and today is saved as the Lost & Won Date.</p>
     </Dlg>
   );
 };
