@@ -21,6 +21,14 @@ const UNITS     = ['PCS','KG','LTR','BOX','DZN','MTR','PACK','SET','BAG','NOS'];
 const PAY_MODES = ['Cash','UPI','Bank Transfer','Cheque','NEFT','RTGS'];
 const CATEGORIES = ['All','Electronics','Food','Clothing','Furniture','Stationery','Other'];
 
+// Product description is saved as formatted text (HTML from the editor): plain text for an item line
+const descText = (html) => {
+  const s = String(html || '');
+  if (!s.trim()) return '';
+  const el = document.createElement('div');
+  el.innerHTML = s.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, ' ');
+  return (el.textContent || '').replace(/\s+/g, ' ').trim();
+};
 const EMPTY_ITEM = {
   productId:'', productName:'', description:'', hsnCode:'',
   quantity:1, unit:'PCS', unitPrice:0,
@@ -451,7 +459,8 @@ export default function InvoiceFormPage() {
       if (showStockSerials) loadStockSerials(idx, p._id);
     }
     setProdQuery((q) => ({ ...q, [idx]: '' }));
-    setItems((prev) => { const n=[...prev]; n[idx]=calcItem({...n[idx],productId:p._id,productName:p.name,unitPrice:p.basePrice||0,taxRate:p.taxRate||0,unit:(p.unit||'PCS').toUpperCase(),hsnCode:p.hsnCode||'',discountValue:0}); return n; });
+    // the product's description fills the line description (a different product replaces it; the same product keeps what was typed)
+    setItems((prev) => { const n=[...prev]; const same=String(n[idx]?.productId||'')===String(p._id); n[idx]=calcItem({...n[idx],productId:p._id,productName:p.name,description:same?(n[idx].description||descText(p.description)):descText(p.description),unitPrice:p.basePrice||0,taxRate:p.taxRate||0,unit:(p.unit||'PCS').toUpperCase(),hsnCode:p.hsnCode||p.hsn||'',discountValue:0}); return n; });
     setProdSearch((p2)=>({...p2,[idx]:p.name})); setShowProdDrop((p2)=>({...p2,[idx]:false}));
     setErrors((e)=>({...e,items:''}));
     if (p.warrantyPeriod && !warrantyPeriod) setWarrantyPeriod(p.warrantyPeriod);
@@ -483,7 +492,7 @@ export default function InvoiceFormPage() {
     const newRows = toAdd.map(([productId, qty]) => {
       const p = (products||[]).find((x) => x._id === productId);
       if (!p) return null;
-      return calcItem({ ...EMPTY_ITEM, productId:p._id, productName:p.name, unitPrice:p.basePrice||0, taxRate:p.taxRate||0, unit:(p.unit||'PCS').toUpperCase(), hsnCode:p.hsnCode||'', quantity:qty });
+      return calcItem({ ...EMPTY_ITEM, productId:p._id, productName:p.name, description:descText(p.description), unitPrice:p.basePrice||0, taxRate:p.taxRate||0, unit:(p.unit||'PCS').toUpperCase(), hsnCode:p.hsnCode||p.hsn||'', quantity:qty });
     }).filter(Boolean);
 
     // Replace empty first row if it's blank

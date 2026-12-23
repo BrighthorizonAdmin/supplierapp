@@ -43,6 +43,14 @@ const CHARGE_TAXES = [
   { label: 'GST 28%',  value: 28   },
 ];
 
+// Product description is saved as formatted text (HTML from the editor): plain text for an item line
+const descText = (html) => {
+  const s = String(html || '');
+  if (!s.trim()) return '';
+  const el = document.createElement('div');
+  el.innerHTML = s.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, ' ');
+  return (el.textContent || '').replace(/\s+/g, ' ').trim();
+};
 const EMPTY_ITEM = {
   productId: '', productName: '', description: '', hsnCode: '',
   quantity: 1, unit: 'PCS', unitPrice: 0,
@@ -164,10 +172,11 @@ function AddItemModal({ products, existingItems, onAdd, onClose }) {
           ...EMPTY_ITEM,
           productId:   p._id,
           productName: p.name,
+          description: descText(p.description),
           unitPrice:   p.basePrice  || 0,
           taxRate:     p.taxRate    ?? 18,
           unit:        (p.unit || 'PCS').toUpperCase().replace('PIECE', 'PCS'),
-          hsnCode:     p.hsn       || '',
+          hsnCode:     p.hsnCode || p.hsn || '', // products save it as hsnCode (older ones as hsn)
           quantity:    qty,
           discountPercent: 0,
           discountAmount:  0,
