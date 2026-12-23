@@ -38,7 +38,7 @@ export function TicketViewModal({ id }) {
   const [busy, setBusy] = useState(false);
   const [people, setPeople] = useState(null);
   const t = db.tickets.find(x => x.id === id);
-  useEffect(() => { if (t && t.canAssign) helpdeskApi.assignees(t.queue).then(d => setPeople(d.items)).catch(() => setPeople([])); }, [id, t && t.canAssign, t && t.queue]);
+  useEffect(() => { if (t && t.canAssign) helpdeskApi.assignees(t.queue, id).then(d => setPeople(d.items)).catch(() => setPeople([])); }, [id, t && t.canAssign, t && t.queue]);
   if (!t) return null;
   const due = tkDue(t);
   const run = async (call, after) => {

@@ -344,7 +344,7 @@ export const helpdeskApi = {
   setStatus: (id, status, comment) => api.post(`/helpdesk/tickets/${enc(id)}/status`, { status, comment }),
   assign: (id, assigneeId) => api.post(`/helpdesk/tickets/${enc(id)}/assign`, { assigneeId }),     // HR, Admin
   setPriority: (id, priority, reason) => api.post(`/helpdesk/tickets/${enc(id)}/priority`, { priority, reason }), // HR-115: the queue's team
-  assignees: queue => api.get('/helpdesk/assignees', { queue }),                                  // HR, Admin
+  assignees: (queue, ticket) => api.get('/helpdesk/assignees', { queue, ticket }),               // HR, Admin; never the person who raised the ticket
 };
 
 /* /api/recruitment – Admin, HR, managers */

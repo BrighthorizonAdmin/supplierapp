@@ -27,16 +27,24 @@ const isRaiser = (t, req) => t.raisedBy.equals(req.user._id);
 const isAssignee = (t, req) => !!t.assignee && t.assignee.equals(req.user._id);
 const manages = (t, req) => managedQueues(req).includes(t.queue) || isAssignee(t, req);
 const canSee = (t, req) => isRaiser(t, req) || manages(t, req);
+// Decided 23 Dec 2026: nobody handles their own request (an Admin or HR person who raises one can comment on it and close it
+// as the person who raised it, but not assign it, change its priority, or resolve / reopen it as the handler)
+const handles = (t, req) => !isRaiser(t, req) && manages(t, req);
+const canAssign = (t, req) => !isRaiser(t, req) && managedQueues(req).includes(t.queue);
+const OWN = 'Someone else must handle a request you raised.';
+const queueRoles = q => (q === 'ADMIN' ? ['ADMIN'] : ['HR', 'ADMIN']);
+/** Active users who could handle a request in this queue, other than the person who raised it */
+const othersFor = async (queue, raiser) => User.countDocuments({ isActive: true, role: { $in: queueRoles(queue) }, _id: { $ne: raiser } });
 
 /** What the caller may do with a ticket (the page shows only these buttons; every action checks again). */
 function actions(t, req) {
-  const m = manages(t, req), r = isRaiser(t, req), s = t.status;
+  const m = handles(t, req), r = isRaiser(t, req), s = t.status;
   const next = [];
   if (m && s === 'Open') next.push('In progress');
   if (m && ACTIVE.includes(s)) next.push('Resolved');
   if ((m || r) && s === 'Resolved') next.push('Closed', 'In progress');
   if (m && s === 'Closed') next.push('Open');
-  return { canManage: m, canAssign: managedQueues(req).includes(t.queue), canComment: s !== 'Closed' && (m || r), nextStatus: [...new Set(next)] };
+  return { canManage: m, canAssign: canAssign(t, req), canComment: s !== 'Closed' && (m || r), nextStatus: [...new Set(next)] };
 }
 
 function out(t, req, full) {
@@ -91,15 +99,24 @@ exports.create = async (req, res) => {
   if (subject.length < 3) errs.push(['subject', 'Give a short subject']);
   if (details.length < 3) errs.push(['details', 'Describe what you need']);
   if (errs.length) return T.bad(res, errs);
-  const by = await S.actorName(req), me = await selfEmployee(req), queue = CATEGORIES[category];
+  const by = await S.actorName(req), me = await selfEmployee(req), home = CATEGORIES[category];
+  // nobody handles their own request: when no one else is in the category's team (e.g. the only Admin asks for IT support),
+  // it goes to the other team; when nobody else can handle it at all, it is still raised, with a warning
+  let queue = home, note = '';
+  if (!(await othersFor(home, req.user._id))) {
+    const other = home === 'ADMIN' ? 'HR' : 'ADMIN';
+    if (await othersFor(other, req.user._id)) { queue = other; note = ` (no one else in the ${QUEUE_LABEL[home]} can handle it)`; }
+    else note = ' (nobody else can handle it yet)';
+  }
   const ticketId = 'HR-' + String(await Counter.next('ticket', 0)).padStart(4, '0');
   await HelpdeskTicket.create({
     ticketId, raisedBy: req.user._id, raisedByEmployee: me ? me._id : undefined, raisedByName: by, category, queue, priority, subject,
-    dueDate: T.addDays(T.today(), SLA_DAYS[priority]), slaFrom: T.today(), thread: [{ by: req.user._id, name: by, text: details }], history: [{ by, action: `Raised; sent to the ${QUEUE_LABEL[queue]}` }],
+    dueDate: T.addDays(T.today(), SLA_DAYS[priority]), slaFrom: T.today(), thread: [{ by: req.user._id, name: by, text: details }], history: [{ by, action: `Raised; sent to the ${QUEUE_LABEL[queue]}${note}` }],
   });
   await S.audit(req, 'Helpdesk', `Raised ${ticketId} (${category}, ${priority})`, ticketId);
-  await inbox.toRoles(queue === 'ADMIN' ? ['ADMIN'] : ['HR', 'ADMIN'], { icon: 'life-buoy', text: `New ${priority.toLowerCase()} priority request ${ticketId}: ${subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
-  ok(res, { message: `${ticketId} raised. The ${QUEUE_LABEL[queue]} picks it up; target: ${SLA_DAYS[priority]} day${SLA_DAYS[priority] > 1 ? 's' : ''}.`, id: ticketId }, 201);
+  await inbox.toRoles(queueRoles(queue), { icon: 'life-buoy', text: `New ${priority.toLowerCase()} priority request ${ticketId}: ${subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
+  const warn = note === ' (nobody else can handle it yet)' ? ' Nobody else can handle it yet: add another HR or Admin user.' : '';
+  ok(res, { message: `${ticketId} raised. The ${QUEUE_LABEL[queue]} picks it up${queue !== home ? ` (no one else in the ${QUEUE_LABEL[home]})` : ''}; target: ${SLA_DAYS[priority]} day${SLA_DAYS[priority] > 1 ? 's' : ''}.${warn}`, id: ticketId, queue }, 201);
 };
 
 /** POST /api/helpdesk/tickets/:ticketId/comments { text } – the person who raised it, the assignee, or the queue's managers */
@@ -115,12 +132,12 @@ exports.comment = async (req, res) => {
   ok(res, { message: 'Comment added' });
 };
 
-/** GET /api/helpdesk/assignees?queue=HR|ADMIN (HR, Admin) – who a ticket in that queue can be assigned to */
+/** GET /api/helpdesk/assignees?queue=HR|ADMIN[&ticket=HR-0001] (HR, Admin) – who a ticket in that queue can be assigned to (never the person who raised it) */
 exports.assignees = async (req, res) => {
   const queue = req.query.queue === 'ADMIN' ? 'ADMIN' : 'HR';
   if (!managedQueues(req).includes(queue)) return T.fail(res, 403, 'You do not manage that queue.');
-  const roles = queue === 'ADMIN' ? ['ADMIN'] : ['HR', 'ADMIN'];
-  const users = await User.find({ isActive: true, $or: [{ role: { $in: roles } }] }, 'name role').sort({ name: 1 }).lean();
+  const tk = typeof req.query.ticket === 'string' ? await HelpdeskTicket.findOne({ ticketId: T.clean(req.query.ticket, 20).toUpperCase() }, 'raisedBy').lean() : null;
+  const users = await User.find({ isActive: true, role: { $in: queueRoles(queue) }, ...(tk ? { _id: { $ne: tk.raisedBy } } : {}) }, 'name role').sort({ name: 1 }).lean();
   ok(res, { items: users.map(u => ({ id: String(u._id), name: u.name, role: u.role })) });
 };
 
@@ -128,10 +145,11 @@ exports.assignees = async (req, res) => {
 exports.assign = async (req, res) => {
   const t = await load(req, res); if (!t) return;
   if (!managedQueues(req).includes(t.queue)) return T.fail(res, 403, 'Only the team that handles this queue can assign it.');
+  if (isRaiser(t, req)) return T.fail(res, 403, OWN);
   const id = String((req.body || {}).assigneeId || '');
   const u = S.isObjectId(id) ? await User.findOne({ _id: id, isActive: true }, 'name role').lean() : null;
-  const roles = t.queue === 'ADMIN' ? ['ADMIN'] : ['HR', 'ADMIN'];
-  if (!u || !roles.includes(u.role)) return T.bad(res, [['assigneeId', `Choose someone from the ${QUEUE_LABEL[t.queue]}`]]);
+  if (!u || !queueRoles(t.queue).includes(u.role)) return T.bad(res, [['assigneeId', `Choose someone from the ${QUEUE_LABEL[t.queue]}`]]);
+  if (t.raisedBy.equals(u._id)) return T.bad(res, [['assigneeId', `${u.name} raised this request: choose someone else`]]);
   if (t.assignee && t.assignee.equals(u._id)) return ok(res, { message: `Already assigned to ${u.name}` });
   if (t.status === 'Closed') return T.fail(res, 409, 'Reopen the request before assigning it.');
   const by = await S.actorName(req);
@@ -149,6 +167,7 @@ exports.assign = async (req, res) => {
 exports.setPriority = async (req, res) => {
   const t = await load(req, res); if (!t) return;
   if (!managedQueues(req).includes(t.queue)) return T.fail(res, 403, 'Only the team that handles this queue can change its priority.');
+  if (isRaiser(t, req)) return T.fail(res, 403, OWN);
   if (!ACTIVE.includes(t.status)) return T.fail(res, 409, `A ${t.status.toLowerCase()} request keeps its priority. Reopen it first.`);
   const b = req.body || {}, to = b.priority, reason = T.clean(b.reason, 300);
   if (!SLA_DAYS[to]) return T.bad(res, [['priority', 'Priority must be Low, Medium or High']]);

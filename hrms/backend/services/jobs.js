@@ -88,12 +88,12 @@ async function escalations(params) {
   // HR-115 (decided 18 Dec 2026): helpdesk requests past their resolve-by date are escalated once (again after a reopen or a
   // new priority) to the level above the team: Admin, plus the assignee
   const T2 = require('../models/HelpdeskTicket');
-  for (const t of await T2.find({ status: { $nin: ['Resolved', 'Closed'] }, dueDate: { $lt: today() }, escalatedAt: null }, 'ticketId subject queue dueDate assignee').lean()) {
+  for (const t of await T2.find({ status: { $nin: ['Resolved', 'Closed'] }, dueDate: { $lt: today() }, escalatedAt: null }, 'ticketId subject queue dueDate assignee raisedBy').lean()) {
     const claimed = await T2.findOneAndUpdate({ _id: t._id, escalatedAt: null }, { $set: { escalatedAt: new Date() }, $push: { history: { by: 'Scheduler', action: `Escalated to Admin: past the resolve-by date ${t.dueDate}` } } });
     if (!claimed) continue;
     items++;
     const to = [...await roleUsers('ADMIN'), ...(t.assignee ? [t.assignee] : [])];
-    await notify([...new Set(to.map(String))], `Escalation: helpdesk request ${t.ticketId} (${t.subject}) is past its resolve-by date ${t.dueDate}`, 'hr-helpdesk');
+    await notify([...new Set(to.map(String))].filter(u => u !== String(t.raisedBy)), `Escalation: helpdesk request ${t.ticketId} (${t.subject}) is past its resolve-by date ${t.dueDate}`, 'hr-helpdesk');
   }
   if (sent) await S.audit(systemReq(), 'Reminder', `Escalated ${items} overdue request(s): ${sent} notification(s)`, 'ESCALATION');
   return `${items} overdue request(s), ${sent} notification(s) sent`;
