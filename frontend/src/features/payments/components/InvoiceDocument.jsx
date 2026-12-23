@@ -401,17 +401,15 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
       </div>
     </div>
 
-    {/* Terms & Conditions (typed in the invoice form; was saved but not printed) */}
-    {termsText && (
-      <div style={{ padding: '10px 16px 0', fontSize: '11px' }}>
-        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#555', letterSpacing: '0.3px', marginBottom: '4px' }}>TERMS &amp; CONDITIONS</div>
-        <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5, color: '#333' }}>{termsText}</div>
-      </div>
-    )}
-
-    {/* Footer */}
-    <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 4px' }}>
-      <div style={{ textAlign: 'right' }}>
+    {/* Footer: terms and conditions (if the invoice has them) + signatory */}
+    <div style={{ display: 'flex', justifyContent: inv.termsAndConditions ? 'space-between' : 'flex-end', alignItems: 'flex-start', gap: '24px', padding: '12px 16px 4px' }}>
+      {inv.termsAndConditions ? (
+        <div style={{ flex: 1, fontSize: '11px' }}>
+          <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#000', marginBottom: '4px' }}>TERMS AND CONDITIONS</div>
+          <div style={{ color: '#444', whiteSpace: 'pre-line', lineHeight: 1.5 }}>{inv.termsAndConditions}</div>
+        </div>
+      ) : null}
+      <div style={{ textAlign: 'right', flexShrink: 0 }}>
         <div style={{ fontSize: '10.5px', color: '#555', letterSpacing: '0.3px' }}>AUTHORISED SIGNATORY FOR</div>
         <div style={{ fontSize: '12.5px', marginTop: '36px' }}>{SIGNATORY_NAME}</div>
       </div>
