@@ -39,6 +39,7 @@ const marketingLeadRoutes = require('./modules/marketingLeads/marketingLead.rout
 const { router: supportRoutes, whRouter: supportWebhookRoutes } = require('./modules/support/support.routes');
 const { router: enquiryRoutes, whRouter: enquiryWebhookRoutes } = require('./modules/websiteEnquiries/websiteEnquiry.routes');
 const indiamartWebhookRoutes = require('./modules/indiamart/indiamart.routes');
+const whatsappWebhookRoutes = require('./modules/meta/whatsapp.routes');
 const warrantyRoutes = require('./modules/warranty/warranty.routes');
 const dispatchedUnitRoutes = require('./modules/dispatchedUnits/dispatchedUnit.routes');
 const quoteRoutes          = require('./modules/quotes/quote.routes');
@@ -178,6 +179,8 @@ const apiLimiter = rateLimit({
 
 app.use('/api/auth', authLimiter);
 app.use('/api', apiLimiter);
+// WhatsApp (Meta) webhook → CRM leads. Before the JSON parser: it checks Meta's signature on the raw body.
+app.use('/api/webhooks', whatsappWebhookRoutes);
 
 
 
@@ -323,3 +326,5 @@ if (require.main === module) {
 }
 
 module.exports = app;
+
+

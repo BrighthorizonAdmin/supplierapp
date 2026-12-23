@@ -9,6 +9,7 @@ import api from '../../../services/api';
 import InvoiceDocument from '../components/InvoiceDocument';
 import { printHtml, downloadInvoicePdf } from '../printInvoices';
 import { LIST_URL_KEY } from './InvoiceListPage';
+import { ReceivePaymentDialog, PaymentHistory, WhatsAppButton, ReceiveButton, canReceive } from '../components/InvoicePayments';
 
 // Back to the invoice list as it was left: same filters and page
 const listUrl = () => { try { return sessionStorage.getItem(LIST_URL_KEY) || '/invoices'; } catch (_) { return '/invoices'; } };
@@ -25,6 +26,8 @@ export default function InvoiceDetailPage() {
   const settingsData = useSelector((s) => s.settings?.data || {});
   const [returnInfo, setReturnInfo] = useState(null);
   const [downloading, setDownloading] = useState(false);
+  const [receiving, setReceiving] = useState(false);
+  const reload = () => dispatch(fetchInvoiceById(id));
 
   useEffect(() => {
     dispatch(fetchInvoiceById(id));
@@ -102,6 +105,8 @@ export default function InvoiceDetailPage() {
               <XCircle size={14} /> Cancel
             </button>
           )}
+          {canReceive(inv) && <ReceiveButton onClick={() => setReceiving(true)} />}
+          {inv.status !== 'draft' && inv.status !== 'cancelled' && <WhatsAppButton inv={inv} settings={settingsData} returnInfo={returnInfo} />}
           <button onClick={handleDownload} disabled={downloading} className="btn-outline flex items-center gap-1.5 disabled:opacity-60">
             <Download size={14} /> {downloading ? 'Preparing…' : 'Download PDF'}
           </button>
@@ -123,6 +128,9 @@ export default function InvoiceDetailPage() {
           {' '}— it updates this invoice, the order, the dealer's credit and the dealer app.
         </div>
       )}
+
+      <PaymentHistory inv={inv} isSuperAdmin={isSuperAdmin} onChanged={reload} />
+      {receiving && <ReceivePaymentDialog inv={inv} onClose={() => setReceiving(false)} onSaved={reload} />}
 
       <InvoiceDocument ref={printRef} inv={inv} settingsData={settingsData} returnInfo={returnInfo} />
     </div>

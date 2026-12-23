@@ -94,6 +94,26 @@ const invoiceSchema = new mongoose.Schema({
   amountPaid: { type: Number, default: 0 },
   balance: { type: Number, default: 0 },
 
+  // Later payments received against this invoice ("Receive Payment" on a Sales
+  // Invoice that is not linked to an order). Each one is already counted in
+  // amountPaid; a reversed one is taken back out and kept for the record.
+  receipts: {
+    type: [{
+      amount:         { type: Number, required: true, min: 0.01 },
+      method:         { type: String, trim: true, default: 'Cash' },
+      date:           { type: Date, default: Date.now },
+      reference:      { type: String, trim: true, default: '' },
+      note:           { type: String, trim: true, default: '' },
+      receivedBy:     { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      receivedByName: { type: String, trim: true, default: '' },
+      createdAt:      { type: Date, default: Date.now },
+      reversedAt:     { type: Date, default: null },
+      reversedByName: { type: String, trim: true, default: '' },
+      reverseReason:  { type: String, trim: true, default: '' },
+    }],
+    default: [],
+  },
+
   // Additional charges — additionalCharges is the pre-tax TOTAL (added on top of
   // subtotal); chargeLines itemises it when known (dealer-app retail invoices:
   // installation, delivery …), each with its own GST, which is already included

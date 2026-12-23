@@ -21,6 +21,14 @@ const UNITS     = ['PCS','KG','LTR','BOX','DZN','MTR','PACK','SET','BAG','NOS'];
 const PAY_MODES = ['Cash','UPI','Bank Transfer','Cheque','NEFT','RTGS'];
 const CATEGORIES = ['All','Electronics','Food','Clothing','Furniture','Stationery','Other'];
 
+// Product description is saved as formatted text (HTML from the editor): plain text for an item line
+const descText = (html) => {
+  const s = String(html || '');
+  if (!s.trim()) return '';
+  const el = document.createElement('div');
+  el.innerHTML = s.replace(/<\/(p|div|li|h[1-6])>|<br\s*\/?>/gi, ' ');
+  return (el.textContent || '').replace(/\s+/g, ' ').trim();
+};
 const EMPTY_ITEM = {
   productId:'', productName:'', description:'', hsnCode:'',
   quantity:1, unit:'PCS', unitPrice:0,
@@ -173,6 +181,7 @@ export default function InvoiceFormPage() {
   const [markPaid,    setMarkPaid]    = useState(false);
   const [bankAccount, setBankAccount] = useState(null);
   const [linkedOrderId, setLinkedOrderId] = useState(null);
+  const [linkedQuote, setLinkedQuote] = useState(null); // Convert to Invoice: { _id, quoteNumber }
   const keepSavedShipRef = useRef(false);
   const [errors,      setErrors]      = useState({});
 
@@ -340,6 +349,48 @@ export default function InvoiceFormPage() {
     }
   }, [location.state, isEdit]);
 
+  // ── Prefill from a quote (Quotes → Convert to Invoice) ─────────────────────
+  useEffect(() => {
+    const q = location.state?.fromQuote;
+    if (!q || isEdit) return;
+    setLinkedQuote({ _id: q._id, quoteNumber: q.quoteNumber });
+    // Party: the quote's dealer, else the name typed on the quote
+    const d = q.dealerId && typeof q.dealerId === 'object' ? (dealers.find((x) => x._id === q.dealerId._id) || q.dealerId) : null;
+    if (d) { setDealer(d); setDealerSearch(d.businessName || d.name || q.partyName || ''); }
+    else if (q.partyName) setDealerSearch(q.partyName);
+    // Items with the quoted price, discount and GST
+    if (q.lineItems?.length) {
+      setItems(q.lineItems.map((li) => calcItem({
+        ...EMPTY_ITEM,
+        productId:   li.productId?._id || li.productId || undefined, // typed (non-catalogue) quote items have none
+        productName: li.productName || '',
+        description: li.description || '',
+        hsnCode:     li.hsnCode || '',
+        quantity:    li.quantity || 1,
+        unit:        li.unit || 'PCS',
+        unitPrice:   li.unitPrice || 0,
+        discountType:  toNum(li.discountPercent) > 0 ? '%' : '₹',
+        discountValue: toNum(li.discountPercent) > 0 ? toNum(li.discountPercent) : toNum(li.discountAmount),
+        taxRate:     li.taxRate || 0,
+      })));
+      q.lineItems.forEach((li, i) => { const pid = li.productId?._id || li.productId; if (pid) loadStockSerials(i, pid); });
+    }
+    // Additional charges (the invoice keeps one amount — the charges' GST is included in it)
+    const charges = (q.additionalCharges || []).filter((c) => toNum(c.amount) > 0);
+    if (charges.length) {
+      setAddlCharges(+charges.reduce((t, c) => t + toNum(c.amount) + toNum(c.taxAmount), 0).toFixed(2));
+      setAddlLabel(`${charges.map((c) => c.label || 'Charges').join(', ')}${charges.some((c) => toNum(c.taxAmount) > 0) ? ' (incl. GST)' : ''}`);
+      setShowAddlChg(true);
+    }
+    if (toNum(q.overallDiscount?.amount) > 0) { setInvoiceDisc(toNum(q.overallDiscount.amount)); setShowDisc(true); }
+    if (q.autoRoundOff) setRoundOff(true);
+    if (q.salesman) setSalesmanName(q.salesman);
+    setNotes([`Ref: Quote ${q.quoteNumber}`, q.notes].filter(Boolean).join('\n'));
+    setShowNotes(true);
+    if (q.termsAndConditions) { setTerms(q.termsAndConditions); setShowTerms(true); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state, isEdit]);
+
   // ── Ship to the party's address on file when the party changes ────────────
   useEffect(() => {
     // Edit prefill sets dealer + saved shipping address together — don't let
@@ -451,7 +502,8 @@ export default function InvoiceFormPage() {
       if (showStockSerials) loadStockSerials(idx, p._id);
     }
     setProdQuery((q) => ({ ...q, [idx]: '' }));
-    setItems((prev) => { const n=[...prev]; n[idx]=calcItem({...n[idx],productId:p._id,productName:p.name,unitPrice:p.basePrice||0,taxRate:p.taxRate||0,unit:(p.unit||'PCS').toUpperCase(),hsnCode:p.hsnCode||'',discountValue:0}); return n; });
+    // the product's description fills the line description (a different product replaces it; the same product keeps what was typed)
+    setItems((prev) => { const n=[...prev]; const same=String(n[idx]?.productId||'')===String(p._id); n[idx]=calcItem({...n[idx],productId:p._id,productName:p.name,description:same?(n[idx].description||descText(p.description)):descText(p.description),unitPrice:p.basePrice||0,taxRate:p.taxRate||0,unit:(p.unit||'PCS').toUpperCase(),hsnCode:p.hsnCode||p.hsn||'',discountValue:0}); return n; });
     setProdSearch((p2)=>({...p2,[idx]:p.name})); setShowProdDrop((p2)=>({...p2,[idx]:false}));
     setErrors((e)=>({...e,items:''}));
     if (p.warrantyPeriod && !warrantyPeriod) setWarrantyPeriod(p.warrantyPeriod);
@@ -483,7 +535,7 @@ export default function InvoiceFormPage() {
     const newRows = toAdd.map(([productId, qty]) => {
       const p = (products||[]).find((x) => x._id === productId);
       if (!p) return null;
-      return calcItem({ ...EMPTY_ITEM, productId:p._id, productName:p.name, unitPrice:p.basePrice||0, taxRate:p.taxRate||0, unit:(p.unit||'PCS').toUpperCase(), hsnCode:p.hsnCode||'', quantity:qty });
+      return calcItem({ ...EMPTY_ITEM, productId:p._id, productName:p.name, description:descText(p.description), unitPrice:p.basePrice||0, taxRate:p.taxRate||0, unit:(p.unit||'PCS').toUpperCase(), hsnCode:p.hsnCode||p.hsn||'', quantity:qty });
     }).filter(Boolean);
 
     // Replace empty first row if it's blank
@@ -647,6 +699,7 @@ export default function InvoiceFormPage() {
       invoiceSequence: settings.invoicePrefix ? toNum(invoiceSequence) : undefined,
     };
     if (!isEdit && linkedOrderId) payload.orderId = linkedOrderId;
+    if (!isEdit && linkedQuote?._id) payload.fromQuoteId = linkedQuote._id; // marks the quote converted
     // B2C / retail invoices have no dealer — keep the party snapshot already
     // on the invoice rather than overwriting it with blanks.
     if (isEdit && !dealer) {
@@ -664,7 +717,7 @@ export default function InvoiceFormPage() {
         setNotes(''); setWarrantyPeriod(''); setSalesmanName(''); setInvoiceDisc(0); setAmtReceived(0); setMarkPaid(false);
         setShowDisc(false); setShowNotes(false); setInvoiceNo(''); setInvoiceDate(today);
         setAddlCharges(0); setShowAddlChg(false); setBankAccount(null); setErrors({});
-        setPayMode('Cash'); setRoundOff(false); setShipAddress(null); setShipSame(true); setBillAddress(null); setSerialInputs({});
+        setPayMode('Cash'); setRoundOff(false); setShipAddress(null); setShipSame(true); setBillAddress(null); setSerialInputs({}); setLinkedQuote(null);
       } else { navigate(`/invoices/${isEdit ? id : result.payload._id}`); }
     }
   };

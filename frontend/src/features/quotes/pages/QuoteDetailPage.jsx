@@ -4,7 +4,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { fetchQuoteById, deleteQuote, updateQuote } from '../quoteSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
 import { format } from 'date-fns';
-import { Printer, ArrowLeft, Edit2, Trash2 } from 'lucide-react';
+import { Printer, ArrowLeft, Edit2, Trash2, FileOutput } from 'lucide-react';
 import { resolveStateCode, isInterState, gstSummaryRows } from '../../../utils/gst';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -245,6 +245,21 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
               </button>
             </>
           )}
+          {/* Convert to Invoice: opens a new Sales Invoice filled from this quote */}
+          {q.source !== 'dealer' && (q.convertedInvoiceId ? (
+            <button id="qt-viewinv"
+              onClick={() => navigate(`/invoices/${q.convertedInvoiceId?._id || q.convertedInvoiceId}`)}
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-green-300 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 transition-colors"
+              title="This quote was converted to a Sales Invoice">
+              <FileOutput size={14} /> Invoice {q.convertedInvoiceNumber}
+            </button>
+          ) : !['rejected', 'expired', 'deletedByDealer'].includes(q.status) && (
+            <button id="qt-convert"
+              onClick={() => navigate('/invoices/new', { state: { fromQuote: q } })}
+              className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-green-300 rounded-lg hover:bg-green-50 text-green-700 transition-colors">
+              <FileOutput size={14} /> Convert to Invoice
+            </button>
+          ))}
           <button
             onClick={handlePrint}
             className="flex items-center gap-1.5 px-5 py-2 text-sm font-bold bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow transition-colors"

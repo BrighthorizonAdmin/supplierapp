@@ -106,6 +106,11 @@ const quoteSchema = new mongoose.Schema(
 
     // Dealer-synced quotes
     source:     { type: String, enum: ['supplier', 'dealer'], default: 'supplier' },
+
+    // Set when the quote was converted into a Sales Invoice (Convert to Invoice)
+    convertedInvoiceId:     { type: mongoose.Schema.Types.ObjectId, ref: 'Invoice', default: null },
+    convertedInvoiceNumber: { type: String, default: '' },
+    convertedAt:            { type: Date, default: null },
     dbeQuoteId: { type: String, trim: true },
   },
   { timestamps: true, versionKey: false }
