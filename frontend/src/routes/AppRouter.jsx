@@ -73,6 +73,7 @@ import DeliveryChallanPrintPage from '../features/deliveryChallan/pages/Delivery
 import AddNewDealerPage from '../features/dealer/pages/AddNewDealerPage';
 import HsnPage from '../features/hsn/pages/HsnPage';
 import LedgerPage from '../features/ledger/pages/LedgerPage';
+import PartyLedgerPage from '../features/ledger/pages/PartyLedgerPage';
 import SeoManagerPage from '../features/seo/pages/SeoManagerPage';
 import SeoPageFormPage from '../features/seo/pages/SeoPageFormPage';
 import ProductReviewsPage from '../features/productReviews/pages/ProductReviewsPage';
@@ -233,6 +234,11 @@ const AppRouter = () => {
           <Route path="finance/ledger" element={
             <ProtectedRoute permission="payments:read">
               <LedgerPage />
+            </ProtectedRoute>
+          } />
+          <Route path="finance/party-ledger" element={
+            <ProtectedRoute permission="invoices:read">
+              <PartyLedgerPage />
             </ProtectedRoute>
           } />
           <Route path="audit" element={

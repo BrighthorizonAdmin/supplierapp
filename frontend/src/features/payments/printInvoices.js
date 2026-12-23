@@ -94,7 +94,7 @@ const drawToCanvas = async (root, width, height) => {
   return canvas;
 };
 
-const renderInvoicePdf = async ({ inv, settings, returnInfo }) => {
+export const renderInvoicePdf = async ({ inv, settings, returnInfo }) => {
   const [{ renderToStaticMarkup }, { jsPDF }] = await Promise.all([
     import('react-dom/server'), import('jspdf'),
   ]);

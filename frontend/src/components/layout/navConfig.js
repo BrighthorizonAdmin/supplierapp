@@ -16,6 +16,8 @@ const FINANCE_CHILDREN = [
   // Gated on payments:read for now, matching the route in AppRouter.jsx — swap to a
   // dedicated ledger:read permission later if one gets added.
   { to: '/finance/ledger', label: 'Ledger',   perm: 'payments:read' },
+  // Customer-wise statement from Sales Invoices (invoices, payments, adjustments, balance)
+  { to: '/finance/party-ledger', label: 'Party Ledger', perm: 'invoices:read' },
 ];
 
 /**

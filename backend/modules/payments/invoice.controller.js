@@ -54,7 +54,28 @@ const manageDeleteInvoice = asyncHandler(async (req, res) => {
   return success(res, null, 'Invoice deleted');
 });
 
+// Receive Payment (adjust a later payment against the same invoice) + party ledger
+const invoiceReceipts  = require('./invoiceReceipt.service');
+const invoiceStatement = require('./invoiceStatement.service');
+const receivePayment = asyncHandler(async (req, res) => {
+  const inv = await invoiceReceipts.receivePayment(req.params.id, req.body, req.user);
+  return success(res, inv, 'Payment recorded');
+});
+const reversePayment = asyncHandler(async (req, res) => {
+  const inv = await invoiceReceipts.reversePayment(req.params.id, req.params.receiptId, req.body, req.user);
+  return success(res, inv, 'Payment reversed');
+});
+const getStatementParties = asyncHandler(async (req, res) => {
+  const data = await invoiceStatement.getParties(req.query);
+  return success(res, data, 'Parties fetched');
+});
+const getStatement = asyncHandler(async (req, res) => {
+  const data = await invoiceStatement.getStatement(req.query);
+  return success(res, data, 'Statement fetched');
+});
+
 module.exports = {
   getInvoices, getInvoiceById, createInvoice, updateInvoice, issueInvoice, cancelInvoice, deleteInvoice, saveSerialNumbers,
   manageEditInvoice, manageDeleteInvoice, getInvoiceHistory, getInvoiceCustomers, createInvoiceCustomer,
+  receivePayment, reversePayment, getStatementParties, getStatement,
 };

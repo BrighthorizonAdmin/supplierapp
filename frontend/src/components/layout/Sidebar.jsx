@@ -28,6 +28,7 @@ const WS_MENUS = {
     { to: '/finance', icon: LayoutDashboard, label: 'Dashboard', perm: 'finance:read' },
     { to: '/payments', icon: CreditCard, label: 'Receivables', perm: 'payments:read', end: false },
     { to: '/finance/ledger', icon: BookOpen, label: 'Customer ledger', perm: 'payments:read' },
+    { to: '/finance/party-ledger', icon: BookOpen, label: 'Party ledger', perm: 'invoices:read' },
   ],
 };
 

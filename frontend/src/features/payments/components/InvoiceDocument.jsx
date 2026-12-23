@@ -153,6 +153,9 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
   // When a return exists, "paid" means amountPaid covers the net amount (after return deduction)
   const effectiveTotal = totalRefund > 0 ? netAfterReturn : (+inv.totalAmount || 0);
   const isPaid = (+inv.amountPaid || 0) > 0 && (+inv.amountPaid || 0) >= effectiveTotal;
+  // Terms to print — lines still holding the form's "[ENTER_...]" placeholder are left out
+  const termsText = String(inv.termsAndConditions || '').split(/\r?\n/)
+    .filter((l) => !/\[ENTER_[A-Z_]+\]/.test(l)).join('\n').trim();
 
   const money = (n) => (+n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const BLUE = '#1a56a0';
@@ -204,7 +207,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
       {inv.orderId?.orderNumber && <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Order No.:</span>&nbsp; {inv.orderId.orderNumber}</div>}
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Quote No.:</span>&nbsp; {inv.quoteNumber || '—'}</div>
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice Date:</span>&nbsp; {fmtDt(inv.invoiceDate)}</div>
-      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '12px', display: 'inline-block', padding: '3px 12px', fontSize: '11px', lineHeight: '14px', flexShrink: 0 }}>{isPaid ? 'Paid' : 'Unpaid'}</span>
+      <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '12px', display: 'inline-block', padding: '3px 12px', fontSize: '11px', lineHeight: '14px', flexShrink: 0 }}>{isPaid ? 'Paid' : (+inv.amountPaid || 0) > 0 ? 'Partially Paid' : 'Unpaid'}</span>
     </div>
 
     {/* Bill To / Ship To / Warranty / Salesman */}
@@ -383,7 +386,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
             )}
             <tr style={{ borderTop: '1px solid #bbb' }}><td style={sumLabel}>Received Amount</td><td style={sumValue}>₹{money(inv.amountPaid)}</td></tr>
             <tr style={{ borderTop: '1px solid #bbb' }}>
-              <td style={{ padding: '6px 0 4px' }}>Balance</td>
+              <td style={{ padding: '6px 0 4px' }}>Balance Due</td>
               <td style={{ padding: '6px 0 4px', textAlign: 'right' }}>₹{money(inv.status === 'cancelled' ? 0 : Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)))}</td>
             </tr>
             {!isPaid && (!isB2C && inv.dueDate) ? (
@@ -397,6 +400,14 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
         </div>
       </div>
     </div>
+
+    {/* Terms & Conditions (typed in the invoice form; was saved but not printed) */}
+    {termsText && (
+      <div style={{ padding: '10px 16px 0', fontSize: '11px' }}>
+        <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#555', letterSpacing: '0.3px', marginBottom: '4px' }}>TERMS &amp; CONDITIONS</div>
+        <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.5, color: '#333' }}>{termsText}</div>
+      </div>
+    )}
 
     {/* Footer */}
     <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 16px 4px' }}>

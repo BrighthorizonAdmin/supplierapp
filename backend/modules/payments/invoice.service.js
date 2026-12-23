@@ -62,6 +62,16 @@ const calcTotals = (lineItems = [], invoiceDiscount = 0, additionalCharges = 0, 
   return { items, subtotal: +subtotal.toFixed(2), taxAmount: +taxAmount.toFixed(2), discountAmt, totalAmount, roundOffAmt };
 };
 
+// Payments added later through Receive Payment are never overwritten by an edit,
+// and the amount received cannot drop below them (reverse a payment instead).
+const keepReceipts = (invoice, rest) => {
+  delete rest.receipts;
+  const later = (invoice.receipts || []).filter((r) => !r.reversedAt).reduce((t, r) => t + (Number(r.amount) || 0), 0);
+  if (later > 0 && rest.amountPaid !== undefined && (Number(rest.amountPaid) || 0) < later - 0.01) {
+    throw new AppError(`Amount received cannot be less than the ₹${Math.round(later * 100) / 100} recorded through Receive Payment — reverse that payment first`, 400);
+  }
+};
+
 // The form always posts status 'issued' — derive the real payment status from
 // the amounts (drafts and cancelled invoices keep their status).
 const applyPaymentStatus = (invoice) => {
@@ -293,6 +303,20 @@ const createInvoice = async (body, user) => {
   // Read below for customers; not stored on the invoice itself
   const { billingAddress: _billing, shipSameAsBilling: _shipSame } = rest;
   delete rest.billingAddress; delete rest.shipSameAsBilling;
+  delete rest.receipts; // added only through Receive Payment
+
+  // Convert to Invoice: the quote must be a supplier quote that is not converted yet
+  const fromQuoteId = rest.fromQuoteId; delete rest.fromQuoteId;
+  let fromQuote = null;
+  if (fromQuoteId) {
+    if (!mongoose.isValidObjectId(fromQuoteId)) throw new AppError('Quote not found', 404);
+    fromQuote = await Quote.findById(fromQuoteId).select('quoteNumber source status convertedInvoiceId convertedInvoiceNumber').lean();
+    if (!fromQuote) throw new AppError('Quote not found', 404);
+    if (fromQuote.source === 'dealer') throw new AppError('Dealer quotes are converted in the dealer app', 400);
+    if (fromQuote.convertedInvoiceId) throw new AppError(`Quote ${fromQuote.quoteNumber} is already converted to invoice ${fromQuote.convertedInvoiceNumber}`, 409);
+    if (['rejected', 'expired', 'deletedByDealer'].includes(fromQuote.status)) throw new AppError(`A ${fromQuote.status} quote cannot be converted`, 400);
+    rest.quoteNumber = fromQuote.quoteNumber;
+  }
   let shippingAddress = rawShippingAddress;
 
   // One invoice per order — an order's invoice must be edited, not duplicated
@@ -427,6 +451,14 @@ const createInvoice = async (body, user) => {
 
   // Direct invoice (no order): it takes the stock itself, as a confirmed order does
   await deductInvoiceStock(invoice);
+
+  // Mark the quote as converted (only the first invoice wins)
+  if (fromQuote) {
+    await Quote.updateOne(
+      { _id: fromQuote._id, convertedInvoiceId: null },
+      { $set: { convertedInvoiceId: invoice._id, convertedInvoiceNumber: invoice.invoiceNumber, convertedAt: new Date() } },
+    ).catch((err) => logger.error(`Could not mark quote converted: ${err.message}`));
+  }
 
   // The invoice is already saved — failing to add the customer to the list must not fail it
   if (isDirectCustomer) {
@@ -593,6 +625,7 @@ const updateInvoice = async (id, body, user) => {
   if (invoicePrefix !== undefined) invoice.invoicePrefix = invoicePrefix;
   if (invoiceSequence !== undefined) invoice.invoiceSequence = invoiceSequence;
 
+  keepReceipts(invoice, rest);
   Object.assign(invoice, rest);
   applyPaymentStatus(invoice);
   await invoice.save();
@@ -815,7 +848,8 @@ const assertManageable = async (invoice) => {
     orderId: invoice.orderId,
     payments: { $elemMatch: { reversedAt: null } },
   });
-  if (ledgerPaid || customerPaid) throw new AppError('A payment is recorded against this invoice — it cannot be changed', 400);
+  const receiptPaid = (invoice.receipts || []).some((r) => !r.reversedAt);
+  if (ledgerPaid || customerPaid || receiptPaid) throw new AppError('A payment is recorded against this invoice — it cannot be changed', 400);
 };
 
 // Serials the dealer has already sold to a customer can't be taken back
@@ -1373,6 +1407,7 @@ const manageEditInvoice = async (id, body, user) => {
   if (invoicePrefix !== undefined) invoice.invoicePrefix = invoicePrefix;
   if (invoiceSequence !== undefined) invoice.invoiceSequence = invoiceSequence;
 
+  keepReceipts(invoice, rest);
   Object.assign(invoice, rest);
   applyPaymentStatus(invoice);
   await invoice.save();
