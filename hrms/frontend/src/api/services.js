@@ -474,6 +474,7 @@ export const notificationsApi = {
   list: () => api.get('/notifications'),
   read: ids => api.post('/notifications/read', ids === 'all' ? { all: true } : { ids }),
   remind: (kind, ref) => api.post('/notifications/remind', { kind, ref }), // Admin, HR, Manager; the server works out who has to act
+  remindPreview: items => api.post('/notifications/remind/preview', { items }), // sends nothing: how many others each reminder would reach
 };
 
 

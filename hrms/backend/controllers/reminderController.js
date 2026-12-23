@@ -167,12 +167,34 @@ const KINDS = {
   } },
 };
 
+/** Whether `req` may send this reminder kind: null when allowed, else [status, message] */
+const refusal = async (req, k) => {
+  if (k.roles && !k.roles.includes(req.role)) return [403, 'You cannot send this reminder.'];
+  if (k.module && req.role !== 'ADMIN' && (await offList()).includes(`${k.module}:${req.role}`)) return [403, 'This module is switched off for your role. Ask your Admin.'];
+  return null;
+};
+
+/**
+ * POST /api/notifications/remind/preview { items: [{ kind, ref? }] } (Admin, HR, Manager) – sends nothing. For each item,
+ * how many people other than the caller would get it (0: it waits only for the caller, or for nobody), so the
+ * Dashboard shows "Send reminder" only where it would reach someone else.
+ */
+exports.preview = async (req, res) => {
+  const items = Array.isArray(req.body && req.body.items) ? req.body.items.slice(0, 50) : [], out = [];
+  for (const it of items) {
+    const kind = it && typeof it.kind === 'string' && Object.hasOwn(KINDS, it.kind) ? it.kind : null, ref = T.clean(it && it.ref, 30).toUpperCase();
+    if (!kind || (KINDS[kind].ref && !ref) || await refusal(req, KINDS[kind])) { out.push({ kind: it && it.kind, ref, others: 0 }); continue; }
+    const t = await targets(req, kind, ref);
+    out.push({ kind, ref, others: t ? t.others.length : 0 });
+  }
+  ok(res, { items: out });
+};
+
 /** POST /api/notifications/remind { kind, ref? } (Admin, HR, Manager) */
 exports.remind = async (req, res) => {
   const b = req.body || {}, k = typeof b.kind === 'string' && Object.hasOwn(KINDS, b.kind) ? KINDS[b.kind] : null;
   if (!k) return T.bad(res, [['kind', `Reminder: ${Object.keys(KINDS).join(', ')}`]]);
-  if (k.roles && !k.roles.includes(req.role)) return T.fail(res, 403, 'You cannot send this reminder.');
-  if (k.module && req.role !== 'ADMIN' && (await offList()).includes(`${k.module}:${req.role}`)) return T.fail(res, 403, 'This module is switched off for your role. Ask your Admin.');
+  const no = await refusal(req, k); if (no) return T.fail(res, no[0], no[1]);
   const ref = T.clean(b.ref, 30).toUpperCase();
   if (k.ref && !ref) return T.bad(res, [['ref', 'Which record?']]);
   const out = await send(req, b.kind, ref);
@@ -185,11 +207,17 @@ exports.remind = async (req, res) => {
  * Sends one reminder kind as `req` (a signed-in user, or the scheduler's system identity). Nobody gets the same text twice
  * within REPEAT_HOURS. Returns null when nothing is open, else { people, others, sent }.
  */
-async function send(req, kind, ref = '') {
+async function targets(req, kind, ref = '') {
   const r = await KINDS[kind].run(req, ref);
   if (!r) return null;
   const active = new Set((await User.find({ _id: { $in: [...r.w.users.keys()] }, isActive: true }, '_id').lean()).map(u => String(u._id)));
-  const people = [...r.w.users].filter(([u]) => active.has(u)), others = people.filter(([u]) => u !== String(req.user._id));
+  const people = [...r.w.users].filter(([u]) => active.has(u)), others = people.filter(([u]) => u !== String(req.user._id)); // the person clicking never reminds themselves
+  return { r, people, others };
+}
+async function send(req, kind, ref = '') {
+  const t = await targets(req, kind, ref);
+  if (!t) return null;
+  const { r, people, others } = t;
   const since = new Date(Date.now() - REPEAT_HOURS * 3600000); let sent = 0;
   for (const [user, n] of others) {
     const text = r.text(n).slice(0, 300);
