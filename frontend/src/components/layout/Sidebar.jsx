@@ -133,7 +133,7 @@ const Sidebar = () => {
   // Service / Finance pages show only their workspace menu; every other page shows the Supplier menu
   // without the items that moved to those workspaces.
   const ws = workspaceOf(location.pathname);
-  const keyOf = (item) => item.group || item.to;
+  const keyOf = (item) => item.group || item.to; 
   const navItems = ws !== 'supplier' ? WS_MENUS[ws] : NAV_ITEMS.filter((item) => !MOVED_TO_WORKSPACE.has(keyOf(item)));
 
   return (
