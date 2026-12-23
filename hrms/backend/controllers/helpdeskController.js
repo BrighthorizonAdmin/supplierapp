@@ -23,7 +23,11 @@ const ACTIVE = ['Open', 'In progress'];
 
 // Queues the caller manages: every queue for Admin, the HR queue for HR
 const managedQueues = req => (req.role === 'ADMIN' ? ['HR', 'ADMIN'] : req.role === 'HR' ? ['HR'] : []);
-const isRaiser = (t, req) => t.raisedBy.equals(req.user._id);
+// The person who raised it: the same login. A test account that plays a different employee per role (personas, "View as")
+// counts as the raiser only in the persona it raised the request as, so Admin-Meera can handle HR-Lavanya's request.
+// req._self (the caller's employee) is loaded by load() / list() before this is used.
+const hasPersonas = req => !!(req.user.personas && req.user.personas.size);
+const isRaiser = (t, req) => t.raisedBy.equals(req.user._id) && !(hasPersonas(req) && t.raisedByEmployee && req._self && !req._self._id.equals(t.raisedByEmployee));
 const isAssignee = (t, req) => !!t.assignee && t.assignee.equals(req.user._id);
 const manages = (t, req) => managedQueues(req).includes(t.queue) || isAssignee(t, req);
 const canSee = (t, req) => isRaiser(t, req) || manages(t, req);
@@ -76,11 +80,12 @@ exports.list = async (req, res) => {
   if (q.overdue === 'true') and.push({ status: { $in: ACTIVE }, dueDate: { $lt: T.today() } });
   if (q.q) { const rx = new RegExp(T.esc(T.clean(q.q, 60)), 'i'); and.push({ $or: [{ ticketId: rx }, { subject: rx }, { category: rx }, { raisedByName: rx }, { assigneeName: rx }] }); }
   const f = { $and: and }, pg = T.page(q);
-  const [total, rows] = await Promise.all([HelpdeskTicket.countDocuments(f), HelpdeskTicket.find(f).sort({ createdAt: -1 }).skip(pg.skip).limit(pg.limit)]);
+  const [total, rows] = await Promise.all([HelpdeskTicket.countDocuments(f), HelpdeskTicket.find(f).sort({ createdAt: -1 }).skip(pg.skip).limit(pg.limit), selfEmployee(req)]);
   ok(res, { items: rows.map(t => out(t, req, true)), pagination: T.pageMeta(pg, total) });
 };
 
 async function load(req, res) {
+  await selfEmployee(req); // for isRaiser (personas)
   const t = await HelpdeskTicket.findOne({ ticketId: String(req.params.ticketId || '').toUpperCase() });
   if (!t || !canSee(t, req)) { T.fail(res, 404, 'Request not found'); return null; }
   return t;
