@@ -618,15 +618,60 @@ const issueInvoice = async (id, user) => {
   return invoice;
 };
 
+// ── Stock of a cancelled invoice ─────────────────────────────────────────────
+// planCancelStock checks (and throws) without changing anything; applyCancelStock
+// moves the stock once per invoice (claimed via cancelStockReturnedAt). Also used
+// by utils/fixCancelledInvoices.js for invoices cancelled before this existed.
+const planCancelStock = async (invoice) => {
+  // An invoice on a delivered order is cancelled like a return: its units come back
+  // from the dealer into the supplier's stock. An order not delivered yet keeps its
+  // stock (cancelling the order puts it back); dealer-app invoices are the dealer's.
+  const order = invoice.orderId && !invoice.dbeInvoiceId ? await Order.collection.findOne({ _id: invoice.orderId }) : null;
+  const returnsOrderStock = orderIsOpen(order) && order.status === 'delivered';
+  let serials = [];
+  if (takesOwnStock(invoice)) serials = serialsOf(invoice.lineItems);
+  if (returnsOrderStock) {
+    // Serials picked on the order count too, even if they were never copied onto the invoice
+    const units = await DispatchedUnit.find({ $or: [{ invoiceId: invoice._id }, { orderId: order._id, invoiceId: { $in: [null] } }] })
+      .select('serialNumber').lean();
+    serials = [...new Set([...serialsOf(invoice.lineItems), ...units.map((u) => u.serialNumber)])];
+  }
+  // Serials the dealer already sold on can't come back
+  await assertNotSoldByDealer(serials);
+  const dealerDelta = new Map([...qtyByProduct(invoice.lineItems)].map(([pid, q]) => [pid, -q]));
+  if (returnsOrderStock) {
+    await assertNoOpenReturn(order);
+    if (orderIsDelivered(order)) await assertDealerHasStock(order, dealerDelta);
+  }
+  return { order, returnsOrderStock, serials, dealerDelta };
+};
+
+const applyCancelStock = async (invoice, { order, returnsOrderStock, serials, dealerDelta }) => {
+  const claim = await Invoice.findOneAndUpdate(
+    { _id: invoice._id, cancelStockReturnedAt: null },
+    { $set: { cancelStockReturnedAt: new Date() } }
+  );
+  if (!claim) return false; // already done
+  invoice.cancelStockReturnedAt = new Date();
+  // Quantity first: it skips serials typed new on the invoice, which releaseSerials then adds to the count
+  await restoreInvoiceStock(invoice); // a cancelled direct invoice gives its stock back
+  if (returnsOrderStock && order.stockDeductedAt) await adjustProductStock(qtyByProduct(invoice.lineItems));
+  await releaseSerials(invoice, serials);
+  if (returnsOrderStock && orderIsDelivered(order)) await applyDealerStock(order, dealerDelta);
+  return true;
+};
+
 const cancelInvoice = async (id, user) => {
   const invoice = await Invoice.findById(id);
   if (!invoice) throw new AppError('Invoice not found', 404);
   if (['paid', 'cancelled'].includes(invoice.status)) throw new AppError('Cannot cancel this invoice', 400);
+  const plan = await planCancelStock(invoice);
+
   const before = invoiceHistory.snapshot(invoice);
   invoice.status = 'cancelled';
   invoice.cancelledAt = new Date();
   await invoice.save();
-  await restoreInvoiceStock(invoice); // a cancelled direct invoice gives its stock back
+  await applyCancelStock(invoice, plan);
   await invoiceHistory.record({ action: 'cancel', source: 'Cancel invoice', before, after: invoice, user });
   return invoice;
 };
@@ -1389,5 +1434,5 @@ const manageDeleteInvoice = async (id, user) => {
 
 module.exports = {
   getInvoices, getInvoiceById, createInvoice, updateInvoice, issueInvoice, cancelInvoice, deleteInvoice, saveSerialNumbers, applyPaymentStatus,
-  manageEditInvoice, manageDeleteInvoice,
+  manageEditInvoice, manageDeleteInvoice, planCancelStock, applyCancelStock,
 };
