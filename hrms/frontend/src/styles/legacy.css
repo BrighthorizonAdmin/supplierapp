@@ -110,6 +110,7 @@ th { font-weight: 500 !important; }
 .bg-good { background: rgb(var(--good)); } .bg-warn { background: rgb(var(--warn)); } .bg-bad { background: rgb(var(--bad)); } .bg-info { background: rgb(var(--info)); } .bg-vio { background: rgb(var(--vio)); } .bg-neu { background: rgb(var(--neu)); }
 
 /* buttons: flat, 8px radius, no glow */
+.btn:disabled { opacity: .45; cursor: not-allowed; } /* e.g. Export with nothing to export */
 .btn { display: inline-flex; align-items: center; gap: .4rem; height: 30px; padding: 0 .75rem; border-radius: 8px; font-size: 12.5px; font-weight: 500; white-space: nowrap; transition: background .15s, box-shadow .15s, color .15s; }
 .btn svg { width: 14px; height: 14px; stroke-width: 1.9; }
 .btn-p { background: rgb(var(--acc)); color: rgb(var(--acc-fg)); }

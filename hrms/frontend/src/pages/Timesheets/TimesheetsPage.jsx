@@ -67,7 +67,7 @@ export default function TimesheetsPage() {
       <PageHead title="Timesheets" sub={`Time logged from ${fmtD(from)} to ${fmtD(to)}. Approved entries cannot be changed.`}>
         <input type="date" aria-label="From" className="field !h-8 !w-36 text-[12.5px]" key={'f' + from} defaultValue={from} max={now} onChange={e => setRange(e.target.value, to)} />
         <input type="date" aria-label="To" className="field !h-8 !w-36 text-[12.5px]" key={'t' + to} defaultValue={to} max={now} onChange={e => setRange(from, e.target.value)} />
-        <Button icon="download" onClick={exportIt}>Export</Button>
+        <Button icon="download" disabled={!list.length} title={list.length ? undefined : 'Nothing to export'} onClick={exportIt}>Export</Button>
         <Button kind="p" icon="plus" onClick={() => openModal(<LogModal />)}>Log time</Button>
       </PageHead>
       {/* every card in hours, with the number of entries under it (the waiting and rejected cards used to count entries) */}

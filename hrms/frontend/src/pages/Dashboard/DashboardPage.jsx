@@ -73,7 +73,7 @@ export default function DashboardPage() {
   return (
     <>
       <PageHead title="People overview" sub={`${hc.total} employee${hc.total === 1 ? '' : 's'}${offices.length ? ` across ${offices.join(', ')}` : ''}`}>
-        <Button icon="download" onClick={exportIt}>Export</Button>
+        <Button icon="download" disabled={!hc.total} title={hc.total ? undefined : 'Nothing to export'} onClick={exportIt}>Export</Button>
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">

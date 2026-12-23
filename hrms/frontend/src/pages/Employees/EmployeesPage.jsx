@@ -88,7 +88,7 @@ export default function EmployeesPage() {
   return (
     <>
       <PageHead title="Employees" sub={`${cur.people} people · ${cur.probation} on probation · ${cur.onLeave} on leave`}>
-        <Button icon="download" data-export="employees" onClick={exportCsv}>Export</Button>
+        <Button icon="download" data-export="employees" disabled={!d.total} title={d.total ? undefined : 'Nothing to export'} onClick={exportCsv}>Export</Button>
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
       {canUseTemplates() ? <nav className="flex gap-1 mb-3 border-b border-line" aria-label="Employee views">

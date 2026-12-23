@@ -146,7 +146,8 @@ export default function AttendancePage() {
   const depRows = dep => sItems.filter(r => (r.department || '—') === dep);
   const otHrs = dep => db.ot.filter(o => o.status === 'Approved' && o.date.startsWith(ym) && (empByName(o.name) || {}).dep === dep).reduce((a, o) => a + o.hrs, 0) + ' h';
   const L = db.settings.attLock;
-  const exportIt = () => { exportAttendance(); toast('Downloaded attendance-report.csv'); };
+  const exportIt = () => { if (exportAttendance()) toast('Downloaded attendance-report.csv'); else toast('Nothing to export'); };
+  const noAtt = !db.attLog.some(a => inScope(a.name)); /* the file has every record in scope */
   const go = n => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1), next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; if (next > TODAY.slice(0, 7)) { toast('No attendance for future months yet'); return; } loadAttendance(next).catch(err => toast(errorText(err))); };
   const otRec = a => act(() => attendanceApi.addOvertime({ employeeId: (empByName(a.name) || {}).id, date: a.date, hours: otDetected(a), reason: `Checked out at ${fmt12(a.out)}` }), { reload: ['attendance'] });
   // POST /api/manager/attendance/regularise (reporting managers only): the employee is asked to submit a correction
@@ -166,7 +167,7 @@ export default function AttendancePage() {
         <div className="flex items-center gap-1"><button type="button" className="icon-btn" aria-label="Previous month" onClick={() => go(-1)}><Icon name="chevron-left" /></button><span className="px-2 text-[12.5px] font-semibold">{monthLabel}</span><button type="button" className="icon-btn" aria-label="Next month" onClick={() => go(1)}><Icon name="chevron-right" /></button></div>
         <select aria-label="Department" className="h-7 px-2.5 rounded-[7px] text-[12px] font-medium btn-s" value={depF} onChange={e => setDepF(e.target.value)}><option value="">All departments</option>{depOptions.map(d => <option key={d} value={d}>{d}</option>)}</select>
         <Button icon="pencil" onClick={() => openModal(<CorrectionModal />)}>Request correction</Button>
-        <Button icon="download" onClick={exportIt}>Export</Button>
+        <Button icon="download" disabled={noAtt} title={noAtt ? 'Nothing to export' : undefined} onClick={exportIt}>Export</Button>
       </PageHead>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         {[['Working days so far', String(days.length)], ['Average attendance', S ? (sBase ? `${(sPresent / sBase * 100).toFixed(1)}%` : '—') : counted.length ? `${(presentN / counted.length * 100).toFixed(1)}%` : '—'], ['Late check-ins', String(S ? sum('late') : all.filter(a => a.status === 'Late').length)], ['Attendance fixes pending', String(db.corrections.filter(c => ['Pending', 'Manager approved', 'Awaiting employee'].includes(c.status) && inScope(c.name)).length)]].map(([a, b]) => <div key={a} className="panel p-4"><div className="text-[12px] text-muted font-semibold">{a}</div><div className="font-display text-[21px] font-semibold mt-1 num">{b}</div></div>)}
@@ -189,7 +190,7 @@ export default function AttendancePage() {
           <div className="px-4 pb-3 flex flex-wrap gap-2"><SearchBox placeholder="Search people or dates" id="attSearch" value={q} onChange={setQ} /><Seg uiKey="att-f" options={['All', 'Late', 'Early departure']} value={f} onChange={setF} /></div>
           {list.length ? <Table cols={['Employee', 'Date', 'In', 'Out', 'Break', 'Worked', '']}>{list.slice(0, 60).map(a => <AttRow key={a.name + a.date} a={a} withName />)}</Table> : <EmptyRow>No check-ins match.</EmptyRow>}
         </Card>
-        <Card title="Monthly summary" sub={`${monthLabel} so far`} flush action={<Button icon="download" onClick={exportIt}>Export</Button>}>
+        <Card title="Monthly summary" sub={`${monthLabel} so far`} flush action={<Button icon="download" disabled={noAtt} title={noAtt ? 'Nothing to export' : undefined} onClick={exportIt}>Export</Button>}>
           {S ? (sItems.length ? <Table cols={['Employee', { t: 'Present' }, { t: 'Absent' }, { t: 'Leave' }, { t: 'Late' }, { t: 'Early' }, { t: 'Missed out' }, 'Avg worked']}>
             {sItems.map(r => { const ab = r.absent + r.noRecord; return <tr key={r.employeeId}><Td><PersonCell name={r.name} /></Td><Td className="num text-center">{r.present + r.halfDay / 2}</Td><Td className={`num text-center ${ab ? 'x-bad font-semibold' : 'text-muted'}`}>{ab || '—'}</Td><Td className="num text-center">{r.onLeave || '—'}</Td><Td className={`num text-center ${r.late ? 'x-warn font-semibold' : 'text-muted'}`}>{r.late || '—'}</Td><Td className={`num text-center ${r.early ? 'x-bad font-semibold' : 'text-muted'}`}>{r.early || '—'}</Td><Td className={`num text-center ${r.missedCheckOut ? 'x-bad font-semibold' : 'text-muted'}`}>{r.missedCheckOut || '—'}</Td><Td className="num">{r.recordDays ? fmtHM(avgWorked(r)) : '—'}</Td></tr>; })}
           </Table> : <EmptyRow>No data yet.</EmptyRow>)

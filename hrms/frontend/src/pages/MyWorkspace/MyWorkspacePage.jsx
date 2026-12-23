@@ -137,7 +137,7 @@ export default function MyWorkspacePage() {
       </div>
       <div className="grid lg:grid-cols-3 gap-3 mt-3">
         <div className="lg:col-span-3"><AttCalendar /></div>
-        <Card title="Attendance history" sub="Late arrival and early departure are checked against your shift" className="lg:col-span-2" flush action={<Button icon="download" onClick={() => { exportMyAttendance(); toast('Downloaded myattendance.csv'); }}>Export</Button>}>
+        <Card title="Attendance history" sub="Late arrival and early departure are checked against your shift" className="lg:col-span-2" flush action={<Button icon="download" disabled={!mine.length} title={mine.length ? 'Download your attendance' : 'Nothing to export'} onClick={() => { if (exportMyAttendance()) toast('Downloaded my-attendance.csv'); }}>Export</Button>}>
           {mine.length ? <Table cols={['Date', 'In', 'Out', 'Break', 'Worked', '']}>{mine.map(a => <AttRow key={a.date} a={a} />)}</Table> : <EmptyRow>No check-ins recorded yet.</EmptyRow>}
         </Card>
         <div className="flex flex-col gap-3">
