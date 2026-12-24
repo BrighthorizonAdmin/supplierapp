@@ -117,7 +117,17 @@ const CrmLeadPage = () => {
   const onProspect = (v, list = prospects) => {
     const p = list.find((x) => x._id === v);
     const patch = { prospect: v };
-    if (lead.draft && p) Object.entries(contactFromProspect(p, list)).forEach(([k, x]) => { if (x && !lead[k]) patch[k] = x; });
+    if (lead.draft && p) {
+      // fields still holding the previous prospect's details are replaced (or cleared); typed values stay
+      const nw = contactFromProspect(p, list);
+      const oldP = idOf(lead.prospect) && idOf(lead.prospect) !== v ? list.find((x) => x._id === idOf(lead.prospect)) : null;
+      const old = oldP ? contactFromProspect(oldP, list) : {};
+      new Set([...Object.keys(nw), ...Object.keys(old)]).forEach((k) => {
+        const fromOld = !!(old[k] && lead[k] && String(lead[k]) === String(old[k]));
+        if (nw[k] && (!lead[k] || fromOld)) patch[k] = nw[k];
+        else if (!nw[k] && fromOld) patch[k] = '';
+      });
+    }
     save(patch);
   };
   // the prospect window opened from a lead starts with the lead's details
@@ -375,7 +385,7 @@ const CrmLeadPage = () => {
       {dlg?.k === 'convert' && <ConvertDlg lead={n} toast={toast} onClose={() => setDlg(null)} onDone={(op, merged) => { putOpp(op); reloadLeads(); setDlg(null); navigate(`/crm/opps/${op._id}`); toast(merged ? 'Merged. The lead has moved to the Opportunities screen' : 'Opportunity created. The lead has moved to the Opportunities screen'); }} />}
       {dlg?.k === 'mail' && <MailDlg lead={n} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (!n.email) { toast('This lead has no email address yet'); return; } if (await log(b, 'Email saved to the lead')) setDlg(null); }} />}
       {dlg?.k === 'sms' && <SmsDlg lead={n} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (await log(b, 'SMS saved to the lead')) setDlg(null); }} />}
-      {dlg?.k === 'prospect' && <ProspectDlg target={dlg.target} prospect={dlg.p} prefill={dlg.target === 'referred' ? undefined : prefill} toast={toast} onClose={() => setDlg(null)} onSave={async (body) => {
+      {dlg?.k === 'prospect' && <ProspectDlg target={dlg.target} prospect={dlg.p} prefill={dlg.target === 'referred' || idOf(n.prospect) ? undefined : prefill} toast={toast} onClose={() => setDlg(null)} onSave={async (body) => {
         if (dlg.p) { try { const p = await crmApi.updateProspect(dlg.p._id, body); setProspects((l) => l.map((x) => (x._id === p._id ? p : x))); setDlg(null); toast(`${p.name} saved in the Prospect master`); return true; } catch (e) { fail(e); return false; } }
         try { const p = await crmApi.createProspect(body); const list = [...prospects, p]; setProspects((l) => [...l, p]); setDlg(null); if (dlg.target === 'referred') save({ referredBy: p._id }); else onProspect(p._id, list); toast(`${p.name} saved in the Prospect master and selected on the lead`); return true; } catch (e) { fail(e); return false; }
       }} />}
