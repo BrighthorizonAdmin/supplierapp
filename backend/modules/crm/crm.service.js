@@ -322,11 +322,19 @@ const contactOf = async (pid) => {
   const c = cs.find((x) => x.isDefault) || cs[0] || {};
   return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, city: p.city, state: p.state };
 };
-// fill only the empty fields of the lead (typed values are never overwritten)
-const fillFromProspect = async (pid, current, set) => {
+// fill the empty fields of the lead (typed values are never overwritten). When the prospect is changed,
+// fields that still hold the old prospect's details are replaced with the new prospect's (or cleared).
+const fillFromProspect = async (pid, current, set, oldPid) => {
   const info = await contactOf(pid);
   if (!info) return;
-  Object.entries(info).forEach(([k, v]) => { if (v && !current(k) && set[k] === undefined) set[k] = v; });
+  const old = (oldPid && String(oldPid) !== String(pid) && (await contactOf(oldPid))) || {};
+  new Set([...Object.keys(info), ...Object.keys(old)]).forEach((k) => {
+    if (set[k] !== undefined) return;
+    const cur = current(k);
+    const fromOld = !!(old[k] && cur && String(cur) === String(old[k]));
+    if (info[k] && (!cur || fromOld)) set[k] = info[k];
+    else if (!info[k] && fromOld) set[k] = '';
+  });
 };
 
 /* ───────────────────────── Leads ───────────────────────── */
@@ -460,7 +468,7 @@ const updateLead = async (id, data, user) => {
     if ('salesperson' in unset) set.salesTeam = '';
   }
   // Prospect chosen: the empty Contact fields fill from the prospect's default contact (or the individual itself).
-  if (set.prospect && String(set.prospect) !== String(lead.prospect || '')) await fillFromProspect(set.prospect, (k) => lead.get(k), set);
+  if (set.prospect && String(set.prospect) !== String(lead.prospect || '')) await fillFromProspect(set.prospect, (k) => lead.get(k), set, lead.prospect);
 
   for (const k of [...Object.keys(set), ...Object.keys(unset)]) {
     if (QUIET.includes(k)) continue;

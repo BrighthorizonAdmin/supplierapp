@@ -398,7 +398,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
           <div style={{ color: '#555', fontStyle: 'italic' }}>Total Amount (in words)</div>
           <div>{numberToWords(+inv.totalAmount || 0)}</div>
         </div>
-      </div>
+      </div>  
     </div>
 
     {/* Footer: terms and conditions (if the invoice has them) + signatory */}
