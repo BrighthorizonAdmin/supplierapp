@@ -984,7 +984,7 @@ export const SITE_PAGE_LAYOUTS = {
             subheading: 'Average response time: under 2 hours',
           }, { labels: { subheading: 'Response time badge' } }),
           ...cardList('quote-contact', 'Contact', ['heading', 'points'], [
-            ['Phone / WhatsApp', lines('+91 80919 82838', 'Mon – Sun, 9AM – 9PM IST')],
+            ['Phone / WhatsApp', lines('+91 91000 11767', 'Mon – Sun, 9AM – 9PM IST')],
             ['Email', lines('sales@buvvas.com', 'support@buvvas.com')],
             ['Service Network', lines('500+ Service Centers across India', '1000+ Authorized Dealers')],
           ], { labels: { points: 'Lines (one per line)' } }),
