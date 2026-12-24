@@ -215,7 +215,7 @@ const ProductSpecsEditor = ({ fields, append, remove, move, replace, register, g
                       placeholder="e.g. Print speed"
                       {...register(`technicalSpecs.${index}.key`, {
                         maxLength: { value: 120, message: 'Keep the name within 120 characters' },
-                        validate: (v, all) => (v?.trim() || !all.technicalSpecs?.[index]?.value?.trim()) || 'Add a name for this value',
+                        validate: (v, all) => (!!v?.trim() || !all.technicalSpecs?.[index]?.value?.trim()) || 'Add a name for this value',
                       })}
                     />
                     <input
