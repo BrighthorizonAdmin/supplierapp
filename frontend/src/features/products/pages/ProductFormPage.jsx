@@ -1141,7 +1141,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                       placeholder="e.g. Does this printer support 58mm paper?"
                       {...register(`faqs.${index}.question`, {
                         maxLength: { value: 300, message: 'Keep the question within 300 characters' },
-                        validate: (v, all) => (v?.trim() || !all.faqs?.[index]?.answer?.trim()) || 'Add the question for this answer',
+                        validate: (v, all) => (!!v?.trim() || !all.faqs?.[index]?.answer?.trim()) || 'Add the question for this answer',
                       })}
                     />
                     {err?.question && <p className="mt-1 text-xs text-red-500">{err.question.message}</p>}
@@ -1151,7 +1151,7 @@ const TAX_OPTIONS = [0, 5, 12, 18, 28];
                       placeholder="Answer"
                       {...register(`faqs.${index}.answer`, {
                         maxLength: { value: 3000, message: 'Keep the answer within 3000 characters' },
-                        validate: (v, all) => (v?.trim() || !all.faqs?.[index]?.question?.trim()) || 'Add an answer for this question',
+                        validate: (v, all) => (!!v?.trim() || !all.faqs?.[index]?.question?.trim()) || 'Add an answer for this question',
                       })}
                     />
                     {err?.answer && <p className="mt-1 text-xs text-red-500">{err.answer.message}</p>}
