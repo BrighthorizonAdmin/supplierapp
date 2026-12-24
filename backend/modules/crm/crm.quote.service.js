@@ -13,7 +13,7 @@ const CrmProspect = require('./model/CrmProspect.model');
 const User = require('../auth/model/User.model');
 const { AppError } = require('../../middlewares/error.middleware');
 const { mine } = require('./crm.access');
-const { generateCode } = require('../../utils/autoCode');
+const { generateCode } = require('./crmCode');
 const { _h } = require('./crm.service');
 
 const { esc, isId, by } = _h;

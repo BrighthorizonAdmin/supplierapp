@@ -10,7 +10,7 @@ const CrmMaster = require('./model/CrmMaster.model');
 const User = require('../auth/model/User.model');
 const { DEFAULT_MASTERS, DEFAULT_CITIES } = require('./crm.defaults');
 const { AppError } = require('../../middlewares/error.middleware');
-const { generateCode } = require('../../utils/autoCode');
+const { generateCode, isDupCode } = require('./crmCode');
 const { leadVisible, leadFilter } = require('./crm.access');
 const auto = require('./crm.automation');
 
@@ -432,7 +432,14 @@ const createLead = async (data, user, { quiet } = {}) => {
     kind: 'sys', byName: 'System', at: new Date(),
     text: `Lead created from <b>${esc(set.source || 'manual entry')}</b>${set.campaign ? ` (${esc(set.campaign)})` : ''}${sp ? `, assigned to <b>${esc(sp)}</b>${rr ? ' automatically (round robin)' : ''}` : ', not assigned yet'}`,
   }];
-  const lead = await CrmLead.create(set);
+  // two leads saved at the same moment can pick the same number: take the next one and try again
+  let lead;
+  for (let tries = 0; ; tries++) {
+    try { lead = await CrmLead.create(set); break; } catch (err) {
+      if (tries >= 4 || !isDupCode(err, 'leadCode')) throw err;
+      set.leadCode = await generateCode(CrmLead, 'LD', 'leadCode', 'yyyyMM');
+    }
+  }
   return quiet ? lead : getLeadById(lead._id);
 };
 
