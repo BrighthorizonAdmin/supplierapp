@@ -41,6 +41,7 @@ async function out(list, x) {
   return list.map(o => ({
     id: o.obId, name: o.name, designation: o.designation, department: o.department, location: o.location, joiningDate: o.joiningDate,
     reportsTo: (dir.get(String(o.reportsTo)) || {}).name || '', reportsToId: (dir.get(String(o.reportsTo)) || {}).employeeId || '',
+    type: o.employmentType || 'Full-time', contractEnd: o.contractEnd || '',
     status: o.status, progress: pct(o), open: o.tasks.filter(t => !t.done).length, needsFix: o.employee ? [] : blockers(o, m), fromRecruitment: !!o.candidate, employeeId: o.employee ? (dir.get(String(o.employee)) || {}).employeeId || '' : '',
     tasks: o.tasks.map((t, i) => ({ index: i, title: t.title, owner: t.owner, done: t.done, doneBy: t.doneBy || '', doneAt: t.doneAt || null, canTick: canTick(o, t, x) })),
     // pay and contact details for HR and Admin only
@@ -128,6 +129,12 @@ exports.tick = async (req, res) => {
 };
 
 /** Runs POST /api/employees with this body and returns { status, body } (same validation and ID sequence as the Employees screen). */
+function termsForEmployee(o) {
+  const type = o.employmentType || 'Full-time';
+  if (type === 'Intern') return { type, st: 'Active', probMonths: 0, notice: 7, ...(o.contractEnd ? { endDate: o.contractEnd } : {}) };
+  if (type === 'Part-time') return { type, probMonths: 6, notice: 15 };
+  return { type };
+}
 function createEmployee(req, body) {
   return new Promise((resolve, reject) => {
     const fake = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { resolve({ status: this.statusCode, body: b }); return this; } };
@@ -149,7 +156,9 @@ exports.complete = async (req, res) => {
   const mgr = o.reportsTo ? await Employee.findById(o.reportsTo, 'name').lean() : null;
   let r;
   try {
-    r = await createEmployee(req, { name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: mgr ? mgr.name : '—', ctc: o.ctc || 0, phone: o.phone || '', email: o.email || '', source: `Onboarding ${o.obId}`, createLogin: (req.body || {}).createLogin === true });
+    r = await createEmployee(req, { name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: mgr ? mgr.name : '—', ctc: o.ctc || 0, phone: o.phone || '', email: o.email || '', source: `Onboarding ${o.obId}`,
+      // from the accepted offer (decided 26 Dec 2026): an intern has no probation and 7 days' notice; part-time 15 days' notice
+      ...termsForEmployee(o), createLogin: (req.body || {}).createLogin === true });
   } catch (e) { await Onboarding.updateOne({ _id: o._id }, { $unset: { creating: 1 } }); throw e; }
   if (r.status >= 300) {
     await Onboarding.updateOne({ _id: o._id }, { $unset: { creating: 1 } });

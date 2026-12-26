@@ -19,10 +19,10 @@ const LISTED = { status: 'Open', 'post.published': { $ne: false } };
 /** GET /api/public/jobs – only what a visitor may see: no hiring manager, notes or candidate counts */
 exports.jobs = async (req, res) => {
   // HR-096: the salary band stays internal. HR-097: newest first, at most 200 (a comment had cut off the sort and limit)
-  const jobs = await RecruitmentJob.find(LISTED, 'jobId title department location openings description').sort({ postedOn: -1, createdAt: -1 }).limit(200).lean();
+  const jobs = await RecruitmentJob.find(LISTED, 'jobId title department location openings description employmentType').sort({ postedOn: -1, createdAt: -1 }).limit(200).lean();
   ok(res, {
     company: COMPANY(),
-    items: jobs.map(j => ({ id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, description: j.description || '' })),
+    items: jobs.map(j => ({ id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, employmentType: j.employmentType || 'Full-time', description: j.description || '' })),
     captcha: { provider: 'recaptcha-v2', siteKey: siteKey() || null }, applicationsOpen: configured(),
   });
 };

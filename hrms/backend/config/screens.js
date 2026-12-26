@@ -8,7 +8,7 @@
 const ALL = ['ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'], STAFF = ['ADMIN', 'HR', 'MANAGER'], HRA = ['ADMIN', 'HR'];
 const SCREENS = {
   'hr-dashboard': { label: 'Dashboard', roles: STAFF, api: [['GET', /^\/api\/manager\/dashboard/]] },
-  'hr-employees': { label: 'Employees', roles: STAFF, api: [['GET', /^\/api\/employees\/?$/], ['GET', /^\/api\/employees\/[^/]+\/history/], ['W', /^\/api\/employees(?!\/import)(?!.*\/(self|photo|corrections)$)(\/|$)/]] },
+  'hr-employees': { label: 'Employees', roles: STAFF, api: [['GET', /^\/api\/employees\/?$/], ['GET', /^\/api\/employees\/[^/]+\/history/], ['W', /^\/api\/employees(?!\/import)(?!.*\/(self|photo|corrections)$)(\/|$)/], ['*', /^\/api\/letter-templates/]] },
   'hr-org': { label: 'Org chart', roles: ALL, api: [['GET', /^\/api\/manager\/org-chart/]] },
   'hr-assets': { label: 'Assets', roles: ['ADMIN', 'HR'], api: [['*', /^\/api\/assets(?!\/(mine|requests))/]] },
   'hr-docs': { label: 'Documents', roles: ['EMPLOYEE'], api: [['*', /^\/api\/documents/]] },

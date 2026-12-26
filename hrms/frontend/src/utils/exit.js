@@ -23,7 +23,7 @@ export async function exitCheck(id, i, done) {
   await act(() => exitsApi.checklist(id, i, done), { reload: ['core'] });
 }
 
-// HR-043: the relieving letter / experience certificate is a PDF made by the server (company details from Settings; the
+// HR-043: the relieving letter / experience letter is a PDF made by the server (company details from Settings; the
 // settlement is called paid only when it is); every download is logged there
 export async function exitLetter(id, kind) {
   try { await saveResponse(await exitsApi.letter(id, kind === 'exp' ? 'experience' : 'relieving')); toast('Letter downloaded'); }

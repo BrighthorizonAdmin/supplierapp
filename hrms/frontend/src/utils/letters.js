@@ -25,13 +25,13 @@ export function durationLabel(start, end) {
   return days >= 7 && days % 7 === 0 ? `${days / 7} Week${days === 7 ? '' : 's'}` : `${days} Day${days === 1 ? '' : 's'}`;
 }
 
-const LOGO = `<div class="logo"><svg width="58" height="48" viewBox="0 0 58 48" aria-hidden="true"><path d="M0 2h24l-9 22H0z" fill="#4fc3e8"/><path d="M15 24 24 2h12a11 11 0 0 1 7.5 19A12.5 12.5 0 0 1 35 46H2z" fill="#25225e"/></svg><div><div class="lw">BHAVE</div><div class="lt">TECHNOLOGIES</div></div></div>`;
+const LOGO = `<div class="logo"><svg width="37" height="48" viewBox="0 0 41 53" aria-hidden="true"><path d="M0 0H26.5A12.1 12.1 0 0 1 26.5 24.2H20L13.6 28.8Z" fill="#4a9fdb"/><path d="M15.9 22.7H25.75A15.15 15.15 0 0 1 25.75 53H2.3Z" fill="#25225e"/></svg><div><div class="lw">BHAVE</div><div class="lt">TECHNOLOGIES</div></div></div>`;
 
 export function page(title, body) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><style>
 @page{size:A4;margin:18mm 20mm}
 body{font:14.5px/1.55 Calibri,Carlito,'Segoe UI',Arial,sans-serif;color:#111;max-width:720px;margin:32px auto;padding:0 20px}
-.logo{display:flex;align-items:center;gap:10px;margin-bottom:34px}.lw{font:700 38px/1 Arial,sans-serif;letter-spacing:12px;color:#25225e}.lt{font:600 10.5px/1 Arial,sans-serif;letter-spacing:9.5px;color:#4fc3e8;margin-top:6px}
+.logo{display:flex;align-items:flex-start;gap:14px;margin-bottom:34px}.lw{font:700 37px/1 Arial,sans-serif;letter-spacing:13px;color:#25225e;margin-top:-3px}.lt{font:700 10.5px/1 Arial,sans-serif;letter-spacing:8px;color:#4a9fdb;margin-top:9px;padding-left:1px}
 ul{margin:10px 0 14px;padding-left:56px}li{margin:1px 0}p{margin:0 0 14px}.meta{display:flex;justify-content:space-between;margin-bottom:18px}
 .sign{display:flex;justify-content:space-between;gap:40px;margin-top:40px}.line{border-top:1px solid #999;padding-top:4px;width:280px;font-size:12.5px;color:#555;margin-top:44px}
 .np{position:fixed;top:12px;right:12px}.np button{font:600 13px system-ui;padding:8px 14px;border-radius:8px;border:0;background:#25225e;color:#fff;cursor:pointer}

@@ -8,6 +8,8 @@ const F = require('../services/employeeFields');
 const { revokeAllForUser } = require('../services/session');
 const { exitRow } = require('./employeeController');
 const FNF = require('../services/fnf');
+const XD = require('../services/exitDocs');
+const LT = require('../services/letterTemplate');
 const Loan = require('../models/Loan');
 const Reimbursement = require('../models/Reimbursement');
 const Asset = require('../models/Asset');
@@ -105,15 +107,14 @@ exports.letter = async (req, res) => {
   const lv = await accessLevel(req, emp);
   if (lv !== 'hr' && lv !== 'self') return res.status(403).json({ success: false, message: 'Only HR, Admin or the person who left can download this letter.' });
   if (x.status !== 'Completed') return res.status(409).json({ success: false, message: 'The letter is available once the exit is completed.' });
-  const company = (await require('../services/payrollCalc').getSettings()).company || {};
+  const settings = await require('../services/payrollCalc').getSettings(), company = XD.companyOf(settings);
   if (!company.name) return res.status(409).json({ success: false, message: 'Add the company name in Settings › Payroll before issuing letters.' });
-  const today = S.localToday(), title = kind === 'experience' ? 'Experience-certificate' : 'Relieving-letter';
+  // the wording is the saved template (Employees › Documents › Templates); the values are the saved records
+  const today = S.localToday(), title = kind === 'experience' ? 'Experience-letter' : 'Relieving-letter', ref = `${x.exitId}/${kind === 'experience' ? 'EXP' : 'REL'}`;
   const pdf = await require('../services/letterPdf').letterPdf({
-    kind, company: { name: company.name, address: company.address, city: company.city }, name: emp.name, employeeId: emp.employeeId,
-    designation: emp.designation, department: emp.department, joined: F.isoDate(emp.dateOfJoining), lastDay: x.lastWorkingDay,
-    settlementPaid: !!(x.fnf && x.fnf.status === 'Paid'), issued: today, ref: `${x.exitId}/${kind === 'experience' ? 'EXP' : 'REL'}`,
+    kind, template: await LT.getTemplate(kind), data: XD.dataFor({ x, emp, company, issued: today, ref }), company, logo: XD.logoOf(settings), ref, issued: today,
   });
-  await S.audit(req, 'Exit', `Downloaded the ${kind === 'experience' ? 'experience certificate' : 'relieving letter'} of ${emp.name}`, x.exitId);
+  await S.audit(req, 'Exit', `Downloaded the ${kind === 'experience' ? 'experience letter' : 'relieving letter'} of ${emp.name}`, x.exitId);
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${title}-${emp.employeeId}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }).send(pdf);
 };
 
@@ -338,8 +339,10 @@ exports.fnfStatement = async (req, res) => {
   if (!own && !['HR', 'ADMIN'].includes(req.role)) return res.status(403).json({ success: false, message: 'You do not have permission to do this.' });
   if (!x.fnf || !x.fnf.at) return res.status(404).json({ success: false, message: 'No settlement has been recorded yet.' });
   if (own && x.fnf.status !== 'Paid') return res.status(404).json({ success: false, message: 'Your settlement statement is available once it is paid.' });
-  const co = (await require('../services/payrollCalc').getSettings()).company || {};
-  const pdf = await require('../services/fnfPdf').fnfPdf({ company: co, exit: { exitId: x.exitId, type: x.type, resignationDate: x.resignationDate, lastWorkingDay: x.lastWorkingDay }, employee: { name: emp.name, employeeId: emp.employeeId, designation: emp.designation || '', department: emp.department || '', doj: emp.dateOfJoining ? new Date(emp.dateOfJoining).toISOString().slice(0, 10) : '' }, fnf: x.fnf });
+  const settings = await require('../services/payrollCalc').getSettings(), company = XD.companyOf(settings), today = S.localToday(), f = x.fnf;
+  // the wording is the saved template; every amount is the saved settlement (lines and net), only grouped for printing
+  const pdf = await require('../services/fnfPdf').fnfPdf({ template: await LT.getTemplate('fnf'), data: XD.dataFor({ x, emp, company, issued: today, ref: `${x.exitId}/FNF` }), company, logo: XD.logoOf(settings), ref: `${x.exitId}/FNF`, issued: today,
+    breakdown: XD.breakdown(f), payment: { status: f.status || 'Not started', paidOn: f.status === 'Paid' ? XD.longDate(f.paidAt) : '', by: f.paidBy || f.by || '', recordedOn: XD.longDate(f.paidAt || f.at), closedLoans: f.closedLoans || [] } });
   if (!own) await S.audit(req, 'Exit', `Opened the settlement statement of ${emp.name}`, x.exitId);
   res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="FnF-${x.exitId}-${emp.employeeId}.pdf"`, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
   return res.send(pdf);

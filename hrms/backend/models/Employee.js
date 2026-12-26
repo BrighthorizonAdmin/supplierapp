@@ -56,6 +56,7 @@ const employeeSchema = new mongoose.Schema(
     probationMonths: { type: Number, min: 0, max: 24, default: 6 },
     probationEnd: str(8), // "Mar 2027" when probation was extended
     noticeDays: { type: Number, min: 0, max: 180, default: 30 },
+    contractEnd: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ }, // last day of an internship or contract (YYYY-MM-DD)
     ctc: { type: Number, min: 0, default: 0 },
     rehireEligible: { type: String, enum: ['Yes', 'No', null], default: null },
     // HR-092: professional tax not deducted for this person, with the recorded reason (e.g. exempt by law); HR / Admin only

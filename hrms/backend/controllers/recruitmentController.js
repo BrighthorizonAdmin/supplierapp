@@ -56,7 +56,7 @@ async function jobsOut(jobs) {
   return jobs.map(j => {
     const m = dir.get(String(j.hiringManager)) || {}, r = j.requisition || {};
     return {
-      id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, band: j.band || '', status: j.status, postedOn: j.postedOn || '',
+      id: j.jobId, title: j.title, department: j.department, location: j.location, openings: j.openings, band: j.band || '', employmentType: j.employmentType || 'Full-time', status: j.status, postedOn: j.postedOn || '',
       hiringManager: m.name || '', hiringManagerId: m.employeeId || '', stages: by(j._id), inProcess: IN_PROCESS.reduce((a, s) => a + by(j._id)[s], 0),
       description: j.description || '', post: { published: !(j.post && j.post.published === false), channels: (j.post && j.post.channels) || ['Careers page'], publishedAt: j.post && j.post.publishedAt || null, unpublishedAt: j.post && j.post.unpublishedAt || null, by: j.post && j.post.updatedByName || '', channelLog: (j.post && j.post.channelLog) || [] },
       onCareersPage: j.status === 'Open' && !(j.post && j.post.published === false),
@@ -81,7 +81,7 @@ async function candsOut(cands, x) {
       interviews: ivs.filter(i => i.candidate.equals(c._id)).map(i => ({ id: String(i._id), round: i.round, date: i.date, time: i.time, interviewer: (ivDir.get(String(i.interviewer)) || {}).name || i.interviewerName, interviewerId: (ivDir.get(String(i.interviewer)) || {}).employeeId || '', mode: i.mode, rating: i.rating || 0, recommendation: i.recommendation || '', feedback: i.feedback || '', mine: isMine(x, i.interviewer), status: i.status || 'Scheduled', cancelReason: i.cancelReason || '', changes: (i.changes || []).length })),
       readyForOffer: !!c.readyForOffer, readyBy: c.readyBy || '',
       // the offer (CTC) only for HR and Admin
-      ...(x.hr ? { offer: o ? { ctc: o.ctc, joiningDate: o.joiningDate, status: o.status, revisions: (o.revisions || []).map(v => ({ at: v.at, by: v.by, ctc: v.ctc, joiningDate: v.joiningDate, reason: v.reason })), via: o.decidedVia || '', linkExpires: o.link && o.link.expiresAt || null, linkOpened: !!(o.link && o.link.openedAt) } : null, onboardingId: obs.get(String(c._id)) || '' } : {}),
+      ...(x.hr ? { offer: o ? { ctc: o.ctc, joiningDate: o.joiningDate, status: o.status, ...termsOut(o), revisions: (o.revisions || []).map(v => ({ at: v.at, by: v.by, ctc: v.ctc, joiningDate: v.joiningDate, reason: v.reason, terms: v.terms || '' })), via: o.decidedVia || '', linkExpires: o.link && o.link.expiresAt || null, linkOpened: !!(o.link && o.link.openedAt) } : null, onboardingId: obs.get(String(c._id)) || '' } : {}),
       history: (c.history || []).map(h => ({ at: h.at, by: h.by, action: h.action, ...(h.to ? { from: h.from || '', to: h.to } : {}) })),
       // HR-099: every change of stage (applied first; older records written before 17 Dec 2026 may lack some)
       stages: [{ at: c.createdAt || null, on: c.appliedOn, by: (c.history && c.history[0] && c.history[0].by) || '', from: '', to: 'Applied' }, ...(c.history || []).filter(h => h.to).map(h => ({ at: h.at, by: h.by, from: h.from || '', to: h.to, note: h.action }))],
@@ -114,6 +114,7 @@ async function readJob(req, b, partial, { requisition = false } = {}) {
   if (!partial || b.openings !== undefined) { v.openings = Number(b.openings); if (!Number.isInteger(v.openings) || v.openings < (requisition ? 1 : 0) || v.openings > 500) errs.push(['openings', 'Openings must be a whole number from 1']); }
   if (!partial || b.band !== undefined) { v.band = T.clean(b.band, 40); if (requisition && v.band.length < 2) errs.push(['band', 'Give the salary band (e.g. ₹3–5 L)']); } // HR-094: required on a requisition
   if (b.description !== undefined) v.description = T.clean(b.description, 4000, true);
+  if (!partial || b.employmentType !== undefined) { v.employmentType = b.employmentType || 'Full-time'; if (!['Full-time', 'Part-time', 'Intern'].includes(v.employmentType)) errs.push(['employmentType', 'Employment type: Full-time, Part-time or Intern']); }
   if (!partial || b.hiringManager !== undefined) {
     const id = String(b.hiringManager || '').toUpperCase();
     const m = T.EMP_ID_RX.test(id) ? await Employee.findOne({ employeeId: id, isActive: true, status: { $ne: 'Exited' } }, '_id') : null;
@@ -265,7 +266,7 @@ exports.createRequisition = async (req, res) => {
   if (errs.length) return T.bad(res, errs);
   const x = await ctx(req), by = await S.actorName(req), jobId = 'J' + (await Counter.next('job', 100));
   await RecruitmentJob.create({ jobId, ...v, status: 'Pending approval', requisition: { raisedBy: req.user._id, raisedByEmployee: x.me ? x.me._id : undefined, raisedByName: by, kind, justification: just, ...(replaces ? { replaces } : {}) }, createdBy: req.user._id });
-  await S.audit(req, 'Recruitment', `Raised requisition ${v.title} (${v.openings}, ${kind}${replaces ? ` for ${replaces.name}` : ''}, band ${v.band})`, jobId);
+  await S.audit(req, 'Recruitment', `Raised requisition ${v.title} (${v.employmentType}, ${v.openings}, ${kind}${replaces ? ` for ${replaces.name}` : ''}, band ${v.band})`, jobId);
   await inbox.toRoles(['ADMIN'], { icon: 'briefcase', text: `Requisition to approve: ${v.title} (${v.openings}) from ${by}`, link: 'hr-recruit' }, { except: req.user._id });
   ok(res, { message: 'Requisition sent to Admin for approval', id: jobId }, 201);
 };
@@ -630,21 +631,73 @@ exports.feedback = async (req, res) => {
 /* ───────────── offers and hiring ───────────── */
 
 /** POST /api/recruitment/candidates/:candId/offer (HR, Admin) { ctc, joiningDate } */
+/**
+ * The terms of an offer by type (decided 26 Dec 2026). b: { type, ctc | monthlyPay + hoursPerWeek | months + stipend + confirmedPay,
+ * joiningDate }; cur: the open offer when revising (missing fields keep its values). → { v, errs } with v.ctc the annual figure.
+ */
+function offerTerms(b, cur = {}) {
+  const pick = k => (b[k] === undefined || b[k] === '' ? cur[k] : b[k]), num = k => (pick(k) === undefined || pick(k) === null || pick(k) === '' ? undefined : Math.round(Number(pick(k))));
+  const type = pick('type') || 'Full-time', doj = pick('joiningDate'), errs = [], v = { type, joiningDate: doj };
+  if (!['Full-time', 'Part-time', 'Intern'].includes(type)) errs.push(['type', 'Type: Full-time, Part-time or Intern']);
+  if (!T.isoOk(doj) || doj < T.today()) errs.push(['joiningDate', 'Joining date must be today or later']);
+  if (type === 'Intern') {
+    v.months = num('months'); v.stipend = num('stipend'); v.confirmedPay = num('confirmedPay') || 0;
+    if (![3, 6].includes(v.months)) errs.push(['months', 'Internship of 3 or 6 months']);
+    if (!(v.stipend >= 1)) errs.push(['stipend', 'Monthly stipend in rupees']);
+    if (!(v.confirmedPay >= 0)) errs.push(['confirmedPay', 'Monthly pay after confirmation in rupees (or leave it empty)']);
+    if (T.isoOk(doj) && v.months) { const d = new Date(doj + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + v.months); v.endDate = T.addDays(d.toISOString().slice(0, 10), -1); }
+    v.ctc = (v.stipend || 0) * 12;
+  } else if (type === 'Part-time') {
+    v.monthlyPay = num('monthlyPay'); v.hoursPerWeek = num('hoursPerWeek');
+    if (!(v.monthlyPay >= 1)) errs.push(['monthlyPay', 'Monthly salary in rupees']);
+    if (!(v.hoursPerWeek >= 1 && v.hoursPerWeek <= 40)) errs.push(['hoursPerWeek', 'Hours per week: 1 to 40']);
+    v.ctc = (v.monthlyPay || 0) * 12;
+  } else { v.ctc = num('ctc'); if (!(v.ctc >= 1)) errs.push(['ctc', 'Annual CTC in rupees']); }
+  return { v, errs };
+}
+/** One line for screens and history: the pay and terms of an offer. */
+const termsText = o => (o.type === 'Intern' ? `Intern, ${o.months} months to ${o.endDate}: stipend ${inr(o.stipend)}/month${o.confirmedPay ? `, then ${inr(o.confirmedPay)}/month if confirmed` : ''}`
+  : o.type === 'Part-time' ? `Part-time, ${o.hoursPerWeek} h/week: ${inr(o.monthlyPay)}/month` : `Full-time: CTC ${inr(o.ctc)}`);
+const TERM_FIELDS = ['type', 'monthlyPay', 'hoursPerWeek', 'months', 'endDate', 'stipend', 'confirmedPay'];
+const termsOut = o => Object.fromEntries(TERM_FIELDS.map(k => [k, o[k] ?? (k === 'type' ? 'Full-time' : null)]).concat([['terms', termsText({ ...o, type: o.type || 'Full-time' })]]));
+
+/**
+ * Decided 26 Dec 2026: making an offer cancels the candidate's interview rounds still booked for later (not yet rated), as
+ * cancelling them by hand would: the interviewer is told and invites are withdrawn. Rounds already past are left for feedback.
+ * → the cancelled rounds' numbers
+ */
+async function cancelBookedRounds(req, c, by) {
+  const today = T.today(), now = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const rounds = (await Interview.find({ candidate: c._id, status: 'Scheduled', rating: { $exists: false } })).filter(iv => iv.date > today || (iv.date === today && String(iv.time || '') > now));
+  const reason = 'Offer made', job = rounds.length ? await RecruitmentJob.findById(c.job, 'title').lean() : null, done = [];
+  for (const iv of rounds) {
+    const upd = await Interview.findOneAndUpdate({ _id: iv._id, status: 'Scheduled', rating: { $exists: false } }, { $set: { status: 'Cancelled', cancelledAt: new Date(), cancelledBy: by, cancelReason: reason }, $inc: { seq: 1 } }, { new: true });
+    if (!upd) continue;
+    done.push(iv.round);
+    await Candidate.updateOne({ _id: c._id }, { $push: { history: { by, action: `Round ${iv.round} (${iv.date} ${iv.time}, ${iv.interviewerName}) cancelled: ${reason}` } } });
+    await S.audit(req, 'Recruitment', `Cancelled interview round ${iv.round} for ${c.name}: ${reason}`, c.candId);
+    await inbox.toEmployees([iv.interviewer], { icon: 'calendar-x', text: `Interview with ${c.name} on ${iv.date} at ${iv.time} is cancelled: an offer was made`, link: 'hr-recruit' });
+    try { await invitePeople(upd, c, job, 'CANCEL', { note: reason }); } catch (e) { console.error('[recruitment] cancel invite', e.message); }
+  }
+  return done;
+}
+
 exports.makeOffer = async (req, res) => {
   const c = await loadCand(req, res); if (!c) return;
-  const b = req.body || {}, ctc = Math.round(Number(b.ctc)), errs = [];
-  if (!(ctc >= 1)) errs.push(['ctc', 'Annual CTC in rupees']);
-  if (!T.isoOk(b.joiningDate) || b.joiningDate < T.today()) errs.push(['joiningDate', 'Joining date must be today or later']);
+  // the type comes from the opening (decided 26 Dec 2026), not from the form
+  const job = await RecruitmentJob.findById(c.job, 'employmentType').lean() || {};
+  const b = { ...(req.body || {}), type: job.employmentType || 'Full-time' }, { v, errs } = offerTerms(b), ctc = v.ctc;
   if (errs.length) return T.bad(res, errs);
   if (c.stage !== 'Interview') return T.fail(res, 409, c.stage === 'Offer' ? 'An offer is already out.' : `Interview ${c.name} before making an offer.`);
   { const bad = await openingProblem(c.job); if (bad) return T.fail(res, 409, bad); } // HR-105 (decided): no over-hiring
   const by = await S.actorName(req);
-  try { await Offer.create({ candidate: c._id, ctc, joiningDate: b.joiningDate, by: req.user._id, byName: by }); }
+  try { await Offer.create({ candidate: c._id, ...v, by: req.user._id, byName: by }); }
   catch (e) { if (e.code === 11000) return T.fail(res, 409, 'An offer is already out.'); throw e; }
-  await Candidate.updateOne({ _id: c._id, stage: 'Interview' }, { $set: { stage: 'Offer', readyForOffer: false }, $push: { history: { by, action: `Offer sent, joining ${b.joiningDate}`, from: 'Interview', to: 'Offer' } } });
-  await S.audit(req, 'Recruitment', `Offer sent to ${c.name}: ${inr(ctc)}, joining ${b.joiningDate}`, c.candId);
+  await Candidate.updateOne({ _id: c._id, stage: 'Interview' }, { $set: { stage: 'Offer', readyForOffer: false }, $push: { history: { by, action: `Offer sent (${termsText(v)}), joining ${v.joiningDate}`, from: 'Interview', to: 'Offer' } } });
+  await S.audit(req, 'Recruitment', `Offer sent to ${c.name}: ${termsText(v)}, joining ${v.joiningDate}`, c.candId);
   const l = await newOfferLink(await Offer.findOne({ candidate: c._id, status: 'Sent' }));
-  ok(res, { message: `Offer sent to ${c.name}. Share the accept link with them (valid until ${l.expires}).`, token: l.token, expires: l.expires }, 201);
+  const cancelled = await cancelBookedRounds(req, c, by);
+  ok(res, { message: `Offer sent to ${c.name}. Share the accept link with them (valid until ${l.expires}).${cancelled.length ? ` Booked interview round${cancelled.length > 1 ? 's' : ''} ${cancelled.join(', ')} cancelled.` : ''}`, token: l.token, expires: l.expires, cancelledRounds: cancelled }, 201);
 };
 
 /** POST /api/recruitment/candidates/:candId/offer/decline (HR, Admin) */
@@ -704,6 +757,7 @@ async function acceptCore(c, o, by, via) {
       await Onboarding.updateOne({ candidate: c._id }, { $setOnInsert: {
         obId, candidate: c._id, name: c.name, designation: j ? j.title.slice(0, 80) : 'New joiner', department: j ? j.department : '', reportsTo: j ? j.hiringManager : undefined,
         location: j ? j.location : '', joiningDate: o.joiningDate, ctc: o.ctc, phone: c.phone, email: '',
+        employmentType: o.type || 'Full-time', ...(o.type === 'Intern' && o.endDate ? { contractEnd: o.endDate } : {}),
         tasks: CHECKLIST.map(([title, owner]) => ({ title, owner, done: false })), history: [{ by, action: `Started from the accepted offer (${c.candId})` }],
       } }, { upsert: true, ...opt });
     }
@@ -738,17 +792,18 @@ exports.reviseOffer = async (req, res) => {
   const c = await loadCand(req, res); if (!c) return;
   const o = await Offer.findOne({ candidate: c._id, status: 'Sent' });
   if (!o) return T.fail(res, 409, 'There is no open offer to revise.');
-  const b = req.body || {}, ctc = b.ctc === undefined || b.ctc === '' ? o.ctc : Math.round(Number(b.ctc)), doj = b.joiningDate || o.joiningDate, reason = T.clean(b.reason, 300), errs = [];
-  if (!(ctc >= 1)) errs.push(['ctc', 'Annual CTC in rupees']);
-  if (!T.isoOk(doj) || doj < T.today()) errs.push(['joiningDate', 'Joining date must be today or later']);
+  // an offer keeps its type when revised
+  const cur = { ...o.toObject(), type: o.type || 'Full-time' }, b = { ...(req.body || {}), type: cur.type }, { v, errs } = offerTerms(b, cur), ctc = v.ctc, doj = v.joiningDate, reason = T.clean(b.reason, 300);
   if (reason.length < 3) errs.push(['reason', 'Say why the offer changes']);
   if (errs.length) return T.bad(res, errs);
-  if (ctc === o.ctc && doj === o.joiningDate) return T.fail(res, 400, 'Nothing changed: give a new CTC or joining date.');
+  const before = termsText(cur), after = termsText(v);
+  if (before === after && doj === o.joiningDate) return T.fail(res, 400, 'Nothing changed: give new terms or a new joining date.');
   const by = await S.actorName(req);
-  const done = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent', ctc: o.ctc, joiningDate: o.joiningDate }, { $set: { ctc, joiningDate: doj }, $push: { revisions: { at: new Date(), by, ctc: o.ctc, joiningDate: o.joiningDate, reason } } }, { new: true });
+  const done = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent', ctc: o.ctc, joiningDate: o.joiningDate }, { $set: { ...Object.fromEntries(TERM_FIELDS.map(k => [k, v[k] ?? null])), ctc, joiningDate: doj }, $push: { revisions: { at: new Date(), by, ctc: o.ctc, joiningDate: o.joiningDate, reason, terms: before } } }, { new: true });
   if (!done) return T.fail(res, 409, 'The offer was changed or decided just now. Reload and try again.');
   const l = await newOfferLink(done); // the old link stops working
-  const what = [ctc !== o.ctc ? `CTC ${inr(o.ctc)} → ${inr(ctc)}` : '', doj !== o.joiningDate ? `joining ${o.joiningDate} → ${doj}` : ''].filter(Boolean).join(', ');
+  const bothFull = cur.type === 'Full-time' && v.type === 'Full-time';
+  const what = [before !== after ? (bothFull ? `CTC ${inr(o.ctc)} → ${inr(ctc)}` : `${before} → ${after}`) : '', doj !== o.joiningDate ? `joining ${o.joiningDate} → ${doj}` : ''].filter(Boolean).join('; ');
   await Candidate.updateOne({ _id: c._id }, { $push: { history: { by, action: `Offer revised: ${what}: ${reason}` } } });
   await S.audit(req, 'Recruitment', `Revised the offer to ${c.name}: ${what}: ${reason}`, c.candId);
   ok(res, { message: `Offer revised (${what}). Share the new accept link (valid until ${l.expires}); the old one no longer works.`, token: l.token, expires: l.expires });
@@ -760,8 +815,9 @@ async function letterFor(o, c) {
   const j = await RecruitmentJob.findById(c.job, 'title department location hiringManager').lean() || {}, m = j.hiringManager ? await Employee.findById(j.hiringManager, 'name').lean() : null;
   const pdf = await require('../services/offerPdf').offerPdf({ company: { name: company.name, address: company.address, city: company.city }, ref: `OFR-${c.candId}`, issued: T.today(),
     name: c.name, role: j.title || '', department: j.department || '', location: j.location || '', manager: m ? m.name : '', ctc: o.ctc, joiningDate: o.joiningDate,
+    type: o.type || 'Full-time', monthlyPay: o.monthlyPay, hoursPerWeek: o.hoursPerWeek, months: o.months, endDate: o.endDate, stipend: o.stipend, confirmedPay: o.confirmedPay,
     acceptBy: o.status === 'Sent' && o.link && o.link.expiresAt ? new Date(o.link.expiresAt).toLocaleDateString('en-CA') : '', probationMonths: 6, noticeDays: 30, noticeProbationDays: 15, revised: (o.revisions || []).length });
-  return { pdf, name: `Offer-letter-${c.name.replace(/\W+/g, '-')}.pdf` };
+  return { pdf, name: `${o.type === 'Intern' ? 'Internship-offer-letter' : 'Offer-letter'}-${c.name.replace(/\W+/g, '-')}.pdf` };
 }
 /** GET /api/recruitment/candidates/:candId/offer/letter.pdf (HR, Admin) – HR-105 */
 exports.offerLetterPdf = async (req, res) => {
@@ -791,6 +847,37 @@ exports.offerLink = async (req, res) => {
   ok(res, { message: `Accept link for ${c.name}, valid until ${l.expires}. Earlier links stop working.`, token: l.token, expires: l.expires });
 };
 
+/**
+ * POST /api/recruitment/candidates/:candId/offer/email (HR, Admin) { base } – emails the candidate their offer: a fresh accept
+ * link (earlier links stop working) and the offer letter PDF. Uses the same switch as other emails (NOTIFY_EMAIL_ENABLED and
+ * SMTP), so a test server never emails real people; that is checked before the link is replaced, so a refusal changes nothing.
+ * base: the app's address the link opens (PUBLIC_APP_URL on the server wins when set).
+ */
+exports.emailOffer = async (req, res) => {
+  const c = await loadCand(req, res); if (!c) return;
+  const N = require('../services/notify');
+  const o = await Offer.findOne({ candidate: c._id, status: 'Sent' });
+  if (!o || c.stage !== 'Offer') return T.fail(res, 409, 'There is no open offer to email.');
+  if (!c.email) return T.fail(res, 409, `${c.name} has no email address. Add it to the candidate first.`);
+  if (!N.noticesEnabled()) return T.fail(res, 409, `Email is switched off on this server (${N.emailConfigured() ? 'NOTIFY_EMAIL_ENABLED is not true' : 'email (SMTP) is not configured'}). Nothing was sent; copy the accept link and share it instead.`);
+  const base = String(process.env.PUBLIC_APP_URL || (req.body || {}).base || '').trim().replace(/#.*$/, '');
+  if (!/^https?:\/\/[^\s"'<>]{3,200}$/.test(base)) return T.bad(res, [['base', 'The app address the link opens is missing']]);
+  const company = ((await require('../services/payrollCalc').getSettings()).company || {}).name || '';
+  if (!company) return T.fail(res, 409, 'Add the company name in Settings › Payroll before issuing letters.');
+  const j = await RecruitmentJob.findById(c.job, 'title').lean() || {};
+  const l = await newOfferLink(o), url = `${base}#/offer/${l.token}`;
+  const letter = await letterFor(await Offer.findById(o._id), c); // with the new link's accept-by date
+  if (letter.err) return T.fail(res, 409, letter.err);
+  const text = [`Dear ${c.name.trim().split(/\s+/)[0]},`, '', `We are pleased to offer you the position of ${j.title || 'the role'} at ${company}. Your offer letter is attached.`, '',
+    'Please read it and accept or decline the offer here:', url, '', `This link is valid until ${l.expires}.`, '', 'Regards,', `HR Team, ${company}`].join('\n');
+  const r = await N.sendNotice([c.email], `Your offer from ${company}${j.title ? ': ' + j.title : ''}`, text, [{ filename: letter.name, content: letter.pdf, contentType: 'application/pdf' }]);
+  const by = await S.actorName(req);
+  if (!r.sent) { await S.audit(req, 'Recruitment', `Offer email to ${c.name} failed (${r.reason}); a new accept link was made`, c.candId); return T.fail(res, 502, `The offer email could not be sent (${r.reason}). A new accept link was made: copy it with New link and share it instead.`); }
+  await Candidate.updateOne({ _id: c._id }, { $push: { history: { by, action: `Offer emailed to ${c.email} (link valid until ${l.expires})` } } });
+  await S.audit(req, 'Recruitment', `Emailed the offer to ${c.name} (${c.email}) with the offer letter; link valid until ${l.expires}`, c.candId);
+  ok(res, { message: `Offer emailed to ${c.email} with the offer letter. Earlier links no longer work; this one is valid until ${l.expires}.`, expires: l.expires });
+};
+
 /* ── public offer page (token from the link; no sign-in) ── */
 async function byToken(token) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(String(token || ''))) return {};
@@ -799,7 +886,9 @@ async function byToken(token) {
   const c = await Candidate.findById(o.candidate), j = c && await RecruitmentJob.findById(c.job, 'title department location').lean();
   return { o, c, j };
 }
-const offerPublic = (o, c, j) => ({ name: c.name, role: j ? j.title : '', department: j ? j.department : '', location: j ? j.location : '', ctc: o.ctc, joiningDate: o.joiningDate, status: o.status, expires: o.link && o.link.expiresAt, company: process.env.COMPANY_NAME || 'Bhave Technologies', offeredOn: o.createdAt });
+// co: the company name from Settings › Payroll › Company (coNameOf)
+const offerPublic = (o, c, j, co) => ({ name: c.name, role: j ? j.title : '', department: j ? j.department : '', location: j ? j.location : '', ctc: o.ctc, joiningDate: o.joiningDate, status: o.status, expires: o.link && o.link.expiresAt, company: co || process.env.COMPANY_NAME || '', offeredOn: o.createdAt, ...termsOut(o) });
+const coNameOf = async () => ((await require('../services/payrollCalc').getSettings()).company || {}).name || '';
 
 /** GET /api/public/offers/:token */
 exports.publicOffer = async (req, res) => {
@@ -807,7 +896,7 @@ exports.publicOffer = async (req, res) => {
   if (!o || !c) return T.fail(res, 404, 'This offer link is not valid. Ask HR for a new one.');
   if (o.status === 'Sent' && o.link.expiresAt < new Date()) return T.fail(res, 410, 'This offer link has expired. Ask HR for a new one.');
   if (!o.link.openedAt) await Offer.updateOne({ _id: o._id }, { $set: { 'link.openedAt': new Date() } });
-  ok(res, { item: offerPublic(o, c, j) });
+  ok(res, { item: offerPublic(o, c, j, await coNameOf()) });
 };
 
 /** GET /api/public/offers/:token/letter.pdf – HR-105 (decided): the candidate downloads their letter while the link is valid */
@@ -832,7 +921,7 @@ exports.publicDecide = accept => async (req, res) => {
     if (!r.ok) return T.fail(res, r.status, r.message);
     await AuditLog.create({ actorName: who, actorRole: 'PUBLIC', area: 'Recruitment', action: `${c.name} accepted the offer through the link; onboarding ${r.obId} started`, target: c.candId, ip: req.ip }).catch(() => {});
     await inbox.toRoles(['HR'], { icon: 'user-plus', text: `${c.name} accepted the offer (${j ? j.title : ''}), joining ${o.joiningDate}. Onboarding ${r.obId} started.`, link: 'hr-onboard' });
-    return ok(res, { message: `Thank you, ${c.name.split(' ')[0]}. Your acceptance is recorded. HR will contact you before ${o.joiningDate}.`, item: offerPublic({ ...o.toObject(), status: 'Accepted' }, c, j) });
+    return ok(res, { message: `Thank you, ${c.name.split(' ')[0]}. Your acceptance is recorded. HR will contact you before ${o.joiningDate}.`, item: offerPublic({ ...o.toObject(), status: 'Accepted' }, c, j, await coNameOf()) });
   }
   const reason = T.clean((req.body || {}).reason, 300);
   const done = await Offer.findOneAndUpdate({ _id: o._id, status: 'Sent' }, { $set: { status: 'Declined', decidedAt: new Date(), decidedVia: 'Candidate link' } }, { new: true });
@@ -840,7 +929,7 @@ exports.publicDecide = accept => async (req, res) => {
   await Candidate.updateOne({ _id: c._id, stage: 'Offer' }, { $set: { stage: 'Rejected', rejectReason: 'Declined the offer' + (reason ? ': ' + reason : '') }, $push: { history: { by: who, action: 'Declined the offer through the link' + (reason ? ': ' + reason : ''), from: 'Offer', to: 'Rejected' } } });
   await AuditLog.create({ actorName: who, actorRole: 'PUBLIC', area: 'Recruitment', action: `${c.name} declined the offer through the link`, target: c.candId, ip: req.ip }).catch(() => {});
   await inbox.toRoles(['HR'], { icon: 'user-x', text: `${c.name} declined the offer (${j ? j.title : ''})${reason ? ': ' + reason : ''}`, link: 'hr-recruit' });
-  ok(res, { message: 'Thank you for letting us know. Your answer is recorded.', item: offerPublic(done, c, j) });
+  ok(res, { message: 'Thank you for letting us know. Your answer is recorded.', item: offerPublic(done, c, j, await coNameOf()) });
 };
 
 

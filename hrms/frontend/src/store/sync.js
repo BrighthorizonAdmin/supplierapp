@@ -127,11 +127,11 @@ export async function loadTickets() {
 }
 
 /* ───────────── recruitment (Admin, HR, managers: the server limits a manager to their openings and interviews) ───────────── */
-const mapJob = j => ({ id: j.id, title: j.title, dep: j.department, loc: j.location, open: j.openings, band: j.band, desc: j.description || '', post: j.post || { published: true, channels: ['Careers page'] }, onCareers: !!j.onCareersPage, mgr: j.hiringManager, mgrId: j.hiringManagerId, status: j.status, posted: j.postedOn || (j.requisition ? String(j.requisition.raisedOn).slice(0, 10) : ''), inProcess: j.inProcess, stages: j.stages || null, // HR-101: candidates per stage from the server
+const mapJob = j => ({ id: j.id, title: j.title, dep: j.department, loc: j.location, open: j.openings, band: j.band, etype: j.employmentType || 'Full-time', desc: j.description || '', post: j.post || { published: true, channels: ['Careers page'] }, onCareers: !!j.onCareersPage, mgr: j.hiringManager, mgrId: j.hiringManagerId, status: j.status, posted: j.postedOn || (j.requisition ? String(j.requisition.raisedOn).slice(0, 10) : ''), inProcess: j.inProcess, stages: j.stages || null, // HR-101: candidates per stage from the server
   ...(j.requisition ? { reqBy: j.requisition.raisedBy, kind: j.requisition.kind, just: j.requisition.justification, rejReason: j.requisition.rejectReason || undefined, replaces: j.requisition.replaces || null, decidedBy: j.requisition.decidedBy || '', selfApproved: !!j.requisition.selfApproved } : {}), openChange: j.openingsChange || null });
 const mapCand = c => ({ id: c.id, job: c.jobId, name: c.name, phone: c.phone, email: c.email, src: c.source, stage: c.stage, exp: c.experience, ctc: c.expectedCtc, applied: c.appliedOn, resume: c.resume, rejReason: c.rejectReason, hiredOn: c.hiredOn,
   interviews: c.interviews.map(i => ({ id: i.id, round: i.round, date: i.date, time: i.time, by: i.interviewer, byId: i.interviewerId, mode: i.mode, fb: i.feedback, rating: i.rating, rec: i.recommendation, mine: i.mine, status: i.status || 'Scheduled', cancelReason: i.cancelReason || '', changes: i.changes || 0 })), ready: !!c.readyForOffer, readyBy: c.readyBy || '',
-  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status, revisions: c.offer.revisions || [], via: c.offer.via, linkExpires: c.offer.linkExpires, linkOpened: c.offer.linkOpened } : null, onboardingId: c.onboardingId || '',
+  offer: c.offer ? { ctc: c.offer.ctc, doj: c.offer.joiningDate, status: c.offer.status, type: c.offer.type || 'Full-time', terms: c.offer.terms || '', monthlyPay: c.offer.monthlyPay, hoursPerWeek: c.offer.hoursPerWeek, months: c.offer.months, endDate: c.offer.endDate, stipend: c.offer.stipend, confirmedPay: c.offer.confirmedPay, revisions: c.offer.revisions || [], via: c.offer.via, linkExpires: c.offer.linkExpires, linkOpened: c.offer.linkOpened } : null, onboardingId: c.onboardingId || '',
   history: (c.history || []).map(h => ({ at: h.at, by: h.by, action: h.action })), stages: (c.stages || []).map(g => ({ at: g.at, on: g.on, by: g.by, from: g.from, to: g.to })),
   // HR-099: notes come only for HR / Admin and the opening's hiring manager (undefined = not shown)
   notes: c.notes ? c.notes.map(n => ({ id: n.id, at: n.at, by: n.by, text: n.text, editedAt: n.editedAt, versions: n.versions || [], withdrawn: !!n.withdrawn, withdrawnAt: n.withdrawnAt, withdrawReason: n.withdrawReason || '', mine: !!n.mine })) : undefined });
@@ -190,7 +190,7 @@ export async function loadReports() {
 }
 
 /* ───────────── onboarding (Admin, HR: everyone; a manager: joiners who will report to them, without pay or contact details) ───────────── */
-const mapJoiner = o => ({ id: o.id, name: o.name, des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: o.reportsTo, mgrId: o.reportsToId, status: o.status, progress: o.progress, open: o.open, needsFix: o.needsFix || [],
+const mapJoiner = o => ({ id: o.id, name: o.name, type: o.type || 'Full-time', endDate: o.contractEnd || '', des: o.designation, dep: o.department, loc: o.location, doj: o.joiningDate, mgr: o.reportsTo, mgrId: o.reportsToId, status: o.status, progress: o.progress, open: o.open, needsFix: o.needsFix || [],
   ctc: o.ctc, phone: o.phone, workEmail: o.workEmail, fromRec: o.fromRecruitment, empId: o.employeeId || null, history: o.history || [],
   tasks: o.tasks.map(t => ({ i: t.index, t: t.title, owner: t.owner, done: t.done, doneBy: t.doneBy, canTick: t.canTick })) });
 export async function loadOnboarding() {

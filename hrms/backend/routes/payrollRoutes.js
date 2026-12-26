@@ -28,6 +28,9 @@ payroll.post('/loans/:loanId/pause', HR, a(P.pauseLoan));
 payroll.post('/loans/:loanId/close', HR, a(P.closeLoan));
 payroll.get('/settings', HR, a(P.getSettings));
 payroll.put('/settings', ADMIN, a(P.updateSettings));
+payroll.get('/settings/logo', HR, a(P.getLogo));        // letterhead logo (letters, F&F statement)
+payroll.put('/settings/logo', ADMIN, a(P.setLogo));
+payroll.delete('/settings/logo', ADMIN, a(P.removeLogo));
 payroll.get('/pt-gaps', HR, a(P.getPtGaps));                         // HR-092
 payroll.put('/pt-exemptions/:employeeId', HR, a(P.setPtExemption));
 payroll.get('/runs', HR, a(P.listRuns));

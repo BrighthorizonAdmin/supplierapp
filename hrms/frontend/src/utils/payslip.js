@@ -6,7 +6,7 @@ import { mapSlip } from '../store/sync.js';
 
 // Company details shown on payslips.
 // shown only until the server sends the company details from payroll settings (HR-082); no GSTIN is assumed
-export const COMPANY = { name: 'Buvvas One', city: 'Hyderabad, Telangana', gstin: '' };
+export const COMPANY = { name: 'BUVVAS', city: 'Hyderabad, Telangana', gstin: '' }; // the company is BUVVAS; Buvvas One is only the app's name
 
 // months whose salaries are marked paid for the signed-in person (only these payslips are released to them)
 export const paidRuns = () => (getDB().myPayslips || []).map(p => p.month);

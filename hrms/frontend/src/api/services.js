@@ -374,7 +374,8 @@ export const recruitmentApi = {
   makeOffer: (id, body) => api.post(`/recruitment/candidates/${enc(id)}/offer`, body),       // HR, Admin
   declineOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/decline`),          // HR, Admin
   acceptOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/accept`),            // HR, Admin
-  offerLink: id => api.post(`/recruitment/candidates/${enc(id)}/offer/link`),                // HR, Admin: new accept link (token)
+  offerLink: id => api.post(`/recruitment/candidates/${enc(id)}/offer/link`),
+  emailOffer: id => api.post(`/recruitment/candidates/${enc(id)}/offer/email`, { base: `${location.origin}${location.pathname}` }), // HR, Admin: emails the letter and a fresh link                // HR, Admin: new accept link (token)
   reviseOffer: (id, body) => api.put(`/recruitment/candidates/${enc(id)}/offer`, body),         // HR-105: { ctc?, joiningDate?, reason } → new link
   offerLetterPdf: id => request('GET', `/recruitment/candidates/${enc(id)}/offer/letter.pdf`, undefined, { raw: true }), // HR-105: server PDF
   addNote: (id, text) => api.post(`/recruitment/candidates/${enc(id)}/notes`, { text }),     // HR-099: HR, Admin write; hiring manager reads
@@ -384,6 +385,9 @@ export const recruitmentApi = {
 
 /* /api/payroll – HR and Admin run payroll (Finance approval, payment, bank file, settings: Admin); everyone their own payslips */
 export const payrollApi = {
+  logo: () => request('GET', '/payroll/settings/logo', undefined, { raw: true }),     // letterhead logo (HR, Admin)
+  setLogo: (data, name) => api.put('/payroll/settings/logo', { data, name }),          // Admin
+  removeLogo: () => api.del('/payroll/settings/logo'),                                 // Admin
   lop: month => api.get('/payroll/lop', { month }), // HR-061: loss of pay by employee
   runs: () => api.get('/payroll/runs'),                                                      // HR, Admin
   run: month => api.get(`/payroll/runs/${enc(month)}`),

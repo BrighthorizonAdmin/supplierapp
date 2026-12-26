@@ -16,6 +16,9 @@ const schema = new mongoose.Schema(
     location: { type: String, required: true, trim: true, maxlength: 80 },
     joiningDate: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     ctc: { type: Number, min: 0, default: 0 },
+    // from the accepted offer: employment type and, for an intern, the last day of the internship
+    employmentType: { type: String, enum: ['Full-time', 'Part-time', 'Contract', 'Intern'], default: 'Full-time' },
+    contractEnd: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
     phone: String,
     email: String,
     tasks: [{ _id: false, title: String, owner: String, done: { type: Boolean, default: false }, doneBy: String, doneAt: Date }],

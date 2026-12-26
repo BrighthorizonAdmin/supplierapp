@@ -229,7 +229,7 @@ function PayrollTab({ admin }) {
       esi: { enabled: f.esiOn.checked, employeeRatePct: n('esiEe'), employerRatePct: n('esiEr'), wageCeiling: n('esiCeil'), lowWagePerDay: n('esiLow'), verified: f.esiVer.checked },
       gratuity: { enabled: f.grOn.checked, minYears: n('grMin'), daysPerYear: n('grDays'), divisor: n('grDiv'), cap: n('grCap'), verified: f.grVer.checked },
       absenceLop: f.absLop.checked, lopBasis: f.lopBasis.value,
-      company: { name: f.coName.value, city: f.coCity.value, address: f.coAddr.value, gstin: f.coGstin.value, pan: f.coPan.value, tan: f.coTan.value, signatoryName: f.coSigName.value, signatoryDesignation: f.coSigDes.value, signatoryPlace: f.coSigPlace.value } };
+      company: { name: f.coName.value, city: f.coCity.value, address: f.coAddr.value, gstin: f.coGstin.value, pan: f.coPan.value, tan: f.coTan.value, signatoryName: f.coSigName.value, signatoryDesignation: f.coSigDes.value, signatoryPlace: f.coSigPlace.value, phone: f.coPhone.value, email: f.coEmail.value } };
     act(() => payrollApi.saveSettings(body), { reload: ['payroll'] }).then(r => { if (r && r.item) setS(r.item); });
   };
   const num = (name, label, v, props) => <label className="block"><span className="block text-[12px] font-medium mb-1">{label}</span><input type="number" name={name} defaultValue={v} disabled={!admin} className="field !h-9" {...props} /></label>;
@@ -260,11 +260,12 @@ function PayrollTab({ admin }) {
         </Card>
       </div>
       {s.company ? <div className="grid lg:grid-cols-2 gap-3 items-start mt-3">
-        <Card title="Company details on payslips" sub="Printed on every payslip">
+        <Card title="Company details on payslips and letters" sub="Printed on every payslip; the letterhead of the experience and relieving letters and the F&F statement">
           <div className="grid grid-cols-2 gap-3">
-            {[['coName', 'Company name', s.company.name], ['coCity', 'City', s.company.city], ['coGstin', 'GSTIN', s.company.gstin], ['coPan', 'PAN', s.company.pan], ['coTan', 'TAN', s.company.tan], ['coSigName', 'Form 16 signatory (name)', s.company.signatoryName || ''], ['coSigDes', 'Signatory designation', s.company.signatoryDesignation || ''], ['coSigPlace', 'Place (for Form 16)', s.company.signatoryPlace || '']].map(([n, l, v]) => <label key={n} className="block"><span className="block text-[12px] font-medium mb-1">{l}</span><input name={n} defaultValue={v} disabled={!admin} className="field !h-9" /></label>)}
+            {[['coName', 'Company name', s.company.name], ['coCity', 'City', s.company.city], ['coGstin', 'GSTIN', s.company.gstin], ['coPan', 'PAN', s.company.pan], ['coTan', 'TAN', s.company.tan], ['coSigName', 'Form 16 signatory (name)', s.company.signatoryName || ''], ['coSigDes', 'Signatory designation', s.company.signatoryDesignation || ''], ['coSigPlace', 'Place (for Form 16)', s.company.signatoryPlace || ''], ['coPhone', 'Phone (letterhead footer)', s.company.phone || ''], ['coEmail', 'Email (letterhead footer)', s.company.email || '']].map(([n, l, v]) => <label key={n} className="block"><span className="block text-[12px] font-medium mb-1">{l}</span><input name={n} defaultValue={v} disabled={!admin} className="field !h-9" /></label>)}
             <label className="block col-span-2"><span className="block text-[12px] font-medium mb-1">Address</span><textarea name="coAddr" defaultValue={s.company.address} disabled={!admin} rows={2} className="field !h-auto py-2" /></label>
           </div>
+          <LogoBox logo={s.company.logo} admin={admin} onChange={setS} />
         </Card>
         <Card title="Loss of pay" sub="Per-day rate for unpaid days">
           <label className="block"><span className="block text-[12px] font-medium mb-1">Monthly gross divided by</span><select name="lopBasis" defaultValue={s.lopBasis} disabled={!admin} className="field !h-9"><option value="Days in month">Days in the month</option><option value="Working days">The person's working days that month</option><option value="26 days">26 days</option></select></label>
@@ -348,5 +349,37 @@ function StructureCard({ e, gross }) {
       {store.role !== 'admin' && store.self && store.self.id === e.id ? <p className="text-[12px] text-muted mt-3">This is your own pay: another HR user or Admin changes it.</p>
         : <div className="flex justify-end gap-2 mt-3">{sal ? <Button icon="rotate-ccw" onClick={() => window.confirm(`Put ${e.name} back on the company salary structure?`) && act(() => employeesApi.resetSalaryStructure(e.id), { reload: ['core'] })}>Use the company structure</Button> : null}<Button kind="p" icon="save" onClick={save} disabled={special < 0 && gross > 0}>Save structure</Button></div>}
     </Card>
+  );
+}
+
+// letterhead logo (experience / relieving letters, F&F statement): Admin uploads a PNG or JPG; without one the letters use the
+// company mark from the offer letter
+function LogoBox({ logo, admin, onChange }) {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let url = '';
+    if (logo) payrollApi.logo().then(r => r.blob()).then(b => { url = URL.createObjectURL(b); setSrc(url); }).catch(() => setSrc(''));
+    else setSrc('');
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [logo && logo.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = e => {
+    const file = e.target.files && e.target.files[0]; e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg)$/.test(file.type)) { toast('Choose a PNG or JPG image'); return; }
+    if (file.size > 140 * 1024) { toast('The logo must be 140 KB or smaller'); return; }
+    const rd = new FileReader();
+    rd.onload = () => act(() => payrollApi.setLogo(rd.result, file.name), { reload: [] }).then(r => { if (r && r.item) onChange(r.item); });
+    rd.readAsDataURL(file);
+  };
+  const remove = () => act(() => payrollApi.removeLogo(), { reload: [] }).then(r => { if (r && r.item) onChange(r.item); });
+  return (
+    <div className="mt-4 pt-3 border-t border-line" data-logo-box>
+      <div className="text-[12px] font-medium mb-1.5">Logo on letters</div>
+      <div className="flex items-center gap-3">
+        <div className="w-[150px] h-[50px] rounded-[8px] shadow-[0_0_0_1px_var(--hair)] grid place-items-center bg-white overflow-hidden">{src ? <img src={src} alt="Company logo" className="max-w-full max-h-full object-contain" /> : <span className="text-[11px] text-muted px-2 text-center">Company mark (as on the offer letter)</span>}</div>
+        <div className="text-[11.5px] text-muted flex-1">{logo ? `${logo.name || 'Uploaded logo'}${logo.by ? ` · uploaded by ${logo.by}` : ''}` : 'No logo uploaded: letters use the company mark.'}<br />PNG or JPG, up to 140 KB.</div>
+      </div>
+      {admin ? <div className="flex gap-1.5 mt-2"><label className="btn btn-s !h-7 cursor-pointer"><Icon name="image-up" />{logo ? 'Replace logo' : 'Upload logo'}<input type="file" accept="image/png,image/jpeg" className="hidden" onChange={pick} /></label>{logo ? <Button kind="s !h-7" icon="trash-2" onClick={remove}>Remove</Button> : null}</div> : null}
+    </div>
   );
 }

@@ -115,4 +115,13 @@ documentRequests.use(protect, sanitize, writeLimiter);
 documentRequests.get('/', a(DR.list));
 documentRequests.post('/:requestId/cancel', HR, a(DR.cancel));
 
-module.exports = { employees, documents, corrections, exits, policies, auditLogs, documentRequests };
+/* /api/letter-templates – wording of the experience / relieving letters and the F&F statement (HR, Admin) */
+const LTC = require('../controllers/letterTemplateController');
+const letterTemplates = express.Router();
+letterTemplates.use(protect, HR, sanitize, writeLimiter);
+letterTemplates.get('/', a(LTC.list));
+letterTemplates.put('/:kind', a(LTC.update));
+letterTemplates.post('/:kind/reset', a(LTC.reset));
+letterTemplates.post('/:kind/preview', a(LTC.preview));
+
+module.exports = { employees, documents, corrections, exits, policies, auditLogs, documentRequests, letterTemplates };

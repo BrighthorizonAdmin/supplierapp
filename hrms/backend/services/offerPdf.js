@@ -17,26 +17,21 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
 const letterDate = iso => { const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number); return y ? `${ord(d)} ${MONTHS[m - 1]} ${y}` : ''; };
 const money = n => '₹' + Math.round(Number(n || 0)).toLocaleString('en-IN');
-const NAVY = '#25225e', SKY = '#4fc3e8';
 
 /**
  * l: { company: { name, address, city }, ref, issued, name, role, department, location, manager, ctc, joiningDate,
- *      acceptBy, probationMonths, noticeDays, noticeProbationDays, revised (count) }  → Promise<Buffer>
+ *      acceptBy, probationMonths, noticeDays, noticeProbationDays, revised (count),
+ *      type: Full-time | Part-time | Intern, monthlyPay, hoursPerWeek (part-time), months, endDate, stipend, confirmedPay (intern) }  → Promise<Buffer>
  */
 function offerPdf(l) {
   return new Promise((resolve, reject) => {
     const co = l.company || {}, cname = co.name || '';
-    const doc = new PDFDocument({ size: 'A4', margins: { top: 51, bottom: 51, left: 57, right: 57 }, info: { Title: `Offer letter ${l.name}`, Author: cname } }), out = [];
+    const doc = new PDFDocument({ size: 'A4', margins: { top: 51, bottom: 51, left: 57, right: 57 }, info: { Title: `${l.type === 'Intern' ? 'Internship offer letter' : 'Offer letter'} ${l.name}`, Author: cname } }), out = [];
     doc.on('data', b => out.push(b)); doc.on('end', () => resolve(Buffer.concat(out))); doc.on('error', reject);
     doc.registerFont('R', path.join(FONT, 'DejaVuSans.ttf')); doc.registerFont('B', path.join(FONT, 'DejaVuSans-Bold.ttf'));
     const L = 57, W = doc.page.width - 114, size = 10.5, gap = 3;
-    // logo, as in the template: the two shapes and the BHAVE / TECHNOLOGIES word mark
-    doc.save().translate(L, 48);
-    doc.path('M0 2h24l-9 22H0z').fill(SKY);
-    doc.path('M15 24 24 2h12a11 11 0 0 1 7.5 19A12.5 12.5 0 0 1 35 46H2z').fill(NAVY);
-    doc.restore();
-    doc.font('B').fontSize(26).fillColor(NAVY).text('BHAVE', L + 68, 50, { characterSpacing: 8, lineBreak: false });
-    doc.font('B').fontSize(7.5).fillColor(SKY).text('TECHNOLOGIES', L + 69, 81, { characterSpacing: 6.4, lineBreak: false });
+    // logo: the company logo as on the printed letterhead (shared with the exit letters)
+    require('./letterhead').drawLogo(doc, L, 48, 36);
     // name and date
     let y = 128;
     doc.font('B').fontSize(size).fillColor('#111').text(l.name, L, y, { width: W / 2 });
@@ -51,14 +46,33 @@ function offerPdf(l) {
       }
       doc.moveDown(0.6);
     };
-    para(`Dear ${l.name.trim().split(/\s+/)[0]},`);
-    para(`We are pleased to extend to you an offer for the position of ${l.role} at ${cname}. We were impressed by your background and enthusiasm, and we believe you will make a valuable contribution to our team.`);
-    para('Here are the details of your employment:');
-    bullets([['Position', l.role], ['Department', l.department], ...(l.manager ? [['Reporting To', l.manager]] : []), ['Date of Joining', letterDate(l.joiningDate)], ['Location', l.location],
-      ['Annual Cost to Company (CTC)', `${money(l.ctc)} per annum`], ['Probation', `${l.probationMonths} months from your date of joining`],
-      ['Notice Period', `${l.noticeProbationDays} days during probation and ${l.noticeDays} days after confirmation`]]);
-    para('The detailed salary structure will be shared with you on joining. This offer is subject to the verification of your documents and satisfactory background checks.');
-    para(`During the course of your employment, you are expected to follow the policies, procedures, and code of conduct of the organization. A copy of our HR policies will be shared with you upon joining. To confirm your acceptance of this offer, please sign and return a copy of this letter${l.acceptBy ? ` by ${letterDate(l.acceptBy)}` : ''} along with the following photo copies of the documents by your joining date:`);
+    // three letters (decided 26 Dec 2026): full-time (annual CTC), part-time (monthly pay, hours a week), intern (3 or 6 months,
+    // monthly stipend, optional pay after confirmation; evaluated at the end, no guarantee; 7 days' notice)
+    const type = l.type || 'Full-time', first = l.name.trim().split(/\s+/)[0], head = [['Position', l.role], ['Department', l.department], ...(l.manager ? [['Reporting To', l.manager]] : [])];
+    para(`Dear ${first},`);
+    if (type === 'Intern') {
+      const dur = `${l.months} Months`;
+      para(`We are pleased to extend to you an offer for the position of ${l.role} (Intern) at ${cname}. We were impressed by your background and enthusiasm, and we believe this internship will provide you with a valuable opportunity to gain practical experience in a professional environment.`);
+      para('Here are the details of your internship:');
+      bullets([...head, ['Duration', `${letterDate(l.joiningDate)} to ${letterDate(l.endDate)}`], ['Internship Duration', dur], ['Location', l.location],
+        ['Stipend', `${money(l.stipend)} per month during the internship`], ...(l.confirmedPay ? [['After Confirmation', `${money(l.confirmedPay)} per month, if you are confirmed at the end of the internship`]] : []),
+        ['Notice Period', '7 days by either side during the internship']]);
+      para(`Please note that the offer of employment will be evaluated after ${dur.toLowerCase()} and does not guarantee future employment at ${cname}. However, outstanding performance during the internship may be considered favourably for any future openings, subject to business requirements.`);
+    } else if (type === 'Part-time') {
+      para(`We are pleased to extend to you an offer for the part-time position of ${l.role} at ${cname}. We were impressed by your background and enthusiasm, and we believe you will make a valuable contribution to our team.`);
+      para('Here are the details of your employment:');
+      bullets([...head, ['Employment Type', 'Part-time'], ['Date of Joining', letterDate(l.joiningDate)], ['Location', l.location], ['Working Hours', `${l.hoursPerWeek} hours per week`],
+        ['Monthly Salary', `${money(l.monthlyPay)} per month`], ['Probation', `${l.probationMonths} months from your date of joining`], ['Notice Period', '15 days by either side']]);
+      para('Your working days and hours will be agreed with your reporting manager. This offer is subject to the verification of your documents and satisfactory background checks.');
+    } else {
+      para(`We are pleased to extend to you an offer for the position of ${l.role} at ${cname}. We were impressed by your background and enthusiasm, and we believe you will make a valuable contribution to our team.`);
+      para('Here are the details of your employment:');
+      bullets([...head, ['Date of Joining', letterDate(l.joiningDate)], ['Location', l.location],
+        ['Annual Cost to Company (CTC)', `${money(l.ctc)} per annum`], ['Probation', `${l.probationMonths} months from your date of joining`],
+        ['Notice Period', `${l.noticeProbationDays} days during probation and ${l.noticeDays} days after confirmation`]]);
+      para('The detailed salary structure will be shared with you on joining. This offer is subject to the verification of your documents and satisfactory background checks.');
+    }
+    para(`During the course of your ${type === 'Intern' ? 'internship' : 'employment'}, you are expected to follow the policies, procedures, and code of conduct of the organization. A copy of our HR policies will be shared with you upon joining. To confirm your acceptance of this offer, please sign and return a copy of this letter${l.acceptBy ? ` by ${letterDate(l.acceptBy)}` : ''} along with the following photo copies of the documents by your joining date:`);
     bullets([['', 'Copies of academic certificates (10th to Degree or Masters)'], ['', 'PAN Card and Aadhar Card'], ['', 'Passport-size photograph'], ['', 'Bank account details (Account Number, Bank Name, IFSC Code, Branch) – for record purposes only']]);
     para(`We are excited to have you onboard and look forward to your contribution to our team. Welcome to ${cname}.`);
     // sign-off and acceptance line, as in the template

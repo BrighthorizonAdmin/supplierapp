@@ -16,30 +16,33 @@ const YES_NO = [['yes', 'Yes'], ['no', 'No']];
 export const HOL_DESC = { 'Republic Day': 'National holiday. All offices closed.', Holi: 'Festival of colours.', Ugadi: 'Telugu and Kannada New Year.', 'Independence Day': 'National holiday. All offices closed.', 'Ganesh Chaturthi': 'Offices closed; warehouse runs half day.', 'Gandhi Jayanti': 'National holiday.', Dussehra: 'Offices closed.', 'Diwali (observed)': 'Offices closed. Support runs a skeleton shift.', 'Guru Nanak Jayanti': 'Optional. Apply as Optional holiday leave.', Christmas: 'Offices closed.' };
 const depts = () => { const m = getDB().masters; return m && m.departments && m.departments.length ? m.departments : DEPTS; };
 
-// Add or edit a holiday in one state's list. A new national holiday can go to every state's list at once.
+// Add or edit a holiday in one state's list. A new holiday can go to every state's list at once ("All states"); choosing
+// National picks All states, which can still be changed to one state.
 export function HolidayModal({ id, state }) {
   const db = getDB(), h = db.holidays.find(x => x.id === id) || {};
   const states = db.holStates.length ? db.holStates : db.states;
+  const ALL = '__all', allLabel = `All states (${states.length}) · every office`;
   const [st, setSt] = useState(h.state || (state && state !== 'All' ? state : states[0])), [offs, setOffs] = useState(h.offices || []);
-  const branches = db.offices.filter(o => o.active && o.state === st).map(o => o.name);
+  const everywhere = !id && st === ALL;
+  const branches = everywhere ? [] : db.offices.filter(o => o.active && o.state === st).map(o => o.name);
+  const onType = ev => { if (!id && ev.target.value === 'National') { const el = document.getElementById('m-st'); if (el) el.value = ALL; setSt(ALL); setOffs([]); } };
   const tick = (o, on) => setOffs(x => (on ? [...x, o] : x.filter(y => y !== o)));
   const onSubmit = d => {
     const body = { name: d.name, date: d.date, type: d.type, department: d.dept, description: d.desc, offices: offs.filter(o => branches.includes(o)) };
     if (id) return submit(() => holidaysApi.update(id, { ...body, state: d.st }), { reload: ['schedule'] });
-    return submit(() => holidaysApi.create({ ...body, state: d.st, allStates: d.type === 'National' && d.all === 'yes', notify: d.notify === 'yes' }), { reload: ['schedule'] });
+    return submit(() => holidaysApi.create({ ...body, ...(d.st === ALL ? { state: states[0], allStates: true, offices: [] } : { state: d.st }), notify: d.notify === 'yes' }), { reload: ['schedule'] });
   };
   return (
     <Modal title={id ? 'Edit holiday' : 'Add holiday'} sub="Each office follows the holiday list of its state. Tick offices for a holiday that only they have." submit={id ? 'Save holiday' : 'Add holiday'} onSubmit={onSubmit}>
       <FieldGrid>
         <Field name="name" label="Holiday name" req span value={h.name} />
         <Field name="date" label="Date" type="date" req value={h.date || TODAY} />
-        <Field name="type" label="Type" type="select" options={['National', 'State', 'Festival', 'Optional']} value={h.type || 'Festival'} />
-        <Field name="st" label="State list" type="select" options={states} value={st} hint="Offices in this state follow it" onChange={ev => { setSt(ev.target.value); setOffs([]); }} />
-        {id ? null : <Field name="all" label="For a national holiday" type="select" options={[['yes', 'Add it to every state list'], ['no', 'Only this state']]} hint="Ignored for state, festival and optional holidays" />}
+        <Field name="type" label="Type" type="select" options={['National', 'State', 'Festival', 'Optional']} value={h.type || 'Festival'} onChange={onType} />
+        <Field name="st" label="State list" type="select" options={id ? states : [[ALL, allLabel], ...states]} value={st} hint={everywhere ? `Added to the ${states.join(' and ')} lists` : 'Offices in this state follow it'} onChange={ev => { setSt(ev.target.value); setOffs([]); }} />
         <Field name="dept" label="Department" type="select" options={['All departments', ...depts()]} value={h.dept || 'All departments'} />
-        <fieldset className="sm:col-span-2" data-hol-offices=""><legend className="text-[12px] font-medium mb-1">Only for these offices</legend>
+        {everywhere ? null : <fieldset className="sm:col-span-2" data-hol-offices=""><legend className="text-[12px] font-medium mb-1">Only for these offices</legend>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-[12.5px]">{branches.map(o => <label key={o} className="inline-flex items-center gap-1.5"><input type="checkbox" checked={offs.includes(o)} onChange={ev => tick(o, ev.target.checked)} aria-label={`Only for ${o}`} />{o}</label>)}</div>
-          <p className="text-[11px] text-muted mt-1">{offs.length ? `A holiday only in ${offs.join(', ')}.` : `Nothing ticked: every office in ${st}.`}</p></fieldset>
+          <p className="text-[11px] text-muted mt-1">{offs.length ? `A holiday only in ${offs.join(', ')}.` : `Nothing ticked: every office in ${st}.`}</p></fieldset>}
         <Field name="desc" label="Description" type="textarea" span value={h.desc || HOL_DESC[h.name] || ''} ph="e.g. Offices closed; support runs a skeleton shift" />
         {id ? null : <Field name="notify" label="Notify employees" type="select" options={YES_NO} value="yes" hint="By email, to everyone the holiday applies to" />}
       </FieldGrid>

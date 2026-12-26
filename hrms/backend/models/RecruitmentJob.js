@@ -13,6 +13,8 @@ const schema = new mongoose.Schema(
     location: { type: String, required: true, trim: true, maxlength: 80 },
     openings: { type: Number, required: true, min: 0, max: 500 },
     band: { type: String, trim: true, maxlength: 40, default: '' },
+    // decided 26 Dec 2026: the kind of employment the opening is for; its offers (and letters) follow it
+    employmentType: { type: String, enum: ['Full-time', 'Part-time', 'Intern'], default: 'Full-time' },
     hiringManager: { type: mongoose.Schema.Types.ObjectId, ref: 'Employee', required: true, index: true },
     status: { type: String, enum: JOB_STATUSES, required: true, index: true },
     postedOn: String, // YYYY-MM-DD when it went live

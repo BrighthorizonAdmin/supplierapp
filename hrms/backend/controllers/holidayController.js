@@ -139,13 +139,14 @@ async function notifyHoliday(req, h) {
 }
 const notifyText = r => r.sent ? `${r.sent} people emailed${r.skipped ? `; ${r.skipped} could not be emailed (${r.reason})` : ''}` : r.recipients ? `Nobody was emailed: ${r.reason}. ${r.recipients} people would have been notified.` : 'Nobody to notify: no active employee with an email address in this list.';
 
-/** POST /api/holidays (HR, Admin) { name, date, type, state, allStates?, department?, description?, notify? } */
+/** POST /api/holidays (HR, Admin) { name, date, type, state, allStates?, department?, description?, notify? } – allStates: true adds it
+ *  to every state's list (any type: "All states" in the form), each copy for every office of that state */
 exports.create = async (req, res) => {
   const b = req.body || {};
   const { v, errs } = await readHoliday(req, b, false);
-  const all = v.type === 'National' && (b.allStates === true || b.allStates === 'true');
+  const all = b.allStates === true || b.allStates === 'true';
   if (errs.length && !(all && errs.length === 1 && errs[0][0] === 'state')) return T.bad(res, errs);
-  if (all && Array.isArray(b.offices) && b.offices.length) return T.bad(res, [['offices', 'A national holiday for every state cannot be limited to some offices']]);
+  if (all && Array.isArray(b.offices) && b.offices.length) return T.bad(res, [['offices', 'A holiday for every state is for every office; choose one state to limit it to some offices']]);
   const targets = all ? await listStates() : [v.state];
   if (!targets.length) return T.fail(res, 409, 'There is no office with a state yet. Add an office first.');
   const lk = await lockedDate([v.date]); if (lk) return T.fail(res, 409, lk);

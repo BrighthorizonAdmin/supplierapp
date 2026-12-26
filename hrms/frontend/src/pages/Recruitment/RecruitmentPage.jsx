@@ -191,16 +191,17 @@ function OffersTab({ offers, ready }) {
 
 // Job posts: the text to share for each opening, and opening or closing the post
 const CHANNELS = ['Careers page', 'LinkedIn', 'Naukri', 'Indeed', 'Referral', 'Campus'];
-const postText = j => [`We're hiring: ${j.title}`, `${j.dep} · ${j.loc}`, `${j.open} opening${j.open === 1 ? '' : 's'}`, ...(j.desc ? ['', j.desc] : []), '', j.onCareers ? `Apply online: ${location.origin}${location.pathname}#/careers` : 'Interested? Send your resume to our HR team with the role in the subject line.'].join('\n');
+// the company's public careers page (the website); VITE_CAREERS_URL can point elsewhere, e.g. for a test site
+const CAREERS_URL = import.meta.env.VITE_CAREERS_URL || 'https://buvvas.com/career';
+const postText = j => [`We're hiring: ${j.title}`, `${j.dep} · ${j.loc}`, `${j.open} opening${j.open === 1 ? '' : 's'}`, ...(j.desc ? ['', j.desc] : []), '', j.onCareers ? `Apply online: ${CAREERS_URL}` : 'Interested? Send your resume to our HR team with the role in the subject line.'].join('\n');
 function JobPostsTab({ jobs }) {
   const copy = j => navigator.clipboard.writeText(postText(j)).then(() => toast('Job post copied')).catch(() => toast('Could not copy: select the text and copy it'));
   const setStatus = (j, status) => act(() => recruitmentApi.updateJob(j.id, { status }), { reload: ['recruitment'] });
   const setPost = (j, body) => act(() => recruitmentApi.updatePost(j.id, body), { reload: ['recruitment'] });
   // HR-096: the careers page is published here; other channels are recorded with their date and link
   const toggleCareers = j => setPost(j, { published: !(j.post.channels || []).includes('Careers page') });
-  const careers = `${location.origin}${location.pathname}#/careers`;
   const head = <div className="flex flex-wrap items-center gap-2 mb-3 rounded-[10px] t-info p-3 text-[12.5px]"><Icon name="globe" className="w-4 h-4" /><span className="flex-1">Open roles show on the public careers page, where people can apply without signing in.</span>
-    <Button kind="s !h-7" icon="copy" onClick={() => navigator.clipboard.writeText(careers).then(() => toast('Careers page link copied'))}>Copy link</Button><a className="btn btn-s !h-7" href="#/careers" target="_blank" rel="noopener"><Icon name="external-link" />Open careers page</a></div>;
+    <Button kind="s !h-7" icon="copy" onClick={() => navigator.clipboard.writeText(CAREERS_URL).then(() => toast('Careers page link copied'))}>Copy link</Button><a className="btn btn-s !h-7" href={CAREERS_URL} target="_blank" rel="noopener"><Icon name="external-link" />Open careers page</a></div>;
   return jobs.length ? <>{head}<div className="grid md:grid-cols-2 xl:grid-cols-3 gap-3">{jobs.map(j => (
     <Card key={j.id} title={j.title} sub={`${j.dep} · ${j.loc}`} action={<Pill tone={j.status === 'Open' ? 'good' : j.status === 'On hold' ? 'warn' : 'neu'}>{j.status}</Pill>}>
       <pre className="whitespace-pre-wrap font-body text-[12.5px] rounded-[10px] bg-[rgb(var(--fill))] p-3" data-post={j.id}>{postText(j)}</pre>

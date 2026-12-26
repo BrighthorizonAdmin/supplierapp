@@ -39,7 +39,7 @@ try { require('./utils/fieldCrypto').assertKey(); } catch (err) {
 app.disable('x-powered-by');
 // Employee records (family rows, photo) need more room than the login requests
 const jsonSmall = express.json({ limit: '10kb' }), jsonLarge = express.json({ limit: '200kb' });
-app.use((req, res, next) => (req.path.startsWith('/api/employees') || req.path === '/api/biometric/push' ? jsonLarge : jsonSmall)(req, res, next)); // HR-048: a device may send up to 1000 punches
+app.use((req, res, next) => (req.path.startsWith('/api/employees') || req.path === '/api/biometric/push' || req.path.startsWith('/api/letter-templates') || req.path === '/api/payroll/settings/logo' ? jsonLarge : jsonSmall)(req, res, next)); // HR-048: a device may send up to 1000 punches
 app.use(cookieParser());
 
 // CORS is only needed when the React app calls the API from another origin.
@@ -67,6 +67,7 @@ app.use('/api/document-requests', employeeRoutes.documentRequests);
 app.use('/api/policies', employeeRoutes.policies);
 app.use('/api/corrections', employeeRoutes.corrections);
 app.use('/api/exits', employeeRoutes.exits);
+app.use('/api/letter-templates', employeeRoutes.letterTemplates); // exit document templates (Documents › Templates)
 app.use('/api/manager', managerRoutes.manager);
 app.use('/api/me', managerRoutes.self); // HR-013: My workspace in one call
 app.use('/api/leaves', managerRoutes.leaves);

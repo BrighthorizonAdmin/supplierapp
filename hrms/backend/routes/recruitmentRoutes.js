@@ -44,7 +44,8 @@ recruitment.post('/candidates/:candId/interviews', HR, a(R.scheduleInterview));
 recruitment.post('/candidates/:candId/offer', HR, a(R.makeOffer));
 recruitment.post('/candidates/:candId/offer/decline', HR, a(R.declineOffer));
 recruitment.post('/candidates/:candId/offer/accept', HR, a(R.acceptOffer));
-recruitment.post('/candidates/:candId/offer/link', HR, a(R.offerLink));        // new candidate accept link (HR-105)
+recruitment.post('/candidates/:candId/offer/link', HR, a(R.offerLink));
+recruitment.post('/candidates/:candId/offer/email', HR, a(R.emailOffer));      // email the candidate the offer letter and a fresh link        // new candidate accept link (HR-105)
 recruitment.put('/candidates/:candId/offer', HR, a(R.reviseOffer));                 // HR-105: revise an open offer (new link)
 recruitment.get('/candidates/:candId/offer/letter.pdf', HR, a(R.offerLetterPdf));   // HR-105: offer letter PDF
 recruitment.post('/interviews/:interviewId/feedback', a(R.feedback));

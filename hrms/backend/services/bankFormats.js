@@ -3,7 +3,6 @@
  *
  * Where each format comes from (read 12 Dec 2026):
  *   icici-pab-sal  ICICI Bank "File Format for Bulk upload in CIB" (PDF, v3.3) and the bank's own Converter_pab_sal.xlsx
- *   pnb-neft       PNB "User Guide for Corporate Internet Banking Users", section 10 C
  *   union-txt/csv  Union Bank of India "NEFT/RTGS File Upload in TEXT Format" and "BULK NEFT/RTGS UPLOAD IN CSV FORMAT"
  * A published format is still NOT VALIDATED until the bank has accepted a test upload and Admin records it: banks change formats
  * and set up customers differently. Banks without a public layout are listed in NEEDS_SPEC and cannot produce a file. Never guess
@@ -38,13 +37,6 @@ const BUILT_IN = [
     ownAccount: { rx: /^\d{12}$/, text: 'ICICI account numbers are 12 digits' }, plainText: true, maxRows: 4997,
     setup: { debitAccount: { rx: /^\d{12}$/, hint: '12 digits' }, corporateId: { rx: /^[A-Za-z0-9_.-]{1,40}$/, hint: 'Corporate ID for Corporate Internet Banking' } },
     notes: ['Use the payment date shown; the bank refuses a past date.'],
-  },
-  {
-    key: 'pnb-neft', bank: 'Punjab National Bank', name: 'Bulk NEFT / RTGS / PNB transfer', ifscPrefix: 'PUNB', layout: 'delimited', delimiter: ',', lineEnd: '', ext: 'txt', codes: { own: 'PMT', other: 'NFT' },
-    source: { title: 'PNB: User Guide for Corporate Internet Banking Users, section 10 C', url: 'https://pnb.bank.in/downloadprocess.aspx?fid=KG85ufBOuSiBP5F4cmJ2vw%3D%3D', dated: 'Jan 2023' },
-    header: [], own: null, other: [f('mode'), f('debitAccount'), f('amount'), t('INR'), f('account'), f('ifsc'), f('remark')], plainText: true,
-    setup: { debitAccount: { rx: /^\d{9,18}$/, hint: 'PNB account number' } },
-    notes: ['Every employee must first be added as a beneficiary in PNB Corporate Internet Banking.', 'The guide does not state field lengths or a limit on lines: ask the bank.'],
   },
   {
     key: 'union-txt', bank: 'Union Bank of India', name: 'Bulk NEFT (text file)', ifscPrefix: 'UBIN', layout: 'delimited', delimiter: '|', lineEnd: '', ext: 'txt', codes: { own: 'NEFT', other: 'NEFT' },

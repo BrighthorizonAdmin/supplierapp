@@ -188,11 +188,15 @@ exports.myCorrections = async (req, res) => {
   ok(res, { items: items.map(c => ({ id: c.requestId, date: c.date, type: c.type, checkIn: c.checkIn || '', checkOut: c.checkOut || '', reason: c.reason, raisedBy: c.raisedBy, status: c.status, managerComment: c.managerDecision && c.managerDecision.comment || '' })) });
 };
 
+// nobody applies or rejects their own correction: another HR or Admin user does
+const OWN_CORR = 'This is your own attendance correction, so another HR or Admin user decides it.';
+
 /** POST /api/attendance/corrections/:requestId/apply – HR/Admin: write a manager-approved correction to the attendance record */
 exports.applyCorrection = async (req, res) => {
   const m = await T.me(req, res); if (!m) return;
   const c = await AttendanceCorrection.findOne({ requestId: String(req.params.requestId || '').toUpperCase() });
   if (!c) return T.fail(res, 404, 'Correction request not found');
+  if (m._id.equals(c.employee)) return T.fail(res, 403, OWN_CORR);
   const emp = await Employee.findById(c.employee, 'name reportingManager shift').lean();
   // attendance of a month locked for payroll cannot change any more
   const locked = await lockReason(c.date, T.today()); if (locked) return T.fail(res, 409, `${locked} Raise it with HR as an arrears adjustment instead.`);
@@ -220,8 +224,9 @@ exports.hrRejectCorrection = async (req, res) => {
   const m = await T.me(req, res); if (!m) return;
   const comment = T.clean(req.body.comment, 1000);
   if (comment.length < 3) return T.bad(res, [['comment', 'Give a reason for rejecting']]);
+  if (await AttendanceCorrection.exists({ requestId: String(req.params.requestId || '').toUpperCase(), employee: m._id })) return T.fail(res, 403, OWN_CORR);
   const by = await S.actorName(req);
-  const c = await AttendanceCorrection.findOneAndUpdate({ requestId: String(req.params.requestId || '').toUpperCase(), status: { $in: ['Pending', 'Manager approved'] }, 'managerDecision.by': { $ne: req.user._id } }, { $set: { status: 'Rejected', hrDecision: { by: req.user._id, byName: by, at: new Date(), comment } }, $push: { history: { by, action: 'Rejected by HR' } } }, { new: true });
+  const c = await AttendanceCorrection.findOneAndUpdate({ requestId: String(req.params.requestId || '').toUpperCase(), employee: { $ne: m._id }, status: { $in: ['Pending', 'Manager approved'] }, 'managerDecision.by': { $ne: req.user._id } }, { $set: { status: 'Rejected', hrDecision: { by: req.user._id, byName: by, at: new Date(), comment } }, $push: { history: { by, action: 'Rejected by HR' } } }, { new: true });
   if (!c) return (await AttendanceCorrection.exists({ requestId: String(req.params.requestId || '').toUpperCase(), status: 'Manager approved', 'managerDecision.by': req.user._id }))
     ? T.fail(res, 409, 'You took the manager\'s step on this request as delegate, so another HR or Admin user decides it.') : T.fail(res, 404, 'No open correction with that ID.');
   await S.audit(req, 'Attendance', `Rejected an attendance correction for ${c.date}`, c.requestId);

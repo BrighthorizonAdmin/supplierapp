@@ -42,11 +42,14 @@ const schema = new mongoose.Schema(
     lopBasis: { type: String, enum: ['Days in month', 'Working days', '26 days'], default: 'Days in month' },
     // HR-091 / HR-082: printed on payslips (Admin keeps them current); GSTIN, PAN and TAN start empty until Admin confirms them
     company: {
-      name: { type: String, trim: true, maxlength: 120, default: 'Buvvas One' }, city: { type: String, trim: true, maxlength: 80, default: 'Hyderabad, Telangana' },
+      name: { type: String, trim: true, maxlength: 120, default: 'BUVVAS' }, city: { type: String, trim: true, maxlength: 80, default: 'Hyderabad, Telangana' },
       address: { type: String, trim: true, maxlength: 300, default: '' }, gstin: { type: String, trim: true, uppercase: true, maxlength: 15, default: '' },
       pan: { type: String, trim: true, uppercase: true, maxlength: 10, default: '' }, tan: { type: String, trim: true, uppercase: true, maxlength: 10, default: '' },
       // HR-085: the person responsible for deducting tax, who signs Form 16 / Form 130 (set by Admin; empty until the company names them)
       signatoryName: { type: String, trim: true, maxlength: 100, default: '' }, signatoryDesignation: { type: String, trim: true, maxlength: 100, default: '' }, signatoryPlace: { type: String, trim: true, maxlength: 80, default: '' },
+      // letterhead footer (experience / relieving letters, F&F statement) and the logo printed on them (Admin; PNG or JPG)
+      phone: { type: String, trim: true, maxlength: 30, default: '' }, email: { type: String, trim: true, lowercase: true, maxlength: 120, default: '' },
+      logo: { data: Buffer, type: { type: String }, name: String, at: Date, by: String },
     },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updatedByName: String,

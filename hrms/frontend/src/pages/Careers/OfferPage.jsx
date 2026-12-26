@@ -26,7 +26,11 @@ export default function OfferPage() {
           <div className="text-[12px] font-semibold uppercase tracking-[.08em] text-acc">{o.company}</div>
           <h1 className="font-display text-[22px] font-semibold mt-1">Offer of employment</h1>
           <p className="text-[13.5px] mt-4">Dear {o.name},</p>
-          <p className="text-[13.5px] mt-2">We are pleased to offer you the position of <b>{o.role}</b> in our {o.department} team at {o.location}, with an annual cost to company of <b>{inr(o.ctc)}</b>, joining on <b>{fmt(o.joiningDate)}</b>.</p>
+          {o.type === 'Intern'
+            ? <p className="text-[13.5px] mt-2">We are pleased to offer you a <b>{o.months}-month internship</b> as <b>{o.role}</b> in our {o.department} team at {o.location}, from <b>{fmt(o.joiningDate)}</b> to <b>{fmt(o.endDate)}</b>, with a stipend of <b>{inr(o.stipend)} per month</b>{o.confirmedPay ? <> and <b>{inr(o.confirmedPay)} per month</b> if you are confirmed afterwards</> : null}.</p>
+            : o.type === 'Part-time'
+              ? <p className="text-[13.5px] mt-2">We are pleased to offer you the part-time position of <b>{o.role}</b> in our {o.department} team at {o.location}, <b>{o.hoursPerWeek} hours a week</b> for <b>{inr(o.monthlyPay)} per month</b>, joining on <b>{fmt(o.joiningDate)}</b>.</p>
+              : <p className="text-[13.5px] mt-2">We are pleased to offer you the position of <b>{o.role}</b> in our {o.department} team at {o.location}, with an annual cost to company of <b>{inr(o.ctc)}</b>, joining on <b>{fmt(o.joiningDate)}</b>.</p>}
           <p className="text-[13.5px] mt-2">The full terms are in your offer letter (<button type="button" data-offer-letter className="text-acc underline" onClick={() => publicOffersApi.letter(token).then(r => saveResponse(r, 'Offer-letter.pdf')).catch(err => setMsg({ bad: errorText(err) }))}>download the PDF</button>). Please confirm your decision below{o.status === 'Sent' && o.expires ? ` by ${fmt(o.expires)}` : ''}.</p>
           <div className="mt-5 rounded-[10px] bg-[rgb(var(--fill))] p-3 text-[13px]" data-offer-status={o.status}>Status: <b>{o.status === 'Sent' ? 'Waiting for your answer' : o.status}</b></div>
           {msg ? <p className={`mt-3 text-[13px] ${msg.ok ? 'x-good' : 'x-bad'}`} role="status">{msg.ok || msg.bad}</p> : null}

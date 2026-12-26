@@ -12,7 +12,7 @@ import { reload } from '../../store/sync.js';
 import { errorText, serverPending, PENDING_TEXT } from '../../api/client.js';
 import { empByName, isHR } from '../../utils/hr.js';
 import { recruitmentApi } from '../../api/services.js';
-import { submit } from '../../utils/act.js';
+import { act, submit } from '../../utils/act.js';
 import { DEPTS, LOCS, TODAY } from '../../data/constants.js';
 import { addDays, dowOf, fmt12, fmtD, fmtDY, inr } from '../../utils/format.js';
 import { closeModal, openModal, setUiKey, toast } from '../../utils/ui.js';
@@ -27,7 +27,7 @@ const idOf = name => (getDB().emp.find(e => e.name === name) || {}).id;
 export function JobModal({ id }) {
   const j = getDB().jobs.find(x => x.id === id) || {};
   const onSubmit = d => {
-    const body = { title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, band: d.band, hiringManager: d.mgr, status: d.status, description: d.desc || '', ...(d.moreWhy ? { openingsReason: d.moreWhy } : {}) };
+    const body = { title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, employmentType: d.etype, band: d.band, hiringManager: d.mgr, status: d.status, description: d.desc || '', ...(d.moreWhy ? { openingsReason: d.moreWhy } : {}) };
     return submit(() => (id ? recruitmentApi.updateJob(id, body) : recruitmentApi.createJob(body)), { reload: ['recruitment'] });
   };
   return (
@@ -37,6 +37,7 @@ export function JobModal({ id }) {
         <Field name="dep" label="Department" type="select" options={depts()} value={j.dep || 'Sales'} />
         <Field name="loc" label="Location" type="select" options={offices()} value={j.loc} />
         <Field name="open" label="Openings" type="number" req min={id ? 0 : 1} value={j.open ?? 1} hint={j.openChange ? `An increase to ${j.openChange.to} is waiting for Admin` : 'More than approved needs Admin approval'} />
+        <Field name="etype" label="Employment type" type="select" options={OFFER_TYPES} value={j.etype || 'Full-time'} hint="New offers follow it; offers already sent keep theirs" />
         <Field name="band" label="Salary band" value={j.band} ph="e.g. ₹3–6 L" />
         <Field name="mgr" label="Hiring manager" type="select" options={people()} value={j.mgrId || idOf(getUser().name)} />
         <Field name="status" label="Status" type="select" options={id ? ['Open', 'On hold', 'Filled', 'Closed'] : ['Open', 'On hold']} value={j.status || 'Open'} />
@@ -59,7 +60,7 @@ export function CandidateModal() {
   return (
     <Modal title="Add candidate" submit="Add candidate" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="job" label="Opening" type="select" req span options={recJobs().filter(j => j.status === 'Open').map(j => [j.id, `${j.title} · ${j.loc}`])} />
+        <Field name="job" label="Opening" type="select" req span options={recJobs().filter(j => j.status === 'Open').map(j => [j.id, `${j.title} · ${j.loc} · ${j.etype || 'Full-time'}`])} hint="The offer follows the opening's employment type" />
         <Field name="name" label="Full name" req />
         <Field name="phone" label="Phone" type="tel" req ph="+91 " />
         <Field name="email" label="Email" type="email" />
@@ -113,7 +114,7 @@ export function useCandidate(id) {
           </div></li>)}</ul>
           : <p className="text-[12.5px] text-muted py-2">No interviews yet.</p>}
       </div>
-      {x.offer ? <div className="mt-4"><SecLabel>Offer</SecLabel><div className="rounded-[10px] bg-[rgb(var(--fill))] p-3 flex flex-wrap items-center gap-4 text-[12.5px]"><span>CTC <b className="font-semibold num">{inr(x.offer.ctc)}</b></span><span>Joining <b className="font-semibold">{fmtDY(x.offer.doj)}</b></span><Pill tone={x.offer.status === 'Accepted' ? 'good' : x.offer.status === 'Declined' ? 'bad' : 'warn'}>{x.offer.status}</Pill><span className="flex-1" /><Button kind="s !h-7" icon="file-down" onClick={() => offerLetter(x.id)}>Offer letter</Button></div></div> : null}
+      {x.offer ? <div className="mt-4"><SecLabel>Offer</SecLabel><div className="rounded-[10px] bg-[rgb(var(--fill))] p-3 flex flex-wrap items-center gap-4 text-[12.5px]">{x.offer.type && x.offer.type !== 'Full-time' ? <span><b className="font-semibold">{x.offer.terms}</b></span> : <span>CTC <b className="font-semibold num">{inr(x.offer.ctc)}</b></span>}<span>{x.offer.type === 'Intern' ? 'Starts' : 'Joining'} <b className="font-semibold">{fmtDY(x.offer.doj)}</b></span><Pill tone={x.offer.status === 'Accepted' ? 'good' : x.offer.status === 'Declined' ? 'bad' : 'warn'}>{x.offer.status}</Pill><span className="flex-1" /><Button kind="s !h-7" icon="file-down" onClick={() => offerLetter(x.id)}>Offer letter</Button>{x.offer.status === 'Sent' && x.stage === 'Offer' ? <Button kind="s !h-7" icon="mail" title={x.email ? `Email the offer letter and a new accept link to ${x.email}` : 'Add the candidate\'s email first'} disabled={!x.email} onClick={() => { if (window.confirm(`Email the offer to ${x.email}? It includes the offer letter and a new accept link; earlier links stop working.`)) act(() => recruitmentApi.emailOffer(x.id), { reload: ['recruitment'] }); }}>Email offer</Button> : null}</div></div> : null}
       <CandNotes x={x} />
       {x.stages && x.stages.length ? <div className="mt-5" data-cand-stages><SecLabel>Stage history</SecLabel><ol className="flex flex-col gap-1.5">{x.stages.map((g, i) => (
         <li key={i} className="flex gap-3 text-[12.5px]"><span className="mt-1.5 w-2 h-2 rounded-full bg-acc shrink-0" /><div className="flex-1"><b className="font-semibold">{g.from ? `${g.from} → ${g.to}` : g.to}</b></div><div className="text-[11px] text-muted">{g.at ? fmtDY(String(g.at).slice(0, 10)) : g.on ? fmtDY(g.on) : ''}{g.by ? ' · ' + g.by : ''}</div></li>
@@ -229,14 +230,33 @@ export function FeedbackModal({ id, i }) {
   );
 }
 
+// the offer's type and pay (decided 26 Dec 2026): full-time = annual CTC; part-time = monthly salary and hours a week;
+// intern = 3 or 6 months, monthly stipend and an optional monthly pay after confirmation. The letter follows the type.
+const OFFER_TYPES = ['Full-time', 'Part-time', 'Intern'];
+const termsBody = d => ({ type: d.otype, joiningDate: d.doj, ...(d.otype === 'Intern' ? { months: +d.months, stipend: +d.stipend, confirmedPay: d.confirmedPay === '' ? 0 : +d.confirmedPay } : d.otype === 'Part-time' ? { monthlyPay: +d.monthlyPay, hoursPerWeek: +d.hoursPerWeek } : { ctc: +d.ctc }) });
+function OfferTerms({ type = 'Full-time', from, o = {}, ctc, doj }) {
+  return <>
+    <input type="hidden" name="otype" value={type} />
+    <div className="sm:col-span-2 text-[12.5px]" data-offer-type={type}><span className="text-muted">Employment type: </span><b className="font-semibold">{type}</b><span className="text-muted"> ({from})</span></div>
+    <Field name="doj" label={type === 'Intern' ? 'Internship starts on' : 'Joining date'} type="date" req value={doj} />
+    {type === 'Intern' ? <>
+      <Field name="months" label="Internship length" type="select" options={[['3', '3 months'], ['6', '6 months']]} value={String(o.months || 3)} />
+      <Field name="stipend" label="Stipend per month (₹)" type="number" req min={1} step={1} value={o.stipend || ''} />
+      <Field name="confirmedPay" label="Pay per month after confirmation (₹)" type="number" min={0} step={1} value={o.confirmedPay || ''} hint="Optional: stated in the letter if filled" />
+    </> : type === 'Part-time' ? <>
+      <Field name="monthlyPay" label="Salary per month (₹)" type="number" req min={1} step={1} value={o.monthlyPay || ''} />
+      <Field name="hoursPerWeek" label="Hours per week" type="number" req min={1} max={40} step={1} value={o.hoursPerWeek || 20} />
+    </> : <Field name="ctc" label="Annual CTC (₹)" type="number" req min={0} step={10000} value={ctc} />}
+  </>;
+}
+
 export function OfferModal({ id }) {
   const x = getDB().cands.find(z => z.id === id);
-  const onSubmit = d => submit(() => recruitmentApi.makeOffer(id, { ctc: +d.ctc, joiningDate: d.doj }), { reload: ['recruitment'] });
+  const onSubmit = d => submit(() => recruitmentApi.makeOffer(id, termsBody(d)), { reload: ['recruitment'] });
   return (
-    <Modal title="Make an offer" sub="The offer letter is generated from these details. Only HR and Admin see the CTC." submit="Send offer" onSubmit={onSubmit}>
+    <Modal title="Make an offer" sub="The offer letter follows the opening's employment type. Only HR and Admin see the pay." submit="Send offer" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="ctc" label="Annual CTC (₹)" type="number" req min={0} step={10000} value={x.ctc} />
-        <Field name="doj" label="Joining date" type="date" req value={addDays(TODAY, 14)} />
+        <OfferTerms type={(recJobs().find(j => j.id === x.job) || {}).etype || 'Full-time'} from="from the opening" ctc={x.ctc} doj={addDays(TODAY, 14)} />
       </FieldGrid>
     </Modal>
   );
@@ -245,15 +265,14 @@ export function OfferModal({ id }) {
 // HR-105 (decided 17 Dec 2026): change an open offer; earlier terms are kept and a new accept link replaces the old one
 export function ReviseOfferModal({ id }) {
   const x = getDB().cands.find(z => z.id === id);
-  const onSubmit = d => submit(() => recruitmentApi.reviseOffer(id, { ctc: +d.ctc, joiningDate: d.doj, reason: d.reason.trim() }), { reload: ['recruitment'], ok: r => {
+  const onSubmit = d => submit(() => recruitmentApi.reviseOffer(id, { ...termsBody(d), reason: d.reason.trim() }), { reload: ['recruitment'], ok: r => {
     if (r && r.token) { const url = `${location.origin}${location.pathname}#/offer/${r.token}`; navigator.clipboard.writeText(url).catch(() => window.prompt('Copy the new accept link', url)); }
     return (r && r.message ? r.message + ' The new link is copied.' : 'Offer revised');
   } });
   return (
     <Modal title="Revise offer" sub="The earlier terms are kept on record. The old accept link stops working; share the new one." submit="Revise offer" onSubmit={onSubmit}>
       <FieldGrid>
-        <Field name="ctc" label="Annual CTC (₹)" type="number" req min={0} step={10000} value={x.offer.ctc} />
-        <Field name="doj" label="Joining date" type="date" req value={x.offer.doj < TODAY ? addDays(TODAY, 7) : x.offer.doj} />
+        <OfferTerms type={x.offer.type || 'Full-time'} from="as offered" o={x.offer} ctc={x.offer.ctc} doj={x.offer.doj < TODAY ? addDays(TODAY, 7) : x.offer.doj} />
         <Field name="reason" label="Why does it change?" req span />
       </FieldGrid>
     </Modal>
@@ -266,15 +285,16 @@ export function ReqModal() {
   // HR-094 (decided 17 Dec 2026): band required; a replacement names who has left or is leaving
   const db = getDB(), leaving = new Set((db.exits || []).filter(x => ['Pending approval', 'Serving notice', 'Completed'].includes(x.status)).map(x => x.name));
   const leavers = db.emp.filter(e => e.st === 'Exited' || leaving.has(e.name)).map(e => [e.id, `${e.name} (${e.id})`]);
-  const onSubmit = d => submit(() => recruitmentApi.raiseRequisition({ title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, kind: d.kind, band: d.band, hiringManager: d.mgr, justification: d.just, ...(d.kind === 'Replacement' ? { replaces: d.replaces } : {}) }), { reload: ['recruitment'] });
+  const onSubmit = d => submit(() => recruitmentApi.raiseRequisition({ title: d.title, department: d.dep, location: d.loc, openings: +d.open || 1, employmentType: d.etype, kind: d.kind, band: d.band, hiringManager: d.mgr, justification: d.just, ...(d.kind === 'Replacement' ? { replaces: d.replaces } : {}) }), { reload: ['recruitment'] });
   return (
     <Modal title="Raise a manpower requisition" sub="Admin approves it before the opening goes live." submit="Send for approval" onSubmit={onSubmit}>
       <FieldGrid>
         <Field name="title" label="Role" req span />
         <Field name="dep" label="Department" type="select" options={depts()} value={(empByName(me) || {}).dep || 'Sales'} />
         <Field name="loc" label="Location" type="select" options={offices()} value={(empByName(me) || {}).loc} />
+        <Field name="etype" label="Employment type" type="select" options={OFFER_TYPES} value="Full-time" hint="Offers and offer letters for this opening follow it" />
         <Field name="open" label="Openings" type="number" req min={1} value={1} />
-        <Field name="kind" label="Type" type="select" options={['New position', 'Replacement']} />
+        <Field name="kind" label="Requisition type" type="select" options={['New position', 'Replacement']} />
         <Field name="band" label="Salary band" req ph="e.g. ₹3–5 L" />
         <Field name="replaces" label="Replaces (for a replacement)" type="select" options={[['', '—'], ...leavers]} />
         <Field name="mgr" label="Hiring manager" type="select" options={people()} value={idOf(me)} />

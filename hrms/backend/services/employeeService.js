@@ -17,14 +17,18 @@ const DEFAULT_MASTERS = {
   shifts: [{ id: 'S1', name: 'General' }, { id: 'S2', name: 'Support morning' }, { id: 'S3', name: 'Support evening' }, { id: 'S4', name: 'Field sales' }, { id: 'S5', name: 'Warehouse' }],
 };
 
-/** The lists employee data is checked against. Offices and designations already used by employees stay valid. */
+/**
+ * The lists employee data is checked against. Offices and designations already used by employees stay valid, and the job title
+ * of every requisition Admin approved counts as a designation (decided 26 Dec 2026), so a new role's joiner can be created.
+ */
 async function getMasters() {
   let m = await HrMaster.findById('employees').lean();
   if (!m) m = (await HrMaster.findOneAndUpdate({ _id: 'employees' }, { $setOnInsert: DEFAULT_MASTERS }, { upsert: true, new: true })).toObject();
-  const [offices, designations] = await Promise.all([Employee.distinct('office'), Employee.distinct('designation')]);
+  const [offices, designations, roles] = await Promise.all([Employee.distinct('office'), Employee.distinct('designation'),
+    require('../models/RecruitmentJob').distinct('title', { status: { $nin: ['Pending approval', 'Rejected'] } })]);
   return {
     departments: m.departments || [],
-    designations: [...new Set([...(m.designations || []), ...designations])].filter(Boolean),
+    designations: [...new Set([...(m.designations || []), ...designations, ...roles.map(t => String(t || '').trim())])].filter(Boolean),
     offices: [...new Set([...(m.offices || []), ...offices])].filter(Boolean),
     shifts: m.shifts || [],
   };

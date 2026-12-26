@@ -489,8 +489,14 @@ exports.createLoan = async (req, res) => {
 
 /* ───────────── settings ───────────── */
 
+// the logo itself is served by GET /api/payroll/settings/logo; settings carry only whether there is one
+function companyOut(c) {
+  const o = c && c.toObject ? c.toObject() : { ...(c || {}) }, l = o.logo;
+  delete o.logo;
+  return { ...o, logo: l && l.data ? { type: l.type, name: l.name || '', at: l.at, by: l.by || '' } : null };
+}
 function settingsOut(s) {
-  return { structure: s.structure, pf: s.pf, pt: { slabs: Object.fromEntries(s.pt.slabs || []), verified: s.pt.verified }, overtime: s.overtime, esi: s.esi, gratuity: s.gratuity, company: s.company, absenceLop: s.absenceLop !== false, lopBasis: s.lopBasis, updatedBy: s.updatedByName || '', updatedAt: s.updatedAt, statutoryNotes: P.statutoryNotes(s) };
+  return { structure: s.structure, pf: s.pf, pt: { slabs: Object.fromEntries(s.pt.slabs || []), verified: s.pt.verified }, overtime: s.overtime, esi: s.esi, gratuity: s.gratuity, company: companyOut(s.company), absenceLop: s.absenceLop !== false, lopBasis: s.lopBasis, updatedBy: s.updatedByName || '', updatedAt: s.updatedAt, statutoryNotes: P.statutoryNotes(s) };
 }
 
 /** GET /api/payroll/settings (HR, Admin) */
@@ -502,12 +508,12 @@ const SET_LABEL = { 'structure.basicPct': 'Basic %', 'structure.hraPct': 'HRA %'
   'pt.verified': 'PT checked', 'overtime.enabled': 'Overtime on', 'overtime.multiplier': 'Overtime multiplier', 'overtime.base': 'Overtime base', 'overtime.daysDivisor': 'Overtime days divisor', 'overtime.hoursPerDay': 'Overtime hours a day', 'overtime.excludeGrades': 'Grades without overtime', 'overtime.verified': 'Overtime checked',
   'esi.enabled': 'ESI on', 'esi.employeeRatePct': 'ESI employee %', 'esi.employerRatePct': 'ESI employer %', 'esi.wageCeiling': 'ESI wage ceiling', 'esi.lowWagePerDay': 'ESI low daily wage', 'esi.verified': 'ESI checked',
   'gratuity.enabled': 'Gratuity on', 'gratuity.minYears': 'Gratuity minimum years', 'gratuity.daysPerYear': 'Gratuity days a year', 'gratuity.divisor': 'Gratuity divisor', 'gratuity.cap': 'Gratuity cap', 'gratuity.verified': 'Gratuity checked',
-  lopBasis: 'Loss of pay basis', absenceLop: 'Absences as loss of pay', 'company.name': 'Company name', 'company.city': 'City', 'company.address': 'Address', 'company.gstin': 'GSTIN', 'company.pan': 'PAN', 'company.tan': 'TAN', 'company.signatoryName': 'Form 16 signatory', 'company.signatoryDesignation': 'Signatory designation', 'company.signatoryPlace': 'Signatory place' };
+  lopBasis: 'Loss of pay basis', absenceLop: 'Absences as loss of pay', 'company.name': 'Company name', 'company.city': 'City', 'company.address': 'Address', 'company.gstin': 'GSTIN', 'company.pan': 'PAN', 'company.tan': 'TAN', 'company.signatoryName': 'Form 16 signatory', 'company.signatoryDesignation': 'Signatory designation', 'company.signatoryPlace': 'Signatory place', 'company.phone': 'Company phone', 'company.email': 'Company email' };
 const MONEY = /wageCeiling|conveyance|cap|lowWagePerDay/;
 const slabText = rows => (rows && rows.length ? rows.map(r => `${r.upTo === null ? 'above' : '≤' + inr(r.upTo)} ${inr(r.amount)}`).join('; ') : 'none');
 function settingsFlat(s) {
   const o = s.toObject ? s.toObject() : s, out = {};
-  for (const sec of ['structure', 'pf', 'overtime', 'esi', 'gratuity', 'company']) for (const [k, v] of Object.entries(o[sec] || {})) if (!['verifiedBy', 'verifiedAt'].includes(k)) out[`${sec}.${k}`] = Array.isArray(v) ? v.join(', ') : v;
+  for (const sec of ['structure', 'pf', 'overtime', 'esi', 'gratuity', 'company']) for (const [k, v] of Object.entries(o[sec] || {})) if (!['verifiedBy', 'verifiedAt', 'logo'].includes(k)) out[`${sec}.${k}`] = Array.isArray(v) ? v.join(', ') : v;
   out['pt.verified'] = o.pt && o.pt.verified; out.lopBasis = o.lopBasis; out.absenceLop = o.absenceLop !== false;
   const slabs = o.pt && o.pt.slabs ? (o.pt.slabs instanceof Map ? Object.fromEntries(o.pt.slabs) : o.pt.slabs) : {};
   for (const [st, rows] of Object.entries(slabs)) out[`pt.slabs.${st}`] = slabText(rows);
@@ -593,6 +599,8 @@ exports.updateSettings = async (req, res) => {
     const c = b.company, cl = (v, n) => T.clean(v, n);
     if (c.name !== undefined) { if (cl(c.name, 120).length < 2) errs.push(['company.name', 'Company name']); else s.company.name = cl(c.name, 120); }
     for (const [k, n] of [['city', 80], ['address', 300], ['signatoryName', 100], ['signatoryDesignation', 100], ['signatoryPlace', 80]]) if (c[k] !== undefined) s.company[k] = cl(c[k], n);
+    if (c.phone !== undefined) { const v = cl(c.phone, 30); if (v && !/^[+\d][\d ()-]{5,29}$/.test(v)) errs.push(['company.phone', 'Phone: digits, spaces, + ( ) and -']); else s.company.phone = v; }
+    if (c.email !== undefined) { const v = cl(c.email, 120).toLowerCase(); if (v && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) errs.push(['company.email', 'Email like hr@company.com']); else s.company.email = v; }
     if (c.gstin !== undefined) { const v = cl(c.gstin, 15).toUpperCase(); if (v && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v)) errs.push(['company.gstin', 'GSTIN is 15 characters, like 36ABCDE1234F1Z5']); else s.company.gstin = v; }
     if (c.pan !== undefined) { const v = cl(c.pan, 10).toUpperCase(); if (v && !/^[A-Z]{5}\d{4}[A-Z]$/.test(v)) errs.push(['company.pan', 'PAN is 10 characters, like ABCDE1234F']); else s.company.pan = v; }
     if (c.tan !== undefined) { const v = cl(c.tan, 10).toUpperCase(); if (v && !/^[A-Z]{4}\d{5}[A-Z]$/.test(v)) errs.push(['company.tan', 'TAN is 10 characters, like HYDA12345B']); else s.company.tan = v; }
@@ -650,4 +658,42 @@ exports.setPtExemption = async (req, res) => {
   await Employee.updateOne({ _id: emp._id }, b.exempt ? { $set: { ptExempt: { reason, by, at: new Date() } } } : { $unset: { ptExempt: 1 } });
   await S.audit(req, 'Payroll', b.exempt ? `Professional tax exception for ${emp.name}: ${reason}${was ? ` (was: ${was})` : ''}` : `Removed the professional tax exception of ${emp.name} (was: ${was})`, emp.employeeId);
   ok(res, { message: b.exempt ? `${emp.name}: no professional tax (${reason})` : `${emp.name}: professional tax deducted again` });
+};
+
+/* Company logo for the letterhead (experience / relieving letters, F&F statement). Admin uploads a PNG or JPG; without one the
+   letters use the company mark from the offer letter. Stored with the company settings; every change is audited. */
+const LOGO_MAX = 140 * 1024;
+const logoType = b => (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png' : b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : '');
+
+/** GET /api/payroll/settings/logo (HR, Admin) – the uploaded logo, or 404 */
+exports.getLogo = async (req, res) => {
+  const l = ((await P.getSettings()).company || {}).logo;
+  if (!l || !l.data || !l.data.length) return T.fail(res, 404, 'No logo uploaded; letters use the company mark.');
+  res.set({ 'Content-Type': l.type || 'image/png', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }).send(Buffer.from(l.data));
+};
+
+/** PUT /api/payroll/settings/logo (Admin) { data: base64 PNG/JPG (a data: URL is fine), name } */
+exports.setLogo = async (req, res) => {
+  const b = req.body || {}, raw = String(b.data || '').replace(/^data:image\/[a-z]+;base64,/i, '');
+  if (!raw || !/^[A-Za-z0-9+/=\s]+$/.test(raw)) return T.bad(res, [['data', 'Choose a PNG or JPG image']]);
+  const buf = Buffer.from(raw, 'base64'), type = logoType(buf);
+  if (!type) return T.bad(res, [['data', 'The logo must be a PNG or JPG image']]);
+  if (buf.length > LOGO_MAX) return T.bad(res, [['data', `The logo must be ${LOGO_MAX / 1024} KB or smaller`]]);
+  try { new (require('pdfkit'))().openImage(buf); } catch (e) { return T.bad(res, [['data', 'This image cannot be read; save it again as PNG or JPG']]); }
+  const s = await P.getSettings(), by = await S.actorName(req);
+  s.company.logo = { data: buf, type, name: T.clean(b.name, 120) || 'logo', at: new Date(), by };
+  s.updatedBy = req.user._id; s.updatedByName = by; s.markModified('company.logo');
+  await s.save();
+  await S.audit(req, 'Payroll', `Uploaded the company logo used on letters (${type.slice(6).toUpperCase()}, ${Math.round(buf.length / 1024)} KB)`, 'Settings');
+  ok(res, { message: 'Logo saved. New letters use it.', item: settingsOut(await P.getSettings()) });
+};
+
+/** DELETE /api/payroll/settings/logo (Admin) – letters go back to the company mark */
+exports.removeLogo = async (req, res) => {
+  const s = await P.getSettings();
+  if (!s.company.logo || !s.company.logo.data) return ok(res, { message: 'No logo to remove', item: settingsOut(s) });
+  s.company.logo = undefined; s.markModified('company.logo'); s.updatedBy = req.user._id; s.updatedByName = await S.actorName(req);
+  await s.save();
+  await S.audit(req, 'Payroll', 'Removed the company logo used on letters (letters use the company mark again)', 'Settings');
+  ok(res, { message: 'Logo removed. Letters use the company mark.', item: settingsOut(await P.getSettings()) });
 };

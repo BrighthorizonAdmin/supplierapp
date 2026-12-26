@@ -1,4 +1,4 @@
-/** HR-077: bank salary files. Expected lines for ICICI, PNB and Union Bank are the examples printed in the banks' own documents. */
+/** HR-077: bank salary files. Expected lines for ICICI and Union Bank are the examples printed in the banks' own documents. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const F = require('../services/bankFormats');
@@ -15,10 +15,6 @@ test('ICICI PAB-SAL: same lines as the example in the bank\'s converter', () => 
     'FHR|6|09/23/2020|Cut-off|2000160|INR|123456789010|0011^', 'MDR|123456789010|0011|herocorp|2000160|INR|Test Remarks|ICIC0000011|WIB^',
     'MCO|7000102|0011|test payee|60|INR|bene reference|NFT|ABHY0065019^', 'MCW|000123456789|0011|test payee|20|INR|bene reference|ICIC0000011|WIB^', 'MCO|7000102|0011|test payee|2000000|INR|bene reference|NFT|XNSE0000001^',
     'MCW|000123456789|0011|test payee|30|INR|bene reference|ICIC0000011|WIB^', 'MCO|799878|0011|test payee|50|INR|bene reference|NFT|XNSE0000001^', '']);
-});
-test('PNB: same columns as the example in the user guide', () => {
-  const out = lines('pnb-neft', file({ setup: { debitAccount: '1120010101111' } }), [person({ account: '01325400789', ifsc: 'ICIC0000141', amount: 4000 }), person({ account: '01530033797', ifsc: 'PUNB0000000', amount: 1000 })]);
-  assert.equal(out[0].replace(/SALARY .*/, 'SALARY'), 'NFT,1120010101111,4000,INR,01325400789,ICIC0000141,SALARY'); assert.match(out[1], /^PMT,1120010101111,1000,INR,01530033797,PUNB0000000,SALARY/);
 });
 test('Union Bank text and CSV: same columns as the examples in the guides', () => {
   const setup = { corporateId: 'XYZLTD', debitAccount: '566802070000001', debitIfsc: 'UBIN0556688', contactEmail: 'admin@ubi.com', contactMobile: '9999999999' }, p = [person({ account: '11111111112', ifsc: 'ICIC0000001', amount: 1, name: 'BeneficiaryName' })];
@@ -37,7 +33,7 @@ test('names cannot break a line or add a column; long names are cut, numbers nev
   assert.equal(lines('icici-pab-sal', file({ setup: s }), [person({ name: 'José ' + 'X'.repeat(50) })])[2].split('|')[3].length, 32);
   assert.match(F.checkPerson(tpl('icici-pab-sal'), person({ name: 'X'.repeat(50) })).warnings.join(), /cut to 32/);
   assert.throws(() => F.render(tpl('icici-pab-sal'), file({ setup: { ...s, debitAccount: '1234567890123' } }), [person()]), /longer than 12/);
-  assert.throws(() => F.render(tpl('pnb-neft'), file({ setup: {} }), [person()]), /is empty/);
+  assert.throws(() => F.render(tpl('union-txt'), file({ setup: {} }), [person()]), /is empty/);
 });
 test('the plain list cannot run formulas in a spreadsheet', () => assert.match(lines('generic', file(), [person({ name: '=HYPERLINK("x")' })])[1], /"'=HYPERLINK\(""x""\)"/));
 test('every built-in bank format names its source; banks without a published layout are only listed', () => {

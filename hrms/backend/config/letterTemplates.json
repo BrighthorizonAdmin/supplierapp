@@ -1,0 +1,30 @@
+{
+  "_note": "Default wording for the exit documents (Employees › Documents › Templates). Copied into the letter_templates collection the first time a template is read; HR and Admin edit the saved copy, and 'Reset to default' copies these back. Placeholders: see services/letterTemplate.js (PLACEHOLDERS).",
+  "experience": {
+    "title": "Experience letter",
+    "heading": "Experience Letter",
+    "body": "To whom it may concern\n\nThis is to certify that **{{employee.name}}** (Employee ID {{employee.id}}) was employed with **{{company.name}}** as **{{employee.designation}}** in the {{employee.department}} department{{#if employee.joined}} from {{employee.joined}}{{/if}} to {{employee.lastDay}}.\n\n- **Employee name:** {{employee.name}}\n- **Employee ID:** {{employee.id}}\n- **Designation:** {{employee.designation}}\n- **Department:** {{employee.department}}\n- **Date of joining:** {{employee.joined}}\n- **Last working date:** {{employee.lastDay}}\n\nDuring this period, {{employee.firstName}} carried out the responsibilities of the role with sincerity and professionalism, and their conduct with colleagues and management was found to be good.\n\nWe thank {{employee.firstName}} for their contribution to {{company.name}} and wish them every success in their future endeavours.",
+    "acknowledgement": "",
+    "closing": "For {{company.name}}",
+    "signatoryName": "",
+    "signatoryDesignation": "Human Resources"
+  },
+  "relieving": {
+    "title": "Relieving letter",
+    "heading": "Relieving Letter",
+    "body": "Dear {{employee.name}},\n\n- **Employee ID:** {{employee.id}}\n- **Designation:** {{employee.designation}}\n- **Department:** {{employee.department}}\n- **Date of joining:** {{employee.joined}}\n- **Last working date:** {{employee.lastDay}}\n\n{{#if exit.isResignation}}This is with reference to your resignation dated {{exit.resignationDate}}. We confirm that your resignation has been accepted by the management.{{else}}This is with reference to the end of your employment with {{company.name}} ({{exit.type}}).{{/if}}\n\nYou are relieved of all your duties and responsibilities at {{company.name}} with effect from the close of business hours on {{employee.lastDay}}.\n\n{{#if clearance.handover}}We confirm that you have completed the handover of your work and responsibilities.{{/if}} {{#if clearance.assets}}All company assets issued to you have been returned.{{/if}} {{#if clearance.dues}}Your reimbursements and advances have been cleared.{{/if}}\n\n{{#if settlement.paid}}Your full and final settlement has been paid on {{settlement.paidOn}}.{{/if}}\n\nWe thank you for your services and wish you success in your future endeavours.",
+    "acknowledgement": "",
+    "closing": "For {{company.name}}",
+    "signatoryName": "",
+    "signatoryDesignation": "Human Resources"
+  },
+  "fnf": {
+    "title": "Full and final settlement statement",
+    "heading": "Full and Final Settlement Statement",
+    "body": "This statement sets out the full and final settlement of dues payable to **{{employee.name}}** (Employee ID {{employee.id}}) on separation from {{company.name}}, as recorded in the settlement {{settlement.ref}}.",
+    "acknowledgement": "I, {{employee.name}}, acknowledge that I have received the amount stated above in full and final settlement of all my dues from {{company.name}}, and that I have no further claims against the company.",
+    "closing": "For {{company.name}}",
+    "signatoryName": "",
+    "signatoryDesignation": "Human Resources"
+  }
+}

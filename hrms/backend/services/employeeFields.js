@@ -32,7 +32,7 @@ const ENC = { aadhaar: 'personal.aadhaar', pan: 'personal.pan', bank: 'bank.acco
 // Plain fields: client key → MongoDB path
 const PLAIN = {
   name: 'name', des: 'designation', dep: 'department', loc: 'office', email: 'workEmail', phone: 'phone', st: 'status',
-  type: 'employmentType', grade: 'grade', shift: 'shift', probMonths: 'probationMonths', probEnd: 'probationEnd', notice: 'noticeDays', ctc: 'ctc',
+  type: 'employmentType', grade: 'grade', shift: 'shift', probMonths: 'probationMonths', probEnd: 'probationEnd', notice: 'noticeDays', ctc: 'ctc', endDate: 'contractEnd',
   dob: 'personal.dob', gender: 'personal.gender', blood: 'personal.bloodGroup', marital: 'personal.maritalStatus',
   pemail: 'personal.personalEmail', alt: 'personal.altMobile', addr: 'personal.currentAddress', paddr: 'personal.permanentAddress',
   bankName: 'bank.bankName', accHolder: 'bank.accountHolder', ifsc: 'bank.ifsc',
@@ -47,7 +47,7 @@ const ROWS = {
 const JOB_FIELDS = { des: 'Designation', dep: 'Department', mgr: 'Reports to', loc: 'Location', type: 'Employment type', grade: 'Grade', st: 'Status', shift: 'Shift' };
 const LABEL = {
   name: 'Name', des: 'Designation', dep: 'Department', mgr: 'Reports to', loc: 'Office', doj: 'Date of joining', st: 'Status', email: 'Work email', phone: 'Mobile',
-  type: 'Employment type', grade: 'Grade', shift: 'Shift', probMonths: 'Probation period', probEnd: 'Probation end', notice: 'Notice period', ctc: 'Annual CTC',
+  type: 'Employment type', grade: 'Grade', shift: 'Shift', probMonths: 'Probation period', probEnd: 'Probation end', notice: 'Notice period', ctc: 'Annual CTC', endDate: 'Internship / contract end',
   dob: 'Date of birth', gender: 'Gender', blood: 'Blood group', marital: 'Marital status', aadhaar: 'Aadhaar', pan: 'PAN', pemail: 'Personal email', alt: 'Alternate mobile',
   addr: 'Current address', paddr: 'Permanent address', bankName: 'Bank name', accHolder: 'Account holder', bank: 'Account number', ifsc: 'IFSC', pfNo: 'PF number',
   uan: 'UAN', esi: 'ESI number', ins: 'Health insurance number', family: 'Family members', emerg: 'Emergency contacts', edu: 'Education', exp: 'Previous employment',
@@ -141,6 +141,7 @@ function validateEmployee(body, { current = null, masters, isCreate = false }) {
   for (const [k, path, max] of [['probMonths', 'probationMonths', 24], ['notice', 'noticeDays', 180]]) {
     if (has(k) && body[k] !== '') { const n = Number(body[k]); if (!Number.isInteger(n) || n < 0 || n > max) err(k, `${LABEL[k]} must be a whole number from 0 to ${max}`); else { set[path] = n; values[k] = n; } }
   }     
+  if ((v = take('endDate', 10)) !== undefined) { if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) err('endDate', 'End date must look like 2027-06-30'); else set.contractEnd = v || undefined; }
   if ((v = take('probEnd', 8)) !== undefined) { if (v && !RX.monYear.test(v)) err('probEnd', 'Probation end must look like “Mar 2027”'); else set.probationEnd = v || undefined; }
   if (has('ctc') && body.ctc !== '') { const n = Number(body.ctc); if (!(n >= 0) || n > 1e9) err('ctc', 'Annual CTC must be a positive amount'); else { set.ctc = n; values.ctc = n; } }
 
