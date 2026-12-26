@@ -40,7 +40,7 @@ async function openRecord(me, date, hm) {
   }
   return { a, date, wrap: false };
 }
-const dayOut = a => (a ? { date: a.date, checkIn: a.checkIn || '', checkOut: a.checkOut || '', status: a.status, breaks: a.breaks || [], breakMinutes: a.breakMinutes || 0, workedMinutes: a.workedMinutes || 0, onBreak: (a.breaks || []).some(b => !b.end), source: a.source , inLocation: a.inLocation || null, outLocation: a.outLocation || null } : null);
+const dayOut = a => (a ? { date: a.date, checkIn: a.checkIn || '', checkOut: a.checkOut || '', status: a.status, breaks: a.breaks || [], breakMinutes: a.breakMinutes || 0, workedMinutes: a.workedMinutes || 0, onBreak: (a.breaks || []).some(b => !b.end), source: a.source , mode: a.mode || '', inLocation: a.inLocation || null, outLocation: a.outLocation || null } : null);
 
 /* ───────────── settings and lock date ───────────── */
 
@@ -141,12 +141,32 @@ function readLocation(v) {
   return [{ lat: r6(lat), lng: r6(lng), ...(acc !== undefined ? { accuracy: Math.round(acc) } : {}) }, null];
 }
 
-/** POST /api/attendance/punch { action: 'in' | 'break' | 'out', location? } – your own attendance, at the server's time */
+/*
+ * Office and Field / Offsite attendance (decided 26 Dec 2026). The employee picks the type at check-in, without approval. An Office
+ * check-in is measured against their own office (Settings › Offices: latitude, longitude, radius, default 200 m) and shown as
+ * 'At office' or 'Outside office – … from office' (a warning only, never a refusal). A Field check-in is not measured. Both need the
+ * device location exactly as an Office check-in does, so choosing Field never skips GPS.
+ */
+const ATT_MODES = ['Office', 'Field'];
+const metres = (a, b) => { const R = 6371000, r = x => x * Math.PI / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng); const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2; return Math.round(2 * R * Math.asin(Math.sqrt(h))); };
+const fmtDist = m => (m < 1000 ? `${m} m` : `${(m / 1000).toFixed(1)} km`);
+async function officeCheck(emp, loc) {
+  if (!loc || !Number.isFinite(loc.lat)) return loc;
+  const o = await require('../models/Office').findOne({ nameKey: String(emp.office || '').trim().toLowerCase() }, 'lat lng radius').lean();
+  if (!o || !Number.isFinite(o.lat) || !Number.isFinite(o.lng)) return loc; // the office has no location yet: nothing to compare
+  const distance = metres(loc, o);
+  return { ...loc, distance, atOffice: distance <= (o.radius || 200) };
+}
+const placeText = (mode, loc) => (mode === 'Field' ? 'Field / Offsite' : loc && loc.atOffice === true ? 'At office' : loc && loc.atOffice === false ? `Outside office – ${fmtDist(loc.distance)} from office` : '');
+
+/** POST /api/attendance/punch { action: 'in' | 'break' | 'out', location?, mode?: 'Office' | 'Field' (check-in) } – your own attendance, at the server's time */
 exports.punch = async (req, res) => {
   const me = await T.me(req, res); if (!me) return;
   const action = (req.body || {}).action, date = T.today(), hm = nowHM();
   if (!['in', 'break', 'out'].includes(action)) return T.bad(res, [['action', 'action must be in, break or out']]);
-  const [loc, locErr] = readLocation((req.body || {}).location); if (locErr) return T.bad(res, [['location', locErr]]);
+  let [loc, locErr] = readLocation((req.body || {}).location); if (locErr) return T.bad(res, [['location', locErr]]);
+  const mode = (req.body || {}).mode === undefined || (req.body || {}).mode === '' ? 'Office' : (req.body || {}).mode;
+  if (action === 'in' && !ATT_MODES.includes(mode)) return T.bad(res, [['mode', 'Attendance type: Office or Field']]);
   // HRM-008: the location is required (Data & security setting, on unless HR or Admin turns it off); a break needs none
   if (action !== 'break' && !(loc && Number.isFinite(loc.lat)) && (await getSecurity()).requireLocation !== false) {
     const why = { denied: 'Location is blocked for this site', timeout: 'The device could not find your location in time', unavailable: 'The device could not find your location', unsupported: 'This browser cannot share a location' }[loc && loc.error] || 'No location was sent';
@@ -161,11 +181,12 @@ exports.punch = async (req, res) => {
     const shift = await SC.shiftFor(me, date), late = SC.lateFor(shift, hm);
     // HR-045: written only if there is no check-in yet, so two punches at the same moment cannot both count
     try {
-      const done = await Attendance.findOneAndUpdate({ employee: me._id, date, $or: [{ checkIn: { $exists: false } }, { checkIn: null }, { checkIn: '' }] }, { $set: { checkIn: hm, status: late ? 'Late' : 'Present', source: 'Punch', breaks: [], breakMinutes: 0, workedMinutes: 0, ...(loc ? { inLocation: loc } : {}) } }, { upsert: true, new: true });
+      const done = await Attendance.findOneAndUpdate({ employee: me._id, date, $or: [{ checkIn: { $exists: false } }, { checkIn: null }, { checkIn: '' }] }, { $set: { checkIn: hm, status: late ? 'Late' : 'Present', source: 'Punch', breaks: [], breakMinutes: 0, workedMinutes: 0, mode, ...(loc ? { inLocation: mode === 'Office' ? await officeCheck(me, loc) : loc } : {}) } }, { upsert: true, new: true });
       if (!done) return T.fail(res, 409, 'You are already checked in today.');
     } catch (e) { if (e.code === 11000) { const x = await Attendance.findOne({ employee: me._id, date }).lean(); return T.fail(res, 409, `You checked in at ${x && x.checkIn} today.`); } throw e; }
-    await S.audit(req, 'Attendance', `Checked in at ${hm}${late ? ' (late)' : ''}`, date);
-    return ok(res, { message: `Checked in at ${hm}${late ? ` · late for the ${shift.name} shift` : ''}`, item: dayOut(await Attendance.findOne({ employee: me._id, date }).lean()) });
+    const saved = await Attendance.findOne({ employee: me._id, date }).lean(), where = placeText(mode, saved.inLocation);
+    await S.audit(req, 'Attendance', `Checked in at ${hm}${late ? ' (late)' : ''} · ${mode === 'Field' ? 'Field / Offsite' : 'Office'}${where && mode === 'Office' ? ` (${where})` : ''}`, date);
+    return ok(res, { message: `Checked in at ${hm}${late ? ` · late for the ${shift.name} shift` : ''}${where ? ` · ${where}` : ''}`, warning: !!(saved.inLocation && saved.inLocation.atOffice === false && mode === 'Office'), item: dayOut(saved) });
   }
   if (!a || !a.checkIn) return T.fail(res, 409, 'Check in first.');
   if (a.checkOut) return T.fail(res, 409, `You checked out at ${a.checkOut} today.`);
@@ -182,11 +203,12 @@ exports.punch = async (req, res) => {
   const shift = await SC.shiftFor(me, o.date), overnight = shift && mins(shift.end) < mins(shift.start);
   const early = !shift ? 0 : !overnight ? mins(shift.end) - mins(hm) : wrap ? mins(shift.end) - mins(hm) : 0;
   // HR-045: written only if not checked out yet, so two check-outs at the same moment cannot both count
-  const r = await Attendance.updateOne({ _id: a._id, checkOut: { $in: [null, ''] } }, { $set: { checkOut: hm, breaks: a.breaks.map(x => ({ start: x.start, end: x.end })), breakMinutes, workedMinutes, earlyMinutes: Math.max(0, early), overBreakMinutes: SC.overBreak(shift, breakMinutes), ...(loc ? { outLocation: loc } : {}) } });
+  const r = await Attendance.updateOne({ _id: a._id, checkOut: { $in: [null, ''] } }, { $set: { checkOut: hm, breaks: a.breaks.map(x => ({ start: x.start, end: x.end })), breakMinutes, workedMinutes, earlyMinutes: Math.max(0, early), overBreakMinutes: SC.overBreak(shift, breakMinutes), ...(loc ? { outLocation: a.mode === 'Office' ? (loc = await officeCheck(me, loc)) : loc } : {}) } });
   if (!r.modifiedCount) { const x = await Attendance.findById(a._id).lean(); return T.fail(res, 409, `You checked out at ${x && x.checkOut} today.`); }
   Object.assign(a, { checkOut: hm, breakMinutes, workedMinutes, earlyMinutes: Math.max(0, early), overBreakMinutes: SC.overBreak(shift, breakMinutes) });
   await S.audit(req, 'Attendance', `Checked out at ${hm}${wrap ? ` (night shift of ${o.date})` : ''}${early > 0 ? ` (${early} min before shift end)` : ''}`, o.date);
-  ok(res, { message: `Checked out at ${hm} · ${Math.floor(a.workedMinutes / 60)} h ${a.workedMinutes % 60} min worked${early > 0 ? ` · ${early} min early` : ''}`, item: dayOut(a.toObject()) });
+  const whereOut = a.mode === 'Office' ? placeText('Office', loc) : '';
+  ok(res, { message: `Checked out at ${hm} · ${Math.floor(a.workedMinutes / 60)} h ${a.workedMinutes % 60} min worked${early > 0 ? ` · ${early} min early` : ''}${whereOut ? ` · ${whereOut}` : ''}`, warning: !!(loc && loc.atOffice === false && a.mode === 'Office'), item: dayOut({ ...a.toObject(), ...(loc ? { outLocation: loc } : {}) }) });
 };
 
 /* ───────────── HR edit ───────────── */
@@ -315,4 +337,34 @@ exports.decideOvertime = approve => async (req, res) => {
   await inbox.toEmployees([o.employee], { icon: 'timer', text: comp ? `Your work on ${o.date} was approved: ${comp} day(s) of comp-off, use by ${until}` : `Your ${o.hours} h overtime for ${o.date} was ${approve ? 'approved' : 'rejected' + (reason ? ': ' + reason : '')}`, link: 'hr-attendance' });
   if (comp) await require('../services/leaveLedger').follow(o.employee, o.date.slice(0, 4));
   ok(res, { message: comp ? `Approved: ${emp.name} gets ${comp} day(s) of comp-off, use by ${until}` : `${o.hours} h overtime ${approve ? 'approved' : 'rejected'} for ${emp.name}` });
+};
+
+/**
+ * PUT /api/attendance/records/mode (HR, Admin) { employeeId, date, mode: 'Office' | 'Field', reason } – change the attendance type
+ * chosen at check-in (decided 26 Dec 2026). Nobody changes their own; the old and new type, who and when are kept in `revisions`
+ * and the audit log, and the person is told. An Office day is measured against the office again; a Field day is not measured.
+ */
+exports.setMode = async (req, res) => {
+  const b = req.body || {}, errs = [], reason = T.clean(b.reason, 300);
+  if (!T.isoOk(b.date)) errs.push(['date', 'Choose the date']);
+  if (!ATT_MODES.includes(b.mode)) errs.push(['mode', 'Attendance type: Office or Field']);
+  if (reason.length < 3) errs.push(['reason', 'Say why the type changes']);
+  if (errs.length) return T.bad(res, errs);
+  const emp = await S.findEmployee(req, res, b.employeeId); if (!emp) return;
+  const me = await selfEmployee(req);
+  if (me && me._id.equals(emp._id)) return T.fail(res, 403, 'Your own attendance type is changed by another HR or Admin user.');
+  const a = await Attendance.findOne({ employee: emp._id, date: b.date });
+  if (!a || !a.checkIn) return T.fail(res, 404, `${emp.name} has no check-in on ${b.date}.`);
+  const from = a.mode || ''; // a day from before attendance types is legacy, never assumed to be Office
+  if (from === b.mode) return T.fail(res, 400, `This day is already ${b.mode === 'Field' ? 'Field / Offsite' : 'Office'}.`);
+  const strip = l => { if (!l) return l; const o = l.toObject ? l.toObject() : { ...l }; delete o.distance; delete o.atOffice; return o; };
+  const by = await S.actorName(req), set = { mode: b.mode };
+  if (a.inLocation) set.inLocation = b.mode === 'Office' ? await officeCheck(emp, strip(a.inLocation)) : strip(a.inLocation);
+  if (a.outLocation) set.outLocation = b.mode === 'Office' ? await officeCheck(emp, strip(a.outLocation)) : strip(a.outLocation);
+  const done = await Attendance.findOneAndUpdate({ _id: a._id, ...(a.mode ? { mode: a.mode } : { mode: { $exists: false } }) }, { $set: set, $push: { revisions: { at: new Date(), by, reason, modeFrom: from, modeTo: b.mode } } }, { new: true }).lean();
+  if (!done) return T.fail(res, 409, 'This day was changed just now. Reload and try again.');
+  const name = m => (m === 'Field' ? 'Field / Offsite' : m === 'Office' ? 'Office' : 'Not recorded');
+  await S.audit(req, 'Attendance', `Changed ${emp.name}'s attendance type for ${b.date}: ${name(from)} → ${name(b.mode)}: ${reason}`, b.date);
+  await inbox.toEmployees([emp._id], { icon: 'map-pin', text: `Your attendance on ${b.date} was changed from ${name(from)} to ${name(b.mode)}: ${reason}`, link: 'hr-attendance' }, { except: req.user._id });
+  ok(res, { message: `${emp.name}, ${b.date}: ${name(from)} → ${name(b.mode)}`, item: dayOut(done) });
 };

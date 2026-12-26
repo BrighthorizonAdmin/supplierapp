@@ -9,6 +9,9 @@ const schema = new mongoose.Schema(
     state: { type: String, enum: [...STATES, null], default: null }, // null: not set yet (an office HR still has to place)
     city: { type: String, trim: true, maxlength: 80, default: '' },   // HR-126
     address: { type: String, trim: true, maxlength: 300, default: '' },
+    // decided 26 Dec 2026: where the office is, for 'At office' / 'Outside office' on Office check-ins (none = not checked)
+    lat: { type: Number, min: -90, max: 90 }, lng: { type: Number, min: -180, max: 180 },
+    radius: { type: Number, min: 20, max: 5000, default: 200 }, // metres
     active: { type: Boolean, default: true },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

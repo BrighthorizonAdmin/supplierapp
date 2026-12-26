@@ -211,7 +211,8 @@ async function officesOut() {
   await SC.ensureOffices();
   const [offices, counts] = await Promise.all([Office.find().sort({ name: 1 }).lean(), Employee.aggregate([{ $match: { isActive: true, status: { $ne: 'Exited' } } }, { $group: { _id: { $toLower: '$office' }, n: { $sum: 1 } } }])]);
   const n = new Map(counts.map(c => [c._id, c.n]));
-  return offices.map(o => ({ name: o.name, state: o.state, city: o.city || '', address: o.address || '', active: o.active, employees: n.get(o.nameKey) || 0 }));
+  return offices.map(o => ({ name: o.name, state: o.state, city: o.city || '', address: o.address || '', active: o.active, employees: n.get(o.nameKey) || 0,
+    lat: Number.isFinite(o.lat) ? o.lat : null, lng: Number.isFinite(o.lng) ? o.lng : null, radius: o.radius || 200 }));
 }
 
 /** GET /api/offices */
@@ -223,8 +224,10 @@ exports.createOffice = async (req, res) => {
   const b = req.body || {}, name = T.clean(b.name, 80), errs = [];
   if (name.length < 2) errs.push(['name', 'Give the office a name']);
   if (!STATES.includes(b.state)) errs.push(['state', 'Choose the state the office is in']);
+  const geo = officeGeo(b, {}); if (geo.err) errs.push(...geo.err);
   if (errs.length) return T.bad(res, errs);
-  try { await Office.create({ name, state: b.state, city: T.clean(b.city, 80), address: T.clean(b.address, 300), createdBy: req.user._id }); }
+  const g = Object.fromEntries(Object.entries(geo.set || {}).filter(([, v]) => v !== null));
+  try { await Office.create({ name, state: b.state, city: T.clean(b.city, 80), address: T.clean(b.address, 300), ...g, createdBy: req.user._id }); }
   catch (e) { if (e.code === 11000) return T.bad(res, [['name', 'An office with this name already exists']]); throw e; }
   await SC.syncMasters();
   await S.audit(req, 'Holidays', `Added office ${name} (${b.state})`, name);
@@ -232,6 +235,19 @@ exports.createOffice = async (req, res) => {
 };
 
 /** PUT /api/offices/:name (HR, Admin) { state?, active? } */
+/** { lat, lng, radius } from the request: both coordinates or neither (''/null clears them); radius 20–5000 m. → { set, err } */
+function officeGeo(b, o) {
+  const set = {}, err = [], has = k => b[k] !== undefined, num = v => (v === '' || v === null ? null : Number(v));
+  if (has('lat') || has('lng')) {
+    const lat = num(has('lat') ? b.lat : o.lat), lng = num(has('lng') ? b.lng : o.lng);
+    if ((lat === null) !== (lng === null)) err.push(['lat', 'Give both latitude and longitude, or neither']);
+    else if (lat !== null && !(Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lng) && lng >= -180 && lng <= 180)) err.push(['lat', 'Latitude -90 to 90 and longitude -180 to 180']);
+    else { set.lat = lat === null ? null : Math.round(lat * 1e6) / 1e6; set.lng = lng === null ? null : Math.round(lng * 1e6) / 1e6; }
+  }
+  if (has('radius') && b.radius !== '') { const r = Number(b.radius); if (!(Number.isInteger(r) && r >= 20 && r <= 5000)) err.push(['radius', 'Office radius: 20 to 5000 metres']); else set.radius = r; }
+  return err.length ? { err } : { set };
+}
+
 exports.updateOffice = async (req, res) => {
   await SC.ensureOffices();
   const o = await Office.findOne({ nameKey: String(req.params.name || '').trim().toLowerCase() });
@@ -252,6 +268,8 @@ exports.updateOffice = async (req, res) => {
   if (b.state !== undefined && b.state !== o.state) { o.state = b.state; changed.push('state'); }
   if (b.active !== undefined && b.active !== o.active) { o.active = b.active; changed.push('active'); }
   for (const k of ['city', 'address']) if (b[k] !== undefined) { const v = T.clean(b[k], k === 'city' ? 80 : 300); if (v !== (o[k] || '')) { o[k] = v; changed.push(k); } }
+  // decided 26 Dec 2026: the office's own location and radius for Office check-ins (empty latitude and longitude = not checked)
+  { const geo = officeGeo(b, o); if (geo.err) return T.bad(res, geo.err); for (const [k, v] of Object.entries(geo.set)) { if ((o[k] ?? null) !== v) { o[k] = v === null ? undefined : v; changed.push(k); } } }
   const oldName = o.name;
   if (newName && newName !== o.name) { o.name = newName; changed.push('name'); }
   if (!changed.length) return ok(res, { message: 'Nothing changed' });

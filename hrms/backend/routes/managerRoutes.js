@@ -99,6 +99,7 @@ attendance.post('/arrears/:id/settle', HR, a(AX.settleArrears));
 attendance.get('/today', a(AX.today));
 attendance.post('/punch', a(AX.punch));
 attendance.put('/records', HR, a(AX.editTimes));
+attendance.put('/records/mode', HR, a(AX.setMode)); // Office ↔ Field / Offsite, with a reason (HR, Admin)
 attendance.get('/overtime', a(AX.listOvertime));
 attendance.get('/overtime/report', a(AX.overtimeReport));               // HR-052: month report (pay for HR/Admin)
 attendance.post('/overtime', a(AX.addOvertime));

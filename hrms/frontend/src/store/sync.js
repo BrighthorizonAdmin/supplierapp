@@ -49,7 +49,7 @@ export async function loadLeaves() {
 
 /* ───────────── attendance and attendance corrections ───────────── */
 const mapOt = o => ({ id: o.id, name: o.name || me(), empId: o.employeeId, date: o.date, hrs: o.hours, reason: o.reason, source: o.source, status: o.status, comp: o.compDays || 0, compBy: o.compExpires || '', rejReason: o.status === 'Rejected' ? o.comment : undefined, canDecide: o.canDecide });
-const mapAtt = (a, fallbackName) => ({ name: a.name || fallbackName, empId: a.employeeId, date: a.date, in: a.checkIn || '', out: a.checkOut || '', brk: a.breakMinutes || 0, status: a.status, worked: a.workedMinutes || 0, locIn: a.inLocation || null, locOut: a.outLocation || null });
+const mapAtt = (a, fallbackName) => ({ name: a.name || fallbackName, empId: a.employeeId, date: a.date, in: a.checkIn || '', out: a.checkOut || '', brk: a.breakMinutes || 0, status: a.status, worked: a.workedMinutes || 0, mode: a.mode || '', locIn: a.inLocation || null, locOut: a.outLocation || null });
 export async function loadAttendance(month = store.db.attMonth) {
   const from = month + '-01', to = monthEnd(month);
   const [mine, team, settings, today, otMine, otTeam, summary] = await Promise.all([soft(attendanceApi.mine(month)), lead() ? soft(managerApi.attendanceRecords(from, to)) : null,
@@ -58,7 +58,7 @@ export async function loadAttendance(month = store.db.attMonth) {
   // today's punch (breaks included), the payroll cut-off and the overtime threshold come from the server
   const t = today && today.item;
   setData({
-    punchToday: t ? { date: t.date, in: t.checkIn, out: t.checkOut || null, breaks: (t.breaks || []).map(b => ({ s: b.start, e: b.end })) } : null,
+    punchToday: t ? { date: t.date, in: t.checkIn, out: t.checkOut || null, breaks: (t.breaks || []).map(b => ({ s: b.start, e: b.end })), mode: t.mode || '', locIn: t.inLocation || null } : null,
     settings: { ...store.db.settings, attLock: settings ? settings.lockDate : '', attLockInfo: settings || null, otMin: settings ? settings.overtimeMinutes : 30, requireLocation: settings ? settings.requireLocation !== false : true },
     ot: [...(otTeam ? otTeam.items.map(mapOt) : []), ...(otMine ? otMine.items.map(mapOt) : [])].filter((o, i, a) => a.findIndex(x => x.id === o.id) === i),
   });
@@ -245,7 +245,7 @@ export async function loadDashboard() {
 export async function loadWorkspace() {
   const month = TODAY.slice(0, 7), d = await meApi.workspace(month), s = d.sections, n = me(), db = store.db, patch = {};
   const others = list => list.filter(x => x.name !== n);
-  if (s.today) { const t = s.today.item; patch.punchToday = t ? { date: t.date, in: t.checkIn, out: t.checkOut || null, breaks: (t.breaks || []).map(b => ({ s: b.start, e: b.end })) } : null; }
+  if (s.today) { const t = s.today.item; patch.punchToday = t ? { date: t.date, in: t.checkIn, out: t.checkOut || null, breaks: (t.breaks || []).map(b => ({ s: b.start, e: b.end })), mode: t.mode || '', locIn: t.inLocation || null } : null; }
   if (s.settings) patch.settings = { ...db.settings, attLock: s.settings.lockDate, attLockInfo: s.settings, otMin: s.settings.overtimeMinutes, requireLocation: s.settings.requireLocation !== false };
   // another month picked on the Attendance page is left alone
   if (s.attendance && db.attMonth === month) { const days = [...others(db.attDays), ...s.attendance.items.map(a => mapAtt(a, n))]; patch.attDays = days; patch.attLog = days.filter(a => a.in && a.out); }

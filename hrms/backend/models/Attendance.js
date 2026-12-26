@@ -20,9 +20,12 @@ const attSchema = new mongoose.Schema(
     overBreakMinutes: { type: Number, min: 0, default: 0 }, // HR-068: break minutes beyond the shift's break allowance (a flag only)
     source: { type: String, enum: ['Punch', 'Biometric', 'HR entry', 'Correction'], default: 'Punch' },
     // HRM-008 / HR-045: where the punch was made (from the browser or app); `error` says why it could not be captured
-    inLocation: { _id: false, lat: Number, lng: Number, accuracy: Number, error: String },
-    outLocation: { _id: false, lat: Number, lng: Number, accuracy: Number, error: String },
-    revisions: [{ _id: false, at: Date, by: String, checkIn: String, checkOut: String, status: String, reason: String, lockOverride: String }],
+    // decided 26 Dec 2026: distance (metres) to the person's office and whether it was within the office radius, for Office check-ins
+    inLocation: { _id: false, lat: Number, lng: Number, accuracy: Number, error: String, distance: Number, atOffice: Boolean },
+    outLocation: { _id: false, lat: Number, lng: Number, accuracy: Number, error: String, distance: Number, atOffice: Boolean },
+    // decided 26 Dec 2026: the type the employee chose at check-in (missing on older records). Only HR / Admin change it later.
+    mode: { type: String, enum: ['Office', 'Field'] },
+    revisions: [{ _id: false, at: Date, by: String, checkIn: String, checkOut: String, status: String, reason: String, lockOverride: String, modeFrom: String, modeTo: String }],
     // HR-051: Admin changed this day after it was locked; payroll settles the difference as an arrears adjustment
     arrears: { _id: false, open: Boolean, at: Date, by: String, reason: String, lock: String, settledAt: Date, settledBy: String, note: String },
   },

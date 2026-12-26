@@ -151,7 +151,7 @@ exports.myAttendance = async (req, res) => {
   const month = req.query.month || T.today().slice(0, 7);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return T.bad(res, [['month', 'Month must look like 2026-11']]);
   const items = await Attendance.find({ employee: m._id, date: { $gte: month + '-01', $lte: month + '-31' } }).sort({ date: 1 }).lean();
-  ok(res, { month, items: items.map(a => ({ date: a.date, status: a.status, checkIn: a.checkIn || '', checkOut: a.checkOut || '', workedMinutes: a.workedMinutes, breakMinutes: a.breakMinutes || 0, inLocation: a.inLocation || null, outLocation: a.outLocation || null })) });
+  ok(res, { month, items: items.map(a => ({ date: a.date, status: a.status, checkIn: a.checkIn || '', checkOut: a.checkOut || '', workedMinutes: a.workedMinutes, breakMinutes: a.breakMinutes || 0, mode: a.mode || '', inLocation: a.inLocation || null, outLocation: a.outLocation || null })) });
 };
 
 /** POST /api/attendance/corrections { date, type, checkIn, checkOut, reason, requestId? } – the employee asks for a correction (or answers a manager's regularisation request) */

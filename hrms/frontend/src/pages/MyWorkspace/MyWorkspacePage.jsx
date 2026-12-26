@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useStore } from '../../store/store.js';
+import { useStore, getDB } from '../../store/store.js';
 import { reload } from '../../store/sync.js';
 import { empByName, leaveBal, onLeave, payslipFor, shiftOf, loanBal, canOpen } from '../../utils/hr.js';
 import { ANN_CATS, COND_TONE, MON, ST_TONE, TK_ST, TODAY, assetIcon } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD, fmtHM, fmtMY, fmt12, inr, nowHM, toMin } from '../../utils/format.js';
-import { openModal, toast } from '../../utils/ui.js';
+import { openModal, toast, useUiKey } from '../../utils/ui.js';
+import Seg from '../../components/common/Seg.jsx';
 import AttCalendar from '../../components/common/AttCalendar.jsx';
 import { WEEK, atOffice, OT_TONE, breakMin, holidayOn, exportMyAttendance } from '../../utils/attendance.js';
 import { attendanceApi, assetsApi } from '../../api/services.js';
@@ -27,7 +28,7 @@ import { ApplyLeaveModal } from '../../components/modals/LeaveModals.jsx';
 import { CorrectionModal, OtRequestModal } from '../../components/modals/AttendanceModals.jsx';
 import { TicketModal, TicketViewModal } from '../../components/modals/HelpdeskModals.jsx';
 import { CorrectionRequestModal } from '../../components/modals/EmployeeChangeModals.jsx';
-import { ShiftChip, AttRow } from '../../components/attendance/AttendanceBits.jsx';
+import { ShiftChip, AttRow, ModeBadge } from '../../components/attendance/AttendanceBits.jsx';
 import Celebrations from '../../components/common/Celebrations.jsx';
 
 export const annFor = (db, n) => { const e = empByName(n) || {}; return db.ann.filter(a => a.aud === 'All company' || a.aud === e.dep || a.aud === `Office: ${e.loc}`).sort((a, b) => (b.pinned - a.pinned) || b.date.localeCompare(a.date)); };
@@ -35,24 +36,56 @@ export const annFor = (db, n) => { const e = empByName(n) || {}; return db.ann.f
 // check in, break, check out at the server's time (POST /api/attendance/punch).
 // HRM-008 / HR-045: check-in and check-out send the device location (GPS on a phone; up to 15 s to find it).
 // The server refuses the punch without a location unless HR or Admin made it optional in Data & security.
-const here = () => new Promise(res => {
-  if (!navigator.geolocation) return res({ error: 'unsupported' });
+// Location needs a secure page (https or localhost): browsers, Safari on iPhone included, refuse it on plain http.
+const here = (timeout = 15000) => new Promise(res => {
+  if (!window.isSecureContext || !navigator.geolocation) return res({ error: 'unsupported' });
   navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
-    e => res({ error: e.code === 1 ? 'denied' : e.code === 3 ? 'timeout' : 'unavailable' }), { enableHighAccuracy: true, timeout: 15000, maximumAge: 30000 });
+    e => res({ error: e.code === 1 ? 'denied' : e.code === 3 ? 'timeout' : 'unavailable' }), { enableHighAccuracy: true, timeout, maximumAge: 30000 });
 });
-const punch = kind => act(async () => attendanceApi.punch(kind, kind === 'break' ? undefined : await here()), { reload: ['attendance'] });
+// 'denied' with the permission saved as blocked (the browser will not ask again) vs just refused this time
+const geoPermission = async () => { try { return (await navigator.permissions.query({ name: 'geolocation' })).state; } catch { return ''; } };
+// mode: Office or Field / Offsite, chosen by the employee at check-in (decided 26 Dec 2026); both need the location
+const punch = async (kind, retry = false, mode) => {
+  if (kind === 'break') return act(() => attendanceApi.punch(kind), { reload: ['attendance'] });
+  toast('Finding your location…');
+  const loc = await here(retry ? 30000 : 15000);
+  // no location: when it is required, explain and offer a retry; nothing is sent and no coordinates are made up
+  if (loc.error && getDB().settings.requireLocation !== false) { openModal(<LocationHelpModal kind={kind} mode={mode} error={loc.error} blocked={loc.error === 'denied' && (await geoPermission()) === 'denied'} />); return; }
+  return act(() => attendanceApi.punch(kind, loc, kind === 'in' ? mode || 'Office' : undefined), { reload: ['attendance'] });
+};
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const LOC_TEXT = {
+  denied: ['Location is blocked for this site', 'Your phone did not let this page use your location.'],
+  unavailable: ['Your phone could not find its location', 'Location (GPS) may be switched off, or there is no signal here.'],
+  timeout: ['Finding your location took too long', 'Weak GPS signal: move near a window or outdoors and try again. The next try waits longer.'],
+  unsupported: ['This page cannot use your location', 'Location works only when the HR app is opened over a secure address (https). Ask HR for the https link.'],
+};
+function LocationHelpModal({ kind, mode, error, blocked }) {
+  const [title, line] = LOC_TEXT[error] || LOC_TEXT.unavailable, ios = isIOS();
+  const android = ['Turn on Location in the quick settings (swipe down from the top).', 'In Chrome, tap the icon left of the web address → Permissions (or Site settings) → Location → Allow.', 'If it stays blocked: Chrome ⋮ → Settings → Site settings → Location, and allow this site.'];
+  const iphone = ['Settings → Privacy & Security → Location Services: On.', 'Settings → Privacy & Security → Location Services → Safari Websites: While Using the App.', 'In Safari, tap aA in the address bar → Website Settings → Location → Allow (or Ask).'];
+  const steps = error === 'unsupported' ? [] : error === 'timeout' ? [] : ios ? iphone : android;
+  return (
+    <Modal title={title} sub={`Your location is needed to check ${kind}. Attendance is not marked until it is found.`} submit="Try again" onSubmit={() => { setTimeout(() => punch(kind, true, mode), 0); }}>
+      <p className="text-[12.5px]" data-loc-error={error}>{line}{blocked ? ' The browser has saved "Block" for this site, so it will not ask again until you allow it:' : ''}</p>
+      {steps.length ? <><div className="text-[12px] font-semibold mt-3 mb-1">{ios ? 'iPhone (Safari)' : 'Android (Chrome)'}</div><ol className="list-decimal pl-5 text-[12.5px] space-y-1">{steps.map(s => <li key={s}>{s}</li>)}</ol></> : null}
+      <p className="text-[11.5px] text-muted mt-3">Then tap Try again. If it still fails, ask HR to record your attendance.</p>
+    </Modal>
+  );
+}
 
 // "Today" card: shift, check-in / break / check-out and the live worked timer
 function TodayCard({ e, me, db }) {
   const sh = shiftOf(e) || { name: '—', start: '', end: '', grace: 0 };
   // today's record from the server (GET /api/attendance/today), breaks included
   const p = db.punchToday && db.punchToday.in ? db.punchToday : null;
+  const [pickMode, setMode] = useUiKey('punch-mode', 'Office'), mode = pickMode === 'Field' ? 'Field' : 'Office';
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick(x => x + 1), 30000); return () => clearInterval(t); }, []);
   const late = p && sh.start ? toMin(p.in) - toMin(sh.start) : 0;
   const worked = p ? (p.out ? toMin(p.out) : toMin(nowHM())) - toMin(p.in) - breakMin(p) : 0;
   let status, action;
-  if (!p) { status = onLeave(me, TODAY) ? <Pill tone="warn" icon="plane">On leave today</Pill> : <Pill tone="neu">Not checked in</Pill>; action = <Button kind="p" icon="log-in" data-punch="" onClick={() => punch('in')}>Check in</Button>; }
+  if (!p) { status = onLeave(me, TODAY) ? <Pill tone="warn" icon="plane">On leave today</Pill> : <Pill tone="neu">Not checked in</Pill>; action = <><Seg uiKey="punch-mode" aria-label="Attendance type" options={[['Office', 'Office'], ['Field / Offsite', 'Field']]} value={mode} onChange={setMode} /><Button kind="p" icon="log-in" data-punch="" onClick={() => punch('in', false, mode)}>Check in</Button></>; }
   else if (!p.out) {
     const onBrk = (p.breaks || []).some(b => !b.e);
     status = onBrk ? <Pill tone="info" icon="coffee">On break</Pill> : late > sh.grace ? <Pill tone="warn" icon="clock">{`Late by ${late} min`}</Pill> : <Pill tone="good" icon="circle-check">Checked in</Pill>;
@@ -60,7 +93,7 @@ function TodayCard({ e, me, db }) {
   } else { const early = sh.end ? toMin(sh.end) - toMin(p.out) : 0; status = early > 0 ? <Pill tone="warn" icon="clock">{`Left ${early} min early`}</Pill> : <Pill tone="good" icon="circle-check">Day complete</Pill>; action = <Button icon="check" disabled>Checked out</Button>; }
   return (
     <Card title="Today" sub={new Date(TODAY + 'T00:00').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}>
-      <div className="flex items-start justify-between gap-3"><div><div className="text-[11.5px] text-muted">{sh.name} shift</div><div className="font-display text-[17px] font-semibold num">{sh.start ? `${fmt12(sh.start)} – ${fmt12(sh.end)}` : 'Timings not set'}</div></div>{status}</div>
+      <div className="flex items-start justify-between gap-3"><div><div className="text-[11.5px] text-muted">{sh.name} shift</div><div className="font-display text-[17px] font-semibold num">{sh.start ? `${fmt12(sh.start)} – ${fmt12(sh.end)}` : 'Timings not set'}</div></div><span className="inline-flex flex-wrap items-center gap-1 justify-end">{status}{p && p.mode ? <ModeBadge a={{ mode: p.mode, locIn: p.locIn }} /> : null}</span></div>
       <div className="grid grid-cols-3 gap-2 mt-4">{[['Check-in', p ? fmt12(p.in) : '—'], ['Check-out', p && p.out ? fmt12(p.out) : '—'], ['Worked', p ? <span id="workedNow">{fmtHM(worked)}</span> : '—']].map(([a, b]) => <div key={a} className="rounded-[10px] bg-[rgb(var(--fill))] p-2.5"><div className="text-[11px] text-muted">{a}</div><div className="text-[14px] font-semibold num mt-0.5">{b}</div></div>)}</div>
       <div className="flex flex-wrap gap-2 mt-4">{action}<Button icon="pencil" onClick={() => openModal(<CorrectionModal />)}>Request correction</Button></div>
       <p className="text-[11px] text-muted mt-3">{`Breaks today ${p ? breakMin(p) : 0} min · grace period ${sh.grace} min. ${db.settings.requireLocation === false ? 'Check in and out from your phone\'s browser too: your location is recorded when the phone allows it.' : 'Your location is needed to check in and out: allow location for this site, and switch on GPS on a phone.'}`}</p>

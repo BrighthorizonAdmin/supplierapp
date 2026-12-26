@@ -41,7 +41,8 @@ export default function SettingsPage() {
 /* ── Offices: name, state (decides the holiday list and professional tax), open or closed ── */
 function OfficeModal({ o }) {
   const states = getDB().states || [];
-  const onSubmit = d => submit(() => (o ? officesApi.update(o.name, { name: d.name, state: d.state, city: d.city, address: d.address }) : officesApi.create({ name: d.name, state: d.state, city: d.city, address: d.address })), { reload: ['schedule', 'core'] });
+  const geo = d => ({ lat: d.lat.trim(), lng: d.lng.trim(), radius: d.radius }); // empty latitude and longitude: Office check-ins are not measured
+  const onSubmit = d => submit(() => (o ? officesApi.update(o.name, { name: d.name, state: d.state, city: d.city, address: d.address, ...geo(d) }) : officesApi.create({ name: d.name, state: d.state, city: d.city, address: d.address, ...geo(d) })), { reload: ['schedule', 'core'] });
   return (
     <Modal title={o ? `Edit ${o.name}` : 'Add an office'} sub="The state decides which holiday list and professional tax slabs apply." submit={o ? 'Save' : 'Add office'} onSubmit={onSubmit}>
       <FieldGrid>
@@ -49,6 +50,9 @@ function OfficeModal({ o }) {
         <Field name="state" label="State" type="select" req options={[['', 'Choose a state'], ...states]} value={o ? o.state || '' : ''} />
         <Field name="city" label="City" value={o ? o.city || '' : ''} />
         <Field name="address" label="Address" type="textarea" span value={o ? o.address || '' : ''} />
+        <Field name="lat" label="Office latitude" ph="e.g. 17.45113" value={o && o.lat != null ? String(o.lat) : ''} hint="For Office check-ins: copy it from Google Maps (right-click the building)" />
+        <Field name="lng" label="Office longitude" ph="e.g. 78.39298" value={o && o.lng != null ? String(o.lng) : ''} />
+        <Field name="radius" label="Office radius (metres)" type="number" min={20} max={5000} step={1} value={o ? o.radius || 200 : 200} hint="Office check-ins further away show a warning; they are never blocked" />
       </FieldGrid>
     </Modal>
   );
@@ -64,12 +68,13 @@ function OfficesTab() {
   const missing = (text, to, label) => <span className="inline-flex items-center gap-1.5"><Pill tone="warn">{text}</Pill><Link to={to} className="text-[11.5px] text-acc hover:underline">{label}</Link></span>;
   return (
     <Card title="Offices" sub="Where people work. The state decides the holiday list and professional tax. An office with people in it cannot be closed." flush action={<Button kind="p" icon="plus" onClick={() => openModal(<OfficeModal />)}>Add office</Button>}>
-      {list.length ? <Table cols={['Office', 'State', { t: 'People', r: 1 }, `Holidays ${yr}`, 'Professional tax', 'Status', '']}>{list.map(o => { const h = o.state ? hols(o.state, o.name) : 0; return (
+      {list.length ? <Table cols={['Office', 'State', { t: 'People', r: 1 }, `Holidays ${yr}`, 'Professional tax', 'Check-in location', 'Status', '']}>{list.map(o => { const h = o.state ? hols(o.state, o.name) : 0; return (
         <tr key={o.name} data-office={o.name}>
           <Td><div className="font-semibold">{o.name}</div>{o.city || o.address ? <div className="text-[11.5px] text-muted max-w-[260px] truncate" title={[o.address, o.city].filter(Boolean).join(', ')}>{[o.city, o.address].filter(Boolean).join(' · ')}</div> : null}</Td><Td>{o.state || <span className="x-warn">No state set</span>}</Td>
           <Td className="num text-right">{o.employees ? <Link to="/hr-employees" className="hover:underline">{o.employees}</Link> : 0}</Td>
           <Td>{!o.state ? <span className="text-muted">—</span> : h ? <Pill tone="good">{h} holidays</Pill> : missing('No list', '/hr-holidays', 'Add holidays')}</Td>
           <Td>{!o.state ? <span className="text-muted">—</span> : pt === null ? <span className="text-muted">…</span> : pt.includes(o.state) ? <Pill tone="good">Slabs set</Pill> : missing('No slabs', '/hr-settings?tab=payroll', 'Payroll settings')}</Td>
+          <Td><span data-office-geo={o.name}>{o.lat != null && o.lng != null ? <a href={`https://www.google.com/maps?q=${o.lat},${o.lng}`} target="_blank" rel="noopener noreferrer" className="text-[12px] text-acc hover:underline whitespace-nowrap">{`${o.lat}, ${o.lng} · ${o.radius || 200} m`}</a> : <Pill tone="warn">Not set</Pill>}</span></Td>
           <Td><Pill tone={o.active === false ? 'neu' : 'good'}>{o.active === false ? 'Closed' : 'Open'}</Pill></Td>
           <Td className="text-right whitespace-nowrap"><span className="inline-flex gap-1.5">
             <Button kind="s !h-7" icon="pencil" onClick={() => openModal(<OfficeModal o={o} />)}>Edit</Button>

@@ -107,6 +107,8 @@ function ArrearsCard() {
 export default function AttendancePage() {
   const { db, role, user } = useStore();
   const [f, setF] = useUiKey('att-f', 'All');
+  // Office / Field / Offsite (decided 26 Dec 2026): HR and managers pick out field days and office check-ins made outside the radius
+  const [mf, setMf] = useUiKey('att-mode', 'All');
   const [q, setQ] = useState('');
   const [depF, setDepF] = useState('');
   const [excAll, setExcAll] = useState(false); // HR-050: the missing-punch list can be opened in full
@@ -114,7 +116,8 @@ export default function AttendancePage() {
   const inDep = a => !depF || depOf(a.name) === depF;
   const ym = db.attMonth, monthLabel = fmtMY(ym + '-01');
   const DAYS = monthDays(ym);
-  const recs = db.attLog.filter(a => inScope(a.name) && inDep(a)).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
+  // the check-in log lists every day with a check-in, today's open ones too, so HR sees field and outside-office check-ins at once
+  const recs = (db.attDays || db.attLog).filter(a => a.in && inScope(a.name) && inDep(a)).sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name));
   const all = db.attDays.filter(a => inScope(a.name) && inDep(a));
   // HR-050: managers, HR and Admin read the month from the server summary; an employee sees only their own records
   const S = db.attSummary && db.attSummary.month === ym ? db.attSummary : null;
@@ -123,7 +126,8 @@ export default function AttendancePage() {
   const mineMissing = S && !S.items.some(r => r.name === user.name) && (!depF || depOf(user.name) === depF) && db.attDays.some(a => a.name === user.name);
   const grid = S ? [...serverGridRows(sItems, DAYS), ...(mineMissing ? gridRows([user.name], DAYS, db) : [])]
     : gridRows([...new Set([...all.map(a => a.name), ...(role === 'employee' ? [user.name] : [])])].sort(), DAYS, db);
-  const list = recs.filter(a => { const x = attFlags(a); return f === 'All' || (f === 'Late' ? x.late : x.early); }).filter(a => matches(q, a.name, a.date, dowOf(a.date), fmtD(a.date), fmt12(a.in), fmt12(a.out)));
+  const list = recs.filter(a => { const x = attFlags(a); return f === 'All' || (f === 'Late' ? x.late : x.early); })
+    .filter(a => mf === 'All' || (mf === 'Field' ? a.mode === 'Field' : mf === 'Outside' ? a.mode === 'Office' && a.locIn && a.locIn.atOffice === false : a.mode === 'Office')).filter(a => matches(q, a.name, a.date, dowOf(a.date), fmtD(a.date), fmt12(a.in), fmt12(a.out)));
   const people = [...new Set(recs.map(a => a.name))];
   const days = DAYS.filter(iso => iso <= TODAY && dowOf(iso) !== 'Sun' && !holidayOn(iso));
   const counted = all.filter(a => !['Weekly off', 'Holiday'].includes(a.status));
@@ -187,7 +191,7 @@ export default function AttendancePage() {
       <CorrectionsCard />
       <div className="grid xl:grid-cols-[1.4fr_1fr] gap-3 mt-3 items-start">
         <Card title="Check-in log" sub="From web and mobile check-ins, measured against each person’s shift" flush>
-          <div className="px-4 pb-3 flex flex-wrap gap-2"><SearchBox placeholder="Search people or dates" id="attSearch" value={q} onChange={setQ} /><Seg uiKey="att-f" options={['All', 'Late', 'Early departure']} value={f} onChange={setF} /></div>
+          <div className="px-4 pb-3 flex flex-wrap gap-2"><SearchBox placeholder="Search people or dates" id="attSearch" value={q} onChange={setQ} /><Seg uiKey="att-f" options={['All', 'Late', 'Early departure']} value={f} onChange={setF} /><Seg uiKey="att-mode" aria-label="Attendance type" options={[['Any type', 'All'], ['Office', 'Office'], ['Outside office', 'Outside'], ['Field / Offsite', 'Field']]} value={mf} onChange={setMf} /></div>
           {list.length ? <Table cols={['Employee', 'Date', 'In', 'Out', 'Break', 'Worked', '']}>{list.slice(0, 60).map(a => <AttRow key={a.name + a.date} a={a} withName />)}</Table> : <EmptyRow>No check-ins match.</EmptyRow>}
         </Card>
         <Card title="Monthly summary" sub={`${monthLabel} so far`} flush action={<Button icon="download" disabled={noAtt} title={noAtt ? 'Nothing to export' : undefined} onClick={exportIt}>Export</Button>}>

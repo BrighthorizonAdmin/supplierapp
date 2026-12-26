@@ -187,7 +187,7 @@ exports.attendanceRecords = async (req, res) => {
   const pg = T.page(req.query), f = { employee: { $in: ids }, date: { $gte: from, $lte: to } };
   const [total, items] = await Promise.all([Attendance.countDocuments(f), Attendance.find(f).sort({ date: -1, employee: 1 }).skip(pg.skip).limit(pg.limit).lean()]);
   const dir = await T.directory(items.map(i => i.employee));
-  ok(res, { items: items.map(i => ({ ...T.person(dir.get(String(i.employee))), date: i.date, status: i.status, checkIn: i.checkIn || '', checkOut: i.checkOut || '', workedMinutes: i.workedMinutes, breakMinutes: i.breakMinutes || 0, inLocation: i.inLocation || null, outLocation: i.outLocation || null })), pagination: T.pageMeta(pg, total) });
+  ok(res, { items: items.map(i => ({ ...T.person(dir.get(String(i.employee))), date: i.date, status: i.status, checkIn: i.checkIn || '', checkOut: i.checkOut || '', workedMinutes: i.workedMinutes, breakMinutes: i.breakMinutes || 0, mode: i.mode || '', inLocation: i.inLocation || null, outLocation: i.outLocation || null })), pagination: T.pageMeta(pg, total) });
 };
 
 const corrRow = (c, dir) => ({ id: c.requestId, ...T.person(dir.get(String(c.employee))), date: c.date, type: c.type, checkIn: c.checkIn || '', checkOut: c.checkOut || '', reason: c.reason, raisedBy: c.raisedBy, status: c.status, managerComment: c.managerDecision && c.managerDecision.comment || '', decidedBy: c.managerDecision && c.managerDecision.byName || '', decidedAt: c.managerDecision && c.managerDecision.at, createdAt: c.createdAt });
