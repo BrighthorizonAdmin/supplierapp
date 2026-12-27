@@ -6,10 +6,11 @@ const CrmLead = require('./model/CrmLead.model');
 const CrmOpportunity = require('./model/CrmOpportunity.model');
 const CrmProspect = require('./model/CrmProspect.model');
 const User = require('../auth/model/User.model');
+const { checkMail, sendMail } = require('./crm.mail');
 const { AppError } = require('../../middlewares/error.middleware');
 const { generateCode } = require('./crmCode');
 const { _h } = require('./crm.service');
-const { mine } = require('./crm.access');
+const { oppVisible: canSee, canAssign, leadVisible, leadFilter } = require('./crm.access');
 const auto = require('./crm.automation');
 
 const { OPP_STAGES, PROB } = CrmOpportunity;
@@ -19,6 +20,7 @@ const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
 const POPULATE = [
   { path: 'prospect', populate: { path: 'company', select: 'name street street2 city state pin country gstin contacts' } },
   { path: 'referredBy', select: 'code name' },
+  { path: 'partner', select: 'code name' },
   { path: 'salesperson', select: 'name email' }, { path: 'presales1', select: 'name email' }, { path: 'presales2', select: 'name email' },
   { path: 'generatedBy', select: 'name email' }, { path: 'createdBy', select: 'name email' }, { path: 'followers', select: 'name email' },
   { path: 'activities.assignedTo', select: 'name email' }, { path: 'fromLead', select: 'leadCode name source createdAt' }, { path: 'salesBuddy', select: 'name email' },
@@ -27,9 +29,8 @@ const POPULATE = [
 const find = async (id) => { const o = isId(id) ? await CrmOpportunity.findById(id) : null; if (!o) throw new AppError('Opportunity not found', 404); return o; };
 const withProb = (o) => ({ ...o, probability: PROB[o.stage] ?? 0 });
 
-/* visibility (mockup canSee): owner, tagged people and managers (crm:all) see an opportunity in full; others see a basic card */
+/* visibility (mockup canSee): owner, Presales Person 1 / 2, tagged people and managers (crm:all) see an opportunity in full; others see a basic card */
 const rid = (v) => String((v && v._id) || v || '');
-const canSee = (o, u) => !u || u.all || mine(u, o.salesperson) || (o.followers || []).some((f) => rid(f) === String(u.id));
 const mask = (ph) => (ph ? `${ph.slice(0, 4)}••••• •${ph.slice(-4)}` : '');
 const findFor = async (id, u) => {
   const o = await find(id);
@@ -72,7 +73,12 @@ const updateOpp = async (id, data, user) => {
   const rest = { ...data };
   ['stage', 'expectedRevenue', 'requirement', 'expectedClosing', 'stagnant', 'stagnantDate', 'followers', 'invoiceBranch', 'misTag', 'salesBuddy', 'wonDate', 'handover', 'mergedLeads'].forEach((k) => delete rest[k]);
   const { set, unset } = pickLead(rest);
+  if (!canAssign(user) && ('salesperson' in unset ? !!o.salesperson : 'salesperson' in set && String(set.salesperson) !== String(o.salesperson || ''))) throw new AppError('Only a sales manager or admin can change the salesperson', 403);
   checkPresales(set, unset, o);
+  await _h.checkTags(set.tags, o.tags);
+  // another prospect chosen: same rule as on the lead (the new prospect's details replace the old ones)
+  if (set.prospect && String(set.prospect) !== String(o.prospect || '')) await _h.fillFromProspect(set.prospect, (k) => o.get(k), set, o.prospect);
+  if (set.city) await _h.learnCity(set.city, set.state || o.state, user.id);
   // expected revenue: numbers only (commas, spaces and ₹ are fine); letters are refused, never silently turned into 0
   let rev;
   if (expectedRevenue !== undefined) {
@@ -113,8 +119,9 @@ const updateOpp = async (id, data, user) => {
     if (k === 'actStatus') { const AS = { '': 'Automatic', planned: 'Planned', none: 'Not planned', late: 'Overdue' }; if ((oldV || '') !== newV) lines.push(`<b>Activity status</b>: ${AS[oldV || '']} → <b>${AS[newV]}</b>`); continue; }
     if (k === 'tags' || k === 'verticals') {
       const was = [...(oldV || [])];
-      newV.filter((x) => !was.includes(x)).forEach((x) => lines.push(`Pipeline tag <b>${esc(x)}</b> added`));
-      was.filter((x) => !newV.includes(x)).forEach((x) => lines.push(`Pipeline tag <b>${esc(x)}</b> removed`));
+      const TL = k === 'tags' ? 'Deal tag' : 'Vertical';
+      newV.filter((x) => !was.includes(x)).forEach((x) => lines.push(`${TL} <b>${esc(x)}</b> added`));
+      was.filter((x) => !newV.includes(x)).forEach((x) => lines.push(`${TL} <b>${esc(x)}</b> removed`));
       continue;
     }
     if (k === 'sizing' || k === 'software') {
@@ -212,15 +219,22 @@ const addTimeline = async (id, body, user) => {
   const att = (Array.isArray(body.attachments) ? body.attachments : []).slice(0, 10).map((f) => String(f).slice(0, 120));
   const attH = att.length ? `<div class="row wrap" style="gap:5px;margin-top:5px">${att.map((f) => `<span class="chip" style="background:var(--fill);color:var(--ink);padding-right:8px">${esc(f)}</span>`).join('')}</div>` : '';
   const ment = kind === 'note' ? await auto.mentionedUsers(t, body.mentions) : [];
+  let mailStatus;
   if (kind === 'note') text = auto.markMentions(tx, ment);
-  else if (kind === 'mail') text = `<b>${esc(body.subject || 'Your enquiry with Buvvas')}</b>${body.cc ? ` <span class="sm muted">· Cc ${esc(body.cc)}</span>` : ''}<div class="muted" style="margin-top:2px">${tx}</div>${attH}`;
+  else if (kind === 'mail') {
+    const m = checkMail(o, body);
+    mailStatus = await sendMail({ ...m, fromName: user && user.name ? `${user.name} · Buvvas` : '' });
+    text = `<b>${esc(m.subject)}</b> <span class="sm muted">· to ${esc(m.to)}${m.cc.length ? ` · Cc ${esc(m.cc.join(', '))}` : ''}</span><div class="muted" style="margin-top:2px">${tx}</div>${attH}`
+      + `<div class="sm muted" style="margin-top:3px">${mailStatus.sent ? 'Sent from the CRM' : 'Opened in the sender\'s mail app (' + esc(mailStatus.reason) + ')'}</div>`;
+  }
   else if (kind === 'call') text = body.outcome ? `Outgoing call${body.duration ? ` · ${esc(body.duration)}` : ''} · outcome <b>${esc(body.outcome)}</b>${t ? `<br>${tx}` : ''}` : tx;
   else if (kind === 'wa') text = `${body.template ? `Template "${esc(body.template)}" · ` : ''}${tx}${attH}<div class="sm muted" style="margin-top:3px">Saved to the opportunity</div>`;
   else text = `${tx}<div class="sm muted" style="margin-top:3px">Saved to the opportunity</div>`;
   o.timeline.push({ kind, text, ...by(user) });
   await o.save();
   if (ment.length) await auto.notifyMentions(ment, user, { type: 'CrmOpportunity', id: o._id, code: o.oppCode, name: o.name });
-  return getOpp(id, user);
+  const out = await getOpp(id, user);
+  return mailStatus ? { ...out, mailStatus } : out;
 };
 const saveActivity = async (id, data, user, activityId) => {
   const o = await findFor(id, user);
@@ -246,23 +260,26 @@ const completeActivity = async (id, activityId, user) => {
 };
 
 /* ── convert a lead (mockup odConvertDlg / nlConvertOne) ── */
-const convertCandidates = async (leadId) => {
+const NOT_YOURS = 'This lead belongs to another salesperson. Ask your manager for access.';
+const convertCandidates = async (leadId, user) => {
   const lead = isId(leadId) ? await CrmLead.findById(leadId).populate({ path: 'prospect', populate: { path: 'company', select: 'name' } }).lean() : null;
   if (!lead) throw new AppError('Lead not found', 404);
+  if (!leadVisible(lead, user)) throw new AppError(NOT_YOURS, 403);
   const c = lead.prospect ? (lead.prospect.type === 'Company' ? lead.prospect.name : lead.prospect.company && lead.prospect.company.name) : '';
   const ph = (x) => String(x || '').replace(/\D/g, '').slice(-10);
   const opps = (await CrmOpportunity.find({ stage: { $ne: 'Lost' } }).select('oppCode name contactName email phone stage salesperson salesTeam createdAt').populate('salesperson', 'name').lean())
     .filter((o) => (c && o.name === c) || (ph(lead.phone) && ph(o.phone) === ph(lead.phone)) || (lead.email && o.email === lead.email));
-  const leads = (await similarOf(lead)).filter((x) => !x.lost && !x.archived && !x.converted);
+  const leads = (await similarOf(lead)).filter((x) => !x.lost && !x.archived && !x.converted && leadVisible(x, user));
   return { opps, leads };
 };
 
 const COPY = ['prospect', 'intRef', 'website', 'language', 'city', 'state', 'contactName', 'title', 'email', 'jobPosition', 'phone', 'mobile', 'presales1', 'presales2',
-  'dealType', 'product', 'brand', 'referredBy', 'priority', 'tags', 'nature', 'industry', 'verticals', 'userReq', 'territory', 'generatedBy', 'source', 'notes', 'campaign',
+  'dealType', 'product', 'brand', 'referredBy', 'partner', 'priority', 'tags', 'nature', 'industry', 'verticals', 'userReq', 'territory', 'generatedBy', 'source', 'srcVia', 'notes', 'campaign',
   'medium', 'srcRef', 'sizing', 'software', 'createdBy'];
 const convertLead = async (leadId, { mode, salesperson, mergeInto, mergeLeads }, user) => {
   const lead = isId(leadId) ? await CrmLead.findById(leadId).populate({ path: 'prospect', populate: { path: 'company', select: 'name' } }) : null;
   if (!lead) throw new AppError('Lead not found', 404);
+  if (!leadVisible(lead, user)) throw new AppError(NOT_YOURS, 403);
   if (lead.converted) throw new AppError('This lead is already converted', 400);
   if (lead.stage !== 'Interested') throw new AppError('Only an Interested lead is converted to an opportunity', 400);
   let opp;
@@ -275,7 +292,8 @@ const convertLead = async (leadId, { mode, salesperson, mergeInto, mergeLeads },
     lead.timeline.push({ kind: 'change', text: `Merged into opportunity <b>${esc(opp.oppCode)}</b>`, ...by(user) });
   } else {
     const c = lead.prospect ? (lead.prospect.type === 'Company' ? lead.prospect.name : lead.prospect.company && lead.prospect.company.name) : '';
-    const sp = salesperson && isId(salesperson) ? salesperson : lead.salesperson;
+    // a salesperson converting keeps the lead's salesperson; team leads and admins may choose another
+    const sp = !canAssign(user) ? (lead.salesperson || user.id) : salesperson && isId(salesperson) ? salesperson : lead.salesperson;
     const doc = { name: c || lead.name, requirement: lead.product, stage: lead.dealType === 'Prospect' ? 'Prospect' : 'Suspect', salesperson: sp, salesTeam: sp ? (await teamOf(sp)) || lead.salesTeam : lead.salesTeam, fromLead: lead._id };
     const lo = lead.toObject();
     COPY.forEach((k) => { if (lo[k] !== undefined) doc[k] = k === 'prospect' && lo.prospect ? lo.prospect._id : lo[k]; });
@@ -293,7 +311,7 @@ const convertLead = async (leadId, { mode, salesperson, mergeInto, mergeLeads },
   // other open leads of the same customer, merged into this opportunity
   const ids = (Array.isArray(mergeLeads) ? mergeLeads : []).filter((x) => isId(x) && String(x) !== String(lead._id));
   if (ids.length) {
-    const open = (await CrmLead.find({ _id: { $in: ids }, converted: { $exists: false } }).select('_id').lean()).map((x) => x._id);
+    const open = (await CrmLead.find({ $and: [leadFilter(user), { _id: { $in: ids }, converted: { $exists: false } }] }).select('_id').lean()).map((x) => x._id);
     if (open.length) {
       await CrmLead.updateMany({ _id: { $in: open } }, {
         $set: { archived: true, converted: opp._id, closedDate: new Date() },
@@ -340,11 +358,12 @@ const createOpp = async (data, user) => {
   if (dup) throw new AppError(`This lead already exists (${dup.oppCode} · ${dup.name}) and is owned by ${dup.owner}`, 409);
   const o = await CrmOpportunity.create({
     oppCode: await generateCode(CrmOpportunity, 'OP', 'oppCode', 'yyyyMM'),
-    name, phone, contactName: String(data.contactName || '').trim() || '—', city: String(data.city || '').trim(), source: String(data.source || '').trim(),
+    name, phone, contactName: String(data.contactName || '').trim() || '—', city: String(data.city || '').trim(), state: String(data.state || '').trim(), source: String(data.source || '').trim(),
     requirement: String(data.requirement || '').trim() || '—', product: String(data.requirement || '').trim(), stage: 'Suspect',
     salesperson: user.id, salesTeam: await teamOf(user.id), createdBy: user.id,
     timeline: [{ kind: 'sys', text: `Lead created by hand and assigned to <b>${esc(user.name || 'you')}</b>`, ...by(user) }],
   });
+  if (o.city) await _h.learnCity(o.city, o.state, user.id);
   return getOpp(o._id, user);
 };
 /* Notify owner / Ask manager for access (basic card) */

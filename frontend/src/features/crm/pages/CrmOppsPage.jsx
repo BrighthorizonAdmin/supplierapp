@@ -16,7 +16,7 @@ const CrmOppsPage = () => {
   useCrmPage('Opportunities', 'l');
   const navigate = useNavigate();
   const toast = useToast();
-  const { opps, oppsLoaded, putOpp } = useCrm();
+  const { opps, oppsLoaded, putOpp, leads } = useCrm();
   const acc = useCrmAccess();
   const seeAll = acc.scope === 'all';
   // requirement doc: the list opens on "My Activities" (salespeople); managers start on everything
@@ -34,8 +34,8 @@ const CrmOppsPage = () => {
     // Lost opportunities are kept: they show under the Lost filter (and can be restored from there)
     let l = opps.filter((o) => (f === 'Lost' ? o.stage === 'Lost' : o.stage !== 'Lost' && (f === 'All' || o.stage === f)));
     const rid = (v) => String((v && v._id) || v || '');
-    // My Activities: mine, an activity assigned to me, tagged on it, or handed over to me
-    if (myAct && myId) l = l.filter((o) => rid(o.salesperson) === String(myId) || (o.activities || []).some((a) => rid(a.assignedTo) === String(myId)) || (o.followers || []).some((x) => rid(x) === String(myId)) || rid(o.handover?.to) === String(myId));
+    // My Activities: mine (salesperson or presales), an activity assigned to me, tagged on it, or handed over to me
+    if (myAct && myId) l = l.filter((o) => [o.salesperson, o.presales1, o.presales2].some((x) => rid(x) === String(myId)) || (o.activities || []).some((a) => rid(a.assignedTo) === String(myId)) || (o.followers || []).some((x) => rid(x) === String(myId)) || rid(o.handover?.to) === String(myId));
     if (q) { const qq = q.toLowerCase(); l = l.filter((o) => [o.name, o.contactName, o.email, o.phone, o.salesperson?.name, o.city, o.oppCode].join(' ').toLowerCase().includes(qq)); }
     return cf.apply(l, (o, k) => ({ sp: o.salesperson?.name || 'Unassigned', name: o.name, contact: o.contactName, email: o.locked ? '' : o.email, rev: o.expectedRevenue || 0, stage: o.stage, upd: o.lastUpdate || '', by: o.lastBy || 'System' }[k]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -51,10 +51,36 @@ const CrmOppsPage = () => {
   const all = rows.length > 0 && rows.every((o) => selIds.includes(o._id));
   const open = (o) => navigate(`/crm/opps/${o._id}`);
 
+  // Merged tab: every lead that was merged into an existing opportunity, with the opportunity it went into
+  const merged = useMemo(() => {
+    const into = {};
+    opps.forEach((o) => (o.mergedLeads || []).forEach((id) => { into[String((id && id._id) || id)] = o; }));
+    let l = leads.filter((n) => into[String(n._id)]).map((n) => ({ n, o: into[String(n._id)] }));
+    if (q) { const qq = q.toLowerCase(); l = l.filter(({ n, o }) => [n.name, n.leadCode, n.contactName, n.phone, o.name, o.oppCode].join(' ').toLowerCase().includes(qq)); }
+    return l.sort((a, b) => new Date(b.n.closedDate || b.n.updatedAt || 0) - new Date(a.n.closedDate || a.n.updatedAt || 0));
+  }, [opps, leads, q]);
+  const mergedTable = merged.length ? (
+    <div className="tw" data-fs=""><table className="tbl">
+      <thead><tr><th>Merged on</th><th>Lead</th><th>Contact</th><th>Lead salesperson</th><th /><th>Merged into opportunity</th><th>Stage</th><th>Opportunity salesperson</th></tr></thead>
+      <tbody>{merged.map(({ n, o }) => (
+        <tr key={n._id} className="click" onClick={() => navigate(`/crm/leads/${n._id}`)} title={`Open lead ${n.leadCode}`}>
+          <td>{n.closedDate ? fdate(iso(n.closedDate)) : '—'}</td>
+          <td><b style={{ color: 'var(--ink)' }}>{n.name}</b><div className="mono">{n.leadCode}</div></td>
+          <td>{n.contactName || <span className="muted">—</span>}{n.phone ? <div className="sm muted">{n.phone}</div> : null}</td>
+          <td><Person n={n.salesperson?.name || 'Unassigned'} /></td>
+          <td><I n="arrow-right" /></td>
+          <td onClick={(e) => { e.stopPropagation(); open(o); }} title={`Open opportunity ${o.oppCode}`}><a style={{ cursor: 'pointer', color: 'var(--acc)' }}><b>{o.name}</b></a><div className="mono">{o.oppCode}</div></td>
+          <td><Pill t={o.stage} tone={STONE[o.stage]} /></td>
+          <td><Person n={o.salesperson?.name || 'Unassigned'} /></td>
+        </tr>
+      ))}</tbody>
+    </table></div>
+  ) : <div className="empty">{q ? 'No merged lead matches the search.' : 'No leads have been merged into an existing opportunity yet. Leads merged from Convert to Opportunity → Merge with an existing opportunity show here.'}</div>;
+
   const segRow = (
     <div className="row wrap" style={{ padding: '12px 14px 0' }}>
-      <Seg opts={[['All', 'All'], ...[...STG, 'Lost'].map((s) => [`${s} · ${opps.filter((o) => o.stage === s).length}`, s])]} value={f} onChange={(v) => { setF(v); setPage(1); }} />
-      <span className="sp" /><span className="sm muted">{tot} opportunities</span>
+      <Seg opts={[['All', 'All'], ...[...STG, 'Lost'].map((s) => [`${s} · ${opps.filter((o) => o.stage === s).length}`, s]), [`Merged · ${merged.length}`, 'Merged']]} value={f} onChange={(v) => { setF(v); setPage(1); }} />
+      <span className="sp" /><span className="sm muted">{f === 'Merged' ? `${merged.length} merged lead${merged.length === 1 ? '' : 's'}` : `${tot} opportunities`}</span>
     </div>
   );
   const exportSel = () => {
@@ -99,7 +125,7 @@ const CrmOppsPage = () => {
           <tr key={o._id} className={`click ${o.locked ? 'lock' : ''}`} onClick={() => open(o)}>
             <td onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selIds.includes(o._id)} onChange={(e) => toggle(o._id, e.target.checked)} aria-label={`Select ${o.name}`} /></td>
             <td><Person n={o.salesperson?.name || 'Unassigned'} /></td>
-            <td><b style={{ color: 'var(--ink)' }}>{o.name}</b>{o.handover?.status === 'Pending' && <> <Pill t="Hand-over pending" tone="warn" ic="map-pin" /></>}<div className="mono">{o.oppCode}{o.phone ? ` · ${o.phone}` : ''}</div>{o.stage === 'Lost' && o.lostReason && <div className="sm muted">Lost: {o.lostReason}</div>}</td>
+            <td><b style={{ color: 'var(--ink)' }}>{o.name}</b><div className="mono">{o.oppCode}{o.phone ? ` · ${o.phone}` : ''}</div>{(o.mergedLeads || []).length > 0 && <div className="sm muted" title="Leads merged into this opportunity"><I n="merge" /> {o.mergedLeads.length} merged lead{o.mergedLeads.length > 1 ? 's' : ''}</div>}{o.stage === 'Lost' && o.lostReason && <div className="sm muted">Lost: {o.lostReason}</div>}</td>
             <td>{o.contactName}</td>
             <td>{o.locked ? <span className="row sm"><I n="lock" />Hidden</span> : (o.email || <span className="muted">—</span>)}</td>
             <td className="r num">{o.locked ? '—' : inr(o.expectedRevenue || 0)}</td>
@@ -121,7 +147,7 @@ const CrmOppsPage = () => {
       <Head icon="target" t="Opportunities" sub={<>Qualified leads. A lead lands here when it reaches <b>Interested</b> and someone clicks <b>Convert to Opportunity</b>.</>}
         acts={<><Btn t="Pipeline view" ic="columns-3" k="s" onClick={() => navigate('/crm/pipeline')} />{acc.can('leads', 'write') && <Btn t="New" ic="plus" k="p" onClick={() => { navigate('/crm/leads/new'); toast('An opportunity starts as a lead: fill the lead, move it to Interested, then click Convert to Opportunity'); }} />}</>} />
       {!seeAll && <><Note tone="info" ic="eye-off">You are viewing as <b>{meName}</b>. Opportunities owned by {acc.scope === 'team' ? 'people outside your sales team' : 'others'} show only the name, last four digits of the phone, salesperson and stage.</Note><div className="mt" /></>}
-      <section className="card fitcard" style={{ overflow: 'visible' }}>{segRow}{tool}<div className="oplist" style={{ display: 'contents' }}>{table}</div></section>
+      <section className="card fitcard" style={{ overflow: 'visible' }}>{segRow}{tool}<div className="oplist" style={{ display: 'contents' }}>{f === 'Merged' ? mergedTable : table}</div></section>
       {msg && <OppMsg ids={msg.ids} em={msg.em} opps={opps} onClose={() => setMsg(null)} toast={toast} onDone={(o) => putOpp(o)} clear={() => setSel([])} />}
     </div>
   );

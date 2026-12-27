@@ -24,9 +24,12 @@ const LoginPage = () => {
   const res = await dispatch(login(data));
 
   if (res.meta.requestStatus === 'fulfilled') {
-    const { permissions } = res.payload;
-   
-    if (permissions.includes('*') || permissions.includes('dashboard:read')) {
+    const { permissions, isFirstLogin } = res.payload;
+    // CRM-only users (salespeople created in CRM Masters): set their own password at first login, then land in the CRM
+    const crmOnly = permissions.length > 0 && permissions.every((p) => typeof p === 'string' && p.startsWith('crm'));
+    if (crmOnly && isFirstLogin) {
+      navigate('/changePassword');
+    } else if (permissions.includes('*') || permissions.includes('dashboard:read')) {
       navigate('/dashboard');
     } else if (permissions.includes('audit:read')) {
       navigate('/audit');
@@ -36,6 +39,8 @@ const LoginPage = () => {
       navigate('/marketing-leads');
     } else if (permissions.includes('finance:read')) {
       navigate('/finance');
+    } else if (permissions.includes('crm:read')) {
+      navigate('/crm');
     } else {
       navigate('/unauthorized');
     }

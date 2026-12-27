@@ -1,11 +1,12 @@
 // Buvvas CRM — the CRM mockup's shell (shell() + wsSwitch()): workspace switcher, CRM menu with counts, top bar.
 // Own layout for /crm/* so the supplier layout is not touched. 80% scale and fixed frame, same as the mockup.
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Av, ToastHost, Drawer, roleLabel } from '../ui/kit';
 import { CrmStore, useCrm } from '../store/CrmStore';
 import { useCrmAccess, canOpenPage } from '../crmAccess';
+import NewLeadAlert from '../ui/NewLeadAlert';
 import { usePermission } from '../../../routes/ProtectedRoute';
 import '../crm-mockup.css';
 import '../crm-layout.css';
@@ -14,7 +15,7 @@ import '../crm-layout.css';
 export const CRM_NAV = [
   ['Overview', [['dashboard', 'Dashboard', 'layout-dashboard']]],
   ['Sell', [['leads', 'Leads', 'user-plus'], ['opps', 'Opportunities', 'target'], ['pipeline', 'Pipeline', 'columns-3'], ['quotes', 'Quotations', 'file-text'], ['invoices', 'Invoices', 'receipt'], ['tasks', 'Follow-ups', 'list-checks'], ['inbox', 'Inbox', 'inbox'], ['calls', 'Calls and quality', 'phone']]],
-  ['Team', [['team', 'Team performance', 'trophy'], ['activity', 'Activity', 'activity'], ['mobile', 'Field mobile app', 'smartphone']]],
+  ['Team', [['team', 'Team performance', 'trophy'], ['targets', 'Targets', 'target'], ['activity', 'Activity', 'activity'], ['mobile', 'Field mobile app', 'smartphone']]],
   ['Setup', [['masters', 'Masters', 'database'], ['sources', 'Lead sources', 'plug']]],
 ];
 const NCOL = ['--c-crm', '--ch-act', '--ch-note', '--c-svc', '--ch-pink', '--ch-call', '--c-fin'];
@@ -94,6 +95,9 @@ const Shell = ({ page }) => {
   // left menu: open by default; '<' switches to auto-collapse (opens on hover, closes when the mouse leaves)
   const [autoSide, setAutoSide] = useState(() => localStorage.getItem('crmSideAuto') === '1');
   const [sideHover, setSideHover] = useState(false);
+  // menu groups (Sell, Team, Setup) open / close like a dropdown; remembered on this computer
+  const [shut, setShut] = useState(() => { try { return JSON.parse(localStorage.getItem('crmNavShut') || '[]'); } catch (e) { return []; } });
+  const toggleGrp = (g) => setShut((x) => { const n = x.includes(g) ? x.filter((y) => y !== g) : [...x, g]; localStorage.setItem('crmNavShut', JSON.stringify(n)); return n; });
   const toggleSide = () => { const v = !autoSide; setAutoSide(v); setSideHover(false); localStorage.setItem('crmSideAuto', v ? '1' : '0'); };
   const [vw, setVw] = useState({ w: window.innerWidth, h: window.innerHeight });
   const rootRef = useRef(null);
@@ -121,6 +125,8 @@ const Shell = ({ page }) => {
 
   const seg = location.pathname.split('/')[2] || 'dashboard';
   const acc = useCrmAccess();
+  // opening the CRM (login, workspace switch): Leads, or the first page this role may open
+  const home = ['leads', 'opps', 'quotes', 'invoices', 'dashboard'].find((p) => canOpenPage(acc, p)) || 'tasks';
   const cnt = useMemo(() => ({ leads: leads.filter((n) => !n.archived && !n.lost && !n.converted && n.stage === 'Raw').length, opps: opps.filter((o) => o.stage !== 'Lost' && o.stage !== 'Won').length }), [leads, opps]);
 
   // the mockup's fitLayout(): only on desktop-sized windows
@@ -143,8 +149,10 @@ const Shell = ({ page }) => {
             <div>
               {CRM_NAV.map(([s, all]) => [s, all.filter(([id]) => canOpenPage(acc, id))]).filter(([, items]) => items.length).map(([s, items]) => (
                 <div key={s} style={{ display: 'contents' }}>
-                  <h4>{s}</h4>
-                  {items.map(([id, t, ic]) => (
+                  {items.length > 1
+                    ? <h4 className="navg"><button type="button" aria-expanded={!shut.includes(s)} onClick={() => toggleGrp(s)} title={shut.includes(s) ? `Show the ${s} tabs` : `Hide the ${s} tabs`}><span>{s}</span><I n={shut.includes(s) ? 'chevron-right' : 'chevron-down'} /></button></h4>
+                    : <h4>{s}</h4>}
+                  {items.filter(([id]) => !shut.includes(s) || seg === id || (autoSide && !sideHover)).map(([id, t, ic]) => (
                     <NavLink key={id} to={`/crm/${id}`} className={() => (seg === id ? 'on' : '')} style={{ '--ch': `var(${NCOL[ni++ % NCOL.length]})` }}>
                       <span className="nico"><I n={ic} /></span><span>{t}</span>{cnt[id] ? <span className="cnt">{cnt[id]}</span> : null}
                     </NavLink>
@@ -162,14 +170,16 @@ const Shell = ({ page }) => {
             <div className="crumb"><span>CRM / </span><b>{page.title}</b></div><span className="sp" />
             <span className="sm muted hide-s">Signed in as</span>
             <div className="seg"><button type="button" className="on">{role || 'User'}</button></div>
+            <button type="button" className="ib" onClick={() => navigate('/changePassword')} title="Change password" aria-label="Change password"><I n="key-round" /></button>
             <button type="button" className="ib" onClick={() => navigate('/notifications/all')} aria-label="Notifications"><I n="bell" />{unread ? <span className="dot">{unread}</span> : null}</button>
           </div>
-          <main id="main"><div className="pg">{canOpenPage(acc, seg) ? <Outlet /> : (
+          <main id="main"><div className="pg">{/^\/crm\/?$/.test(location.pathname) ? <Navigate to={`/crm/${home}`} replace /> : canOpenPage(acc, seg) ? <Outlet /> : (
             <div className="card" style={{ maxWidth: 520, margin: '40px auto', padding: 24, textAlign: 'center' }}>
               <I n="lock" /><h3 style={{ margin: '10px 0 6px' }}>No access</h3>
               <p className="sm muted">Your role does not include this CRM screen. Ask your admin to add it in Role Management.</p>
             </div>
           )}</div></main>
+          <NewLeadAlert />
         </div>
       </div>
       </ToastHost>

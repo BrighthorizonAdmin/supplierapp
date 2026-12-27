@@ -5,27 +5,29 @@
 const CrmLead = require('./model/CrmLead.model');
 const CrmOpportunity = require('./model/CrmOpportunity.model');
 const User = require('../auth/model/User.model');
-const { mine, leadVisible } = require('./crm.access');
+const { leadVisible, oppVisible } = require('./crm.access');
 const { getTargets } = require('./crm.automation');
 
 const strip = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const day0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
 const insights = async (u) => {
-  const [allLeads, opps, users] = await Promise.all([
-    CrmLead.find({}).select('leadCode name source campaign stage priority salesperson activities timeline lost archived converted assignedAt startedAt receivedAt createdAt contactName phone')
+  const [allLeads, allOpps, allUsers] = await Promise.all([
+    CrmLead.find({}).select('leadCode name source campaign stage priority salesperson presales1 presales2 activities timeline lost archived converted assignedAt startedAt receivedAt createdAt contactName phone')
       .populate('salesperson', 'name').populate('activities.assignedTo', 'name').sort({ createdAt: -1 }).limit(3000).lean(),
-    CrmOpportunity.find({}).select('oppCode name source stage priority salesperson followers activities timeline expectedRevenue wonLostDate createdAt contactName phone')
+    CrmOpportunity.find({}).select('oppCode name source stage priority salesperson presales1 presales2 followers activities timeline expectedRevenue wonLostDate createdAt contactName phone')
       .populate('salesperson', 'name').populate('activities.assignedTo', 'name').sort({ createdAt: -1 }).limit(3000).lean(),
     User.find({ isActive: { $ne: false } }).select('name role').lean(),
   ]);
-  const leads = allLeads.filter((l) => leadVisible(l, u)); // new-style roles: own / team leads (+ unassigned)
+  const leads = allLeads.filter((l) => leadVisible(l, u)); // new-style roles: own / presales / team leads
   // same privacy as the opportunity list: non-managers only see their own opportunities' details
   const rid = (v) => String((v && v._id) || v || '');
-  const canSee = (o) => !u || u.all || mine(u, o.salesperson) || (o.followers || []).some((f) => rid(f) === String(u.id));
+  const opps = allOpps.filter((o) => oppVisible(o, u));
+  // people table: everyone for admins, the sales team for team leads, only themselves for salespeople
+  const users = !u || u.all ? allUsers : allUsers.filter((p) => u.ids.includes(String(p._id)));
   const recs = [
     ...leads.map((l) => ({ kind: 'lead', id: l._id, code: l.leadCode, name: l.name, src: l.source, x: l })),
-    ...opps.filter(canSee).map((o) => ({ kind: 'opp', id: o._id, code: o.oppCode, name: o.name, src: o.source, x: o })),
+    ...opps.map((o) => ({ kind: 'opp', id: o._id, code: o.oppCode, name: o.name, src: o.source, x: o })),
   ];
 
   // follow-ups (planned activities), open and done

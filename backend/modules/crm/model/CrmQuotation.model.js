@@ -52,6 +52,42 @@ const activitySchema = new mongoose.Schema(
 // a contact the quotation is addressed to (Attention can hold several contacts of the customer)
 const attentionSchema = new mongoose.Schema({ name: { type: String, trim: true, default: '' }, email: { type: String, trim: true, default: '' } }, { _id: false });
 
+// manager approval: a discount above the limit, or cancelling a confirmed Sales Order (sales reps only)
+const approvalSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: ['', 'discount', 'cancel'], default: '' },
+    status: { type: String, enum: ['', 'Pending', 'Approved', 'Rejected'], default: '' },
+    reason: { type: String, trim: true, default: '' },
+    maxDisc: { type: Number, default: 0 }, // highest line discount asked for
+    limit: { type: Number, default: 0 },   // the limit at the time of asking
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    byName: { type: String, default: '' },
+    at: { type: Date },
+    decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    decidedByName: { type: String, default: '' },
+    decidedAt: { type: Date },
+    note: { type: String, trim: true, default: '' },
+  },
+  { _id: false }
+);
+
+// the version that was sent to the customer, kept when the quotation is revised
+const revisionSchema = new mongoose.Schema(
+  {
+    rev: { type: Number, default: 0 },
+    at: { type: Date, default: Date.now },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    byName: { type: String, default: '' },
+    sentAt: { type: Date },
+    taxType: { type: String, default: '' },
+    untaxed: { type: Number, default: 0 },
+    tax: { type: Number, default: 0 },
+    total: { type: Number, default: 0 },
+    lines: [lineSchema],
+  },
+  { _id: true }
+);
+
 const GST_TREATMENTS = ['Registered Business - Regular', 'Registered Business - Composition', 'Unregistered Business', 'Consumer', 'Overseas', 'Special Economic Zone'];
 
 const s = { type: String, trim: true, default: '' };
@@ -77,7 +113,7 @@ const crmQuotationSchema = new mongoose.Schema(
     followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
     activities: [activitySchema],
     confirmRemark: s, // why it moved to Sales Order (mandatory)
-    salesperson: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    salesperson: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, // required on new quotations (checked in the service, so older ones without one still work)
     template: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmQuoteTemplate' },
     priceList: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmPriceList' },
     taxType: { type: String, enum: TAX_TYPES, default: 'Local' },
@@ -92,6 +128,10 @@ const crmQuotationSchema = new mongoose.Schema(
     total: { type: Number, default: 0 },
     sentAt: { type: Date },
     confirmedAt: { type: Date },
+    revision: { type: Number, default: 0 }, // 0 = original; each revise after sending adds 1
+    revisions: [revisionSchema],
+    approval: { type: approvalSchema, default: () => ({}) },
+    approvedDisc: { type: Number, default: 0 }, // highest line discount a manager has approved
     timeline: [timelineSchema],
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

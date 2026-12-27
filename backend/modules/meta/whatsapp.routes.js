@@ -150,7 +150,7 @@ const saveMessage = async (m, who, meta) => {
         srcRef: msgId,
         receivedAt: at,
         notes,
-      }, SYSTEM_USER, { quiet: true });
+      }, SYSTEM_USER, { quiet: true, via: 'WhatsApp integration' });
       result = 'created';
       await listSource();
     }

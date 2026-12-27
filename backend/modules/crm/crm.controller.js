@@ -5,6 +5,8 @@ const { insights } = require('./crm.insights');
 const auto = require('./crm.automation');
 const asyncHandler = require('../../utils/asyncHandler');
 const { success } = require('../../utils/response');
+const { isManager } = require('./crm.access');
+const { AppError } = require('../../middlewares/error.middleware');
 
 // who is asking (crm.access.who, set by the CRM routes): all = sees everything (super-admin, crm:all, crm:*, *),
 // ids = whose records count as "mine" (self, or self + sales team with crm:team)
@@ -16,15 +18,42 @@ module.exports = {
   listUsers: h(() => svc.listUsers(), 'Users fetched'),
   getMasters: h(() => svc.getMasters(), 'Masters fetched'),
   updateMaster: h((req) => svc.updateMaster(req.params.category, req.body.values, req.user.id), 'Master list saved'),
+  renameMaster: h((req) => svc.renameMaster(req.params.category, req.body.from, req.body.to, req.user.id), 'Renamed'),
   // automation settings: round robin on/off, monthly sales targets
   getAssign: h(() => auto.getAssign().then(({ enabled }) => ({ enabled })), 'Lead assignment'),
   setAssign: h((req) => auto.setAssign(req.body, req.user.id), 'Lead assignment saved'),
-  getTargets: h((req) => auto.getTargets(req.query.month), 'Targets fetched'),
+  // targets: managers see everyone (team managers: their sales team); a salesperson sees only their own
+  getTargets: h(async (req) => {
+    const u = me(req); const r = await auto.getTargets(req.query.month);
+    if (u.all) return r;
+    const ids = isManager(u) ? u.ids : [String(u.id)];
+    return { ...r, targets: Object.fromEntries(Object.entries(r.targets).filter(([k]) => ids.includes(k))) };
+  }, 'Targets fetched'),
+  targetReport: h(async (req) => {
+    const u = me(req);
+    if (!isManager(u)) throw new AppError('Monthly targets are for managers. Your own performance is under Salesperson performance.', 403);
+    const r = await auto.targetReport(req.query.month);
+    if (u.all) return r;
+    const rows = r.rows.filter((x) => u.ids.includes(String(x.user)));
+    const T = rows.reduce((a, x) => a + x.target, 0); const A = rows.reduce((a, x) => a + x.achieved, 0);
+    return { ...r, rows, total: { target: T, achieved: A, deals: rows.reduce((a, x) => a + x.deals, 0), pct: T > 0 ? Math.round((A / T) * 1000) / 10 : null } };
+  }, 'Target report fetched'),
+  personYear: h((req) => {
+    const u = me(req);
+    const ok = u.all || (isManager(u) ? u.ids : [String(u.id)]).includes(String(req.params.userId));
+    if (!ok) throw new AppError('You can only see your own performance', 403);
+    return auto.personYear(req.params.userId, req.query.year);
+  }, 'Performance fetched'),
   setTarget: h((req) => auto.setTarget(req.params.month, req.params.userId, req.body.amount, req.user.id), 'Target saved'),
   setSalespersonTeam: h((req) => svc.setSalespersonTeam(req.params.userId, req.body.team, req.user.id), 'Sales team saved'),
   saveCity: h((req) => svc.saveCity(req.body, req.user.id), 'City saved'),
+  saveState: h((req) => svc.saveState(req.body, req.user.id), 'State saved'),
+  getCityInfo: h(() => svc.getCityInfo(), 'City details fetched'),
   removeCity: h((req) => svc.removeCity(req.params.name, req.user.id), 'City removed'),
   setPeople: h((req) => svc.setPeople(req.params.list, req.body.ids, req.user.id), 'List saved'),
+  peopleRoles: h(() => svc.crmOnlyRoles(), 'Roles fetched'),
+  updatePerson: h((req) => svc.updatePerson(req.params.id, req.body || {}, req.user), 'User saved'),
+  createPerson: h((req) => svc.createPerson(req.params.list, req.body || {}, req.user), 'User created'),
 
   // prospects
   listProspects: h((req) => svc.listProspects(req.query), 'Prospects fetched'),
@@ -35,6 +64,7 @@ module.exports = {
 
   // leads
   getLeads: h((req) => svc.getLeads(me(req)), 'Leads fetched'),
+  freshLeads: h((req) => svc.freshLeads(me(req), req.query.since), 'Fresh leads'),
   nextLeadCode: h(() => svc.nextLeadCode(), 'Next lead number'),
   getLead: h((req) => svc.getLeadById(req.params.id, me(req)), 'Lead fetched'),
   createLead: h((req) => svc.createLead(req.body, me(req)), 'Lead saved', 201),
@@ -53,7 +83,7 @@ module.exports = {
   mergeSelected: h((req) => svc.mergeSelected(req.body, me(req)), 'Leads merged'),
 
   // opportunities + convert
-  convertCandidates: h((req) => opp.convertCandidates(req.params.id), 'Candidates fetched'),
+  convertCandidates: h((req) => opp.convertCandidates(req.params.id, me(req)), 'Candidates fetched'),
   convertLead: h((req) => opp.convertLead(req.params.id, req.body, me(req)), 'Opportunity created'),
   listOpps: h((req) => opp.listOpps(me(req)), 'Opportunities fetched'),
   getOpp: h((req) => opp.getOpp(req.params.id, me(req)), 'Opportunity fetched'),
@@ -93,7 +123,11 @@ module.exports = {
   createQuote: h((req) => qt.createQuote(req.body, me(req)), 'Quotation saved', 201),
   updateQuote: h((req) => qt.updateQuote(req.params.id, req.body, me(req)), 'Quotation saved'),
   quoteStage: h((req) => qt.setStage(req.params.id, req.body.stage, me(req), req.body.remark), 'Stage saved'),
-  cancelQuote: h((req) => qt.cancelQuote(req.params.id, me(req)), 'Quotation cancelled'),
+  cancelQuote: h((req) => qt.cancelQuote(req.params.id, me(req), req.body || {}), 'Saved'),
+  reviseQuote: h((req) => qt.reviseQuote(req.params.id, me(req)), 'Revision started'),
+  quoteApproval: h((req) => qt.decideApproval(req.params.id, req.body || {}, me(req)), (req) => (req.body && req.body.approve ? 'Approved' : 'Rejected')),
+  getQuoteRules: h(() => qt.getRules(), 'Quotation rules'),
+  setQuoteRules: h((req) => qt.setRules(req.body || {}, me(req)), 'Quotation rules saved'),
   draftQuote: h((req) => qt.draftQuote(req.params.id, me(req)), 'Set to draft'),
   sendQuote: h((req) => qt.sendQuote(req.params.id, req.body, me(req)), 'Saved to the quotation'),
   quoteNote: h((req) => qt.quoteNote(req.params.id, req.body, me(req)), 'Note saved'),
