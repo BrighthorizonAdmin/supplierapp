@@ -9,7 +9,7 @@ import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
 import { useCrmAccess } from '../crmAccess';
 import { cfPass, cfValuesFor, ColMenu, FilterToggle } from '../ui/ColFilter';
-import { LST, LSTONE, NSRC, PRI, NCOLS, ODFILT, ODGRP, ODFAV, NFIELDS, NOPS, custLabel, fsections, glab, odList, odv, nval, ncity, nsp, nteam, nacts, nstate, ncreated } from '../store/leadModel';
+import { LST, LSTONE, NSRC, PRI, NCOLS, ODFILT, ODGRP, ODFAV, NFIELDS, NOPS, custLabel, fsections, glab, odList, odv, nval, ncity, nsp, nteam, nacts, nstate, ncreated, nassigned, nclosed, nclosedAt, nreferred, DTL, FFG, FFIELDS, FF_NONE } from '../store/leadModel';
 
 const nsrc = (s) => <Pill t={s} tone={(NSRC[s] || [''])[0]} ic={(NSRC[s] || [])[1]} />;
 const OAVC = ['var(--acc)', '#017e84', '#a24689', '#2c7be5', '#e9a03b', '#00a09d', '#d23f3a', '#6c757d'];
@@ -68,7 +68,7 @@ const CrmLeadsPage = () => {
   useCrmPage('Leads', v === 'list' ? 'l' : 'h');
 
   const open = (n) => navigate(`/crm/leads/${n._id}`);
-  const fil = ODFILT();
+  const fil = ODFILT().filter((x) => acc.canAssign || !x || x[0] !== 'unassigned'); // salespeople never get unassigned leads
   const flab = (val) => { for (const x of fil) { if (!x) continue; if (x[0] === val) return x[1]; if (x[2]) { const s = x[2].find((y) => y[0] === val); if (s) return `${x[1]}: ${s[1]}`; } } return val; };
   const odF = (k, val) => {
     if (k === 'f') patchNl({ f: st.f.includes(val) ? st.f.filter((x) => x !== val) : [...st.f, val], page: 1 });
@@ -78,12 +78,65 @@ const CrmLeadsPage = () => {
     else patchNl({ fav: st.fav === val ? '' : val, page: 1 });
   };
   const fi = (k, val, l, on, cls = '') => <button type="button" key={`${k}${val}`} className={`oi ${on ? 'on' : ''} ${cls}`} onClick={() => odF(k, val)}>{l}</button>;
-  const dxBtn = (x, onState) => (
+  // From–To with date and time (hours and minutes) for the Creation / Assigned / Closed timelines
+  const RNG_OF = { crdate: 'cr', asdate: 'as', cldate: 'cl' };
+  const [rngd, setRngd] = useState({}); // what is being typed, per timeline
+  // Field filters (Prospect, Contact, Sales, Classification, Status fields), all inside the Filters column:
+  // choose a field, then a value; what is applied is listed below with a remove button
+  const [fpk, setFpk] = useState('');
+  const ffOn = (v) => v !== '' && v != null && !(Array.isArray(v) && !v.length);
+  const setFF = (k, v) => patchNl({ ff: { ...(st.ff || {}), [k]: v }, page: 1 });
+  const ffTxt = (v) => (Array.isArray(v) ? v : [v]).map((x) => (x === FF_NONE ? '(not set)' : x)).join(' or ');
+  const ffVals = useMemo(() => {
+    if (pop !== 'srch') return {};
+    const out = {}; const pool = leads.filter((n) => !n.converted);
+    FFG.forEach(([, , fields]) => fields.forEach(([k, , t, get]) => {
+      if (t !== 'v') return;
+      const m = new Map(); let none = 0;
+      pool.forEach((n) => { const raw = get(n); const vs = (Array.isArray(raw) ? raw : [raw]).map((x) => String(x ?? '').trim()).filter(Boolean); if (!vs.length) none++; vs.forEach((v) => m.set(v, (m.get(v) || 0) + 1)); });
+      out[k] = { list: [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'en', { sensitivity: 'base' })), none };
+    }));
+    return out;
+  }, [pop, leads]);
+  const rngBox = (k) => {
+    // date + time boxes; time starts at 12:00 AM for From and 11:59 PM for To (the whole day), and can be changed
+    const saved = (st.rng || {})[k] || {};
+    const cur = rngd[k] || { fd: (saved.f || '').slice(0, 10), ft: (saved.f || '').slice(11, 16) || '00:00', td: (saved.t || '').slice(0, 10), tt: (saved.t || '').slice(11, 16) || '23:59' };
+    const set = (part, v) => setRngd((x) => ({ ...x, [k]: { ...cur, [part]: v } }));
+    const f = cur.fd ? `${cur.fd}T${cur.ft || '00:00'}` : ''; const t = cur.td ? `${cur.td}T${cur.tt || '23:59'}` : '';
+    const apply = () => { if (!f && !t) { toast('Choose the From or To date'); return; } if (f && t && f > t) { toast('From must be before To'); return; } patchNl({ rng: { ...(st.rng || {}), [k]: { f, t } }, page: 1 }); };
+    const clear = () => { const r = { ...(st.rng || {}) }; delete r[k]; patchNl({ rng: r, page: 1 }); setRngd((x) => ({ ...x, [k]: { fd: '', ft: '00:00', td: '', tt: '23:59' } })); };
+    const on = (st.rng || {})[k];
+    const box = { height: 30, fontSize: 12.5, padding: '0 6px', minWidth: 0 };
+    const pair = (lab, dk, tk) => (
+      <label className="sm" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>{lab}
+        <span style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(118px,1fr))', gap: 4 }}>
+          <input type="date" className="field" style={box} id={`od-rng-${k}-${dk}`} aria-label={`${DTL[k][0]} ${lab} date`} value={cur[dk]} onChange={(e) => set(dk, e.target.value)} />
+          <input type="time" className="field" style={box} id={`od-rng-${k}-${tk}`} aria-label={`${DTL[k][0]} ${lab} time`} value={cur[tk]} onChange={(e) => set(tk, e.target.value)} />
+        </span>
+      </label>
+    );
+    return (
+      <div className="sub" style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '6px 4px 10px 12px' }}>
+        <span className="sm b">Custom range · date and time</span>
+        {on && (
+          <div className="sm" id={`od-rng-${k}-on`} style={{ padding: '6px 8px', borderRadius: 8, background: 'color-mix(in srgb,var(--acc) 10%,transparent)', color: 'var(--ink)', lineHeight: 1.45 }}>
+            <b>Applied</b><br />From: {on.f ? fdt(on.f) : 'the start'}<br />To: {on.t ? fdt(on.t) : 'now'}
+          </div>
+        )}
+        {pair('From', 'fd', 'ft')}
+        {pair('To', 'td', 'tt')}
+        <span className="row" style={{ gap: 4 }}><button type="button" className="btn p xs" onClick={apply}>Apply</button>{on && <button type="button" className="btn s xs" onClick={clear}>Clear</button>}</span>
+      </div>
+    );
+  };
+  const dxBtn = (x, onState0) => { const rk = RNG_OF[x[0]]; const ron = !!(rk && (st.rng || {})[rk]); const onState = onState0 || ron; const open = dx[x[0]] !== undefined ? dx[x[0]] : ron; return (
     <Fragment key={x[0]}>
-      <button type="button" className={`oi ${onState ? 'on' : ''}`} onClick={() => setDx((d) => ({ ...d, [x[0]]: !d[x[0]] }))}>{x[1]}<I n={dx[x[0]] ? 'chevron-up' : 'chevron-down'} /></button>
-      {dx[x[0]] && x[2].map(([val, l]) => fi(x === fil.find((y) => y && y[0] === x[0]) ? 'f' : 'g', val, l, x[0].startsWith('g') ? st.g === val : st.f.includes(val), 'sub'))}
+      <button type="button" className={`oi ${onState ? 'on' : ''}`} onClick={() => setDx((d) => ({ ...d, [x[0]]: !open }))}>{x[1]}{ron && <span className="sm" style={{ marginLeft: 6, color: 'var(--acc)' }}>· range</span>}<I n={open ? 'chevron-up' : 'chevron-down'} /></button>
+      {open && x[2].map(([val, l]) => fi(x === fil.find((y) => y && y[0] === x[0]) ? 'f' : 'g', val, l, x[0].startsWith('g') ? st.g === val : st.f.includes(val), 'sub'))}
+      {open && rk && rngBox(rk)}
     </Fragment>
-  );
+  ); };
 
   const exportAll = () => exportRows(rows);
 
@@ -92,6 +145,10 @@ const CrmLeadsPage = () => {
     <>
       {fsections().map((sec) => { const on = st.f.filter((x) => sec.includes(x)); if (!on.length) return null; const head = fil.find((x) => x && x[2] && x[2].some((y) => y[0] === on[0])); return (
         <span key={sec[0]} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{head ? `${head[1]}: ${on.map((x) => head[2].find((y) => y[0] === x)[1]).join(' or ')}` : on.map(flab).join(' or ')}<button type="button" onClick={() => patchNl({ f: st.f.filter((x) => !sec.includes(x)), page: 1 })} aria-label="Remove this filter"><I n="x" /></button></span>); })}
+      {Object.entries(st.ff || {}).filter(([, v]) => ffOn(v)).map(([k, v]) => (
+        <span key={`ff${k}`} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{(FFIELDS[k] || [])[1] || k}: {ffTxt(v)}<button type="button" onClick={() => setFF(k, '')} aria-label={`Remove ${(FFIELDS[k] || [])[1] || k} filter`}><I n="x" /></button></span>))}
+      {Object.entries(st.rng || {}).map(([k, r]) => (
+        <span key={`rg${k}`} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="calendar" /></span>{DTL[k][0]}: {r.f ? fdt(r.f) : 'start'} – {r.t ? fdt(r.t) : 'now'}<button type="button" onClick={() => { const x = { ...(st.rng || {}) }; delete x[k]; patchNl({ rng: x, page: 1 }); setRngd((y) => ({ ...y, [k]: undefined })); }} aria-label="Remove date range"><I n="x" /></button></span>))}
       {(st.cust || []).map((c, i) => <span key={`c${i}`} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{custLabel(c)}<button type="button" onClick={() => patchNl({ cust: st.cust.filter((_, j) => j !== i), page: 1 })} aria-label="Remove custom filter"><I n="x" /></button></span>)}
       {st.g && <span className="ofac"><span style={{ color: '#017e84', display: 'flex' }}><I n="layers" /></span>{glab(st.g)}<button type="button" onClick={() => patchNl({ g: '' })} aria-label="Remove grouping"><I n="x" /></button></span>}
       {st.fav && <span className="ofac"><span style={{ color: '#e9a03b', display: 'flex' }}><I n="star" /></span>{(ODFAV.find((x) => x[0] === st.fav) || [])[1] || (myFavs.find((x) => x.id === st.fav) || {}).name || st.fav}<button type="button" onClick={() => patchNl({ fav: '' })} aria-label="Remove favourite"><I n="x" /></button></span>}
@@ -106,6 +163,26 @@ const CrmLeadsPage = () => {
         <div className="odrop osp">
           <div><h6><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>Filters</h6>
             {fil.map((x, i) => (!x ? <div key={`s${i}`} className="osep" /> : x[2] ? dxBtn(x, x[2].some((y) => st.f.includes(y[0]))) : fi('f', x[0], x[1], st.f.includes(x[0]))))}
+            <div className="osep" />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '4px 10px 6px' }}>
+              <span className="sm b">Filter by a field</span>
+              <select className="field" id="od-fpick" style={{ height: 30 }} value={fpk} onChange={(e) => setFpk(e.target.value)} aria-label="Choose a field">
+                <option value="">Choose a field…</option>
+                {FFG.map(([g, , fields]) => <optgroup key={g} label={g}>{fields.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>)}
+              </select>
+              {fpk && (FFIELDS[fpk][2] === 't'
+                ? <input className="field" id="od-fval" style={{ height: 30 }} autoFocus placeholder={`Type the ${FFIELDS[fpk][1].toLowerCase()}`} value={typeof (st.ff || {})[fpk] === 'string' ? st.ff[fpk] : ''} onChange={(e) => setFF(fpk, e.target.value)} aria-label={FFIELDS[fpk][1]} />
+                : <select className="field" id="od-fval" style={{ height: 30 }} value="" onChange={(e) => { if (e.target.value) { setFF(fpk, e.target.value); setFpk(''); } }} aria-label={FFIELDS[fpk][1]}>
+                  <option value="">Choose a value…</option>
+                  {(ffVals[fpk]?.list || []).map(([x, c]) => <option key={x} value={x}>{x} ({c})</option>)}
+                  {ffVals[fpk]?.none > 0 && <option value={FF_NONE}>(not set) ({ffVals[fpk].none})</option>}
+                </select>)}
+              {Object.entries(st.ff || {}).filter(([, v]) => ffOn(v)).map(([k, v]) => (
+                <span key={k} className="row sm" style={{ gap: 6, padding: '4px 8px', borderRadius: 8, background: 'color-mix(in srgb,var(--acc) 10%,transparent)' }}>
+                  <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><b>{(FFIELDS[k] || [])[1] || k}:</b> {ffTxt(v)}</span>
+                  <button type="button" className="ib" style={{ width: 20, height: 20, marginLeft: 'auto', flex: 'none' }} onClick={() => setFF(k, '')} aria-label={`Remove ${(FFIELDS[k] || [])[1] || k} filter`}><I n="x" /></button>
+                </span>))}
+            </div>
             <div className="osep" /><button type="button" className={`oi ${(st.cust || []).length ? 'on' : ''}`} onClick={() => setDx((d) => ({ ...d, cust: !d.cust }))}>Add Custom Filter<I n={dx.cust ? 'chevron-up' : 'chevron-down'} /></button>
             {dx.cust && (() => { const fd = NFIELDS.find((x) => x[0] === cfx.k) || NFIELDS[0]; const ops = NOPS[fd[2]]; const op = ops.some((o) => o[0] === cfx.op) ? cfx.op : ops[0][0]; const needV = !['set', 'unset'].includes(op); const typ = fd[2] === 'd' ? 'date' : fd[2] === 'n' ? 'number' : 'text';
               const add = () => { if (needV && !String(cfx.v).trim()) { toast('Enter a value'); return; } patchNl({ cust: [...(st.cust || []), { k: fd[0], op, v: cfx.v, v2: cfx.v2 }], page: 1 }); setCfx((x) => ({ ...x, v: '', v2: '' })); };
@@ -219,14 +296,17 @@ const CrmLeadsPage = () => {
   /* ── list: columns can be shown / hidden / moved, sorted and filtered ── */
   const cell = (n, k) => {
     switch (k) {
-      case 'name': return <><b style={{ color: 'var(--ink)' }}>{n.name}</b><div className="mono">{n.leadCode}{n.phone ? ` · ${n.phone}` : ''}</div></>;
+      case 'name': return <><b style={{ color: 'var(--ink)' }}>{n.name}</b><div className="mono">{n.leadCode}{n.phone ? ` · ${n.phone}` : ''}</div>{n.converted && n.converted.oppCode && <button type="button" className="btn s xs" style={{ marginTop: 4 }} title={`Open opportunity ${n.converted.oppCode} · ${n.converted.name}`} onClick={(e) => { e.stopPropagation(); navigate(`/crm/opps/${n.converted._id}`); }}><I n="arrow-right-left" />In opportunity {n.converted.oppCode}</button>}</>;
       case 'email': return n.email || <span className="muted">—</span>;
       case 'sp': return <><Person n={nsp(n) || 'Unassigned'} />{n.assignedAt && n.salesperson && <div className="sm muted">Assigned {iso(n.assignedAt) === TODAY() ? ftime(n.assignedAt) : fdate(iso(n.assignedAt))}</div>}{notStartedMin(n) > 0 && <div><span className="pill bad" style={{ marginTop: 3 }}><I n="alarm-clock" />Not started · {notStartedMin(n)} min</span></div>}</>;
       case 'team': return nteam(n) || <span className="muted">—</span>;
       case 'source': return n.source ? nsrc(n.source) : '—';
       case 'stage': return <Pill t={n.stage} tone={LSTONE[n.stage]} />;
       case 'priority': return <Ostars n={n} />;
-      case 'created': return fdate(ncreated(n));
+      case 'created': return <span style={{ whiteSpace: 'nowrap' }}>{fdt(n.createdAt)}</span>;
+      case 'assigned': return n.assignedAt ? <span style={{ whiteSpace: 'nowrap' }}>{fdt(n.assignedAt)}</span> : <span className="muted">Not assigned</span>;
+      case 'closed': return nclosedAt(n) ? <span style={{ whiteSpace: 'nowrap' }}>{fdt(nclosedAt(n))}</span> : <span className="muted">—</span>;
+      case 'referred': return nreferred(n) || <span className="muted">—</span>;
       case 'received': return fdt(n.receivedAt || n.createdAt);
       case 'prob': return `${n.probability || 0} %`;
       case 'product': return <>{n.product || '—'}<div className="sm muted">{n.contactName || ''}</div></>;
@@ -321,14 +401,16 @@ const CrmLeadsPage = () => {
       cells.push(
         <div key={di} className={di === T ? 'td' : ''}>
           <span className="muted">{d}</span>
-          {rows.filter((n) => ncreated(n) === di).map((n) => <button type="button" key={`c${n._id}`} className="ev" onClick={() => open(n)} title={`Created: ${n.name}`}>{n.name}</button>)}
+          {rows.filter((n) => ncreated(n) === di).map((n) => <button type="button" key={`c${n._id}`} className="ev" onClick={() => open(n)} title={`Created ${fdt(n.createdAt)}: ${n.name}`}>{ftime(n.createdAt)} · {n.name}</button>)}
+          {rows.filter((n) => n.assignedAt && nassigned(n) === di).map((n) => <button type="button" key={`s${n._id}`} className="ev" style={{ background: '#e2f5e9', color: '#1e6b3a' }} onClick={() => open(n)} title={`Assigned ${fdt(n.assignedAt)} to ${nsp(n) || 'nobody'}: ${n.name}`}>{ftime(n.assignedAt)} · Assigned · {n.name}</button>)}
+          {rows.filter((n) => nclosedAt(n) && nclosed(n) === di).map((n) => <button type="button" key={`l${n._id}`} className="ev" style={{ background: '#fde5e5', color: '#9b1c1c' }} onClick={() => open(n)} title={`Closed ${fdt(nclosedAt(n))}: ${n.name}`}>{ftime(nclosedAt(n))} · Closed · {n.name}</button>)}
           {rows.flatMap((n) => nacts(n).filter((a) => a.d === di).map((a) => <button type="button" key={`a${n._id}${a._id}`} className="ev a" onClick={() => open(n)} title={`${a.t}: ${n.name}`}>{a.t} · {n.name}</button>))}
         </div>
       );
     }
     return (
       <>
-        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}><b style={{ fontSize: 15 }}>{MON3[m]} {y}</b><span className="sm muted"><span className="otag" style={{ background: '#efe6ed', color: 'var(--acc)' }}>Lead created</span> <span className="otag" style={{ background: '#fff3cd', color: '#7a5a00' }}>Activity due</span></span></div>
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}><b style={{ fontSize: 15 }}>{MON3[m]} {y}</b><span className="sm muted"><span className="otag" style={{ background: '#efe6ed', color: 'var(--acc)' }}>Lead created</span> <span className="otag" style={{ background: '#e2f5e9', color: '#1e6b3a' }}>Assigned</span> <span className="otag" style={{ background: '#fde5e5', color: '#9b1c1c' }}>Closed</span> <span className="otag" style={{ background: '#fff3cd', color: '#7a5a00' }}>Activity due</span></span></div>
         <div className="ocal">{cells}</div>
       </>
     );

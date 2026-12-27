@@ -9,7 +9,8 @@ const ChangePassword = () => {
   const navigate = useNavigate();
 
   const { loading } = useSelector((s) => s.users);
-  const { isFirstLogin } = useSelector((s) => s.auth);
+  const { isFirstLogin, permissions } = useSelector((s) => s.auth);
+  const crmOnly = (permissions || []).length > 0 && permissions.every((p) => typeof p === 'string' && p.startsWith('crm'));
 
   const [form, setForm] = useState({
     currentPassword: '',
@@ -55,7 +56,7 @@ const ChangePassword = () => {
     );
 
     if (res.meta.requestStatus === 'fulfilled') {
-      navigate('/dashboard');
+      navigate(crmOnly ? '/crm' : '/dashboard');
     } else {
       setError(res.payload || 'Password change failed');
     }

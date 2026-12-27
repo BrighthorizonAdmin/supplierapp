@@ -23,6 +23,7 @@ schema.add({
   followers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], // tagged people (full access)
   fromLead: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmLead' },
   // requirement doc, chapter 2
+  srcVia: { type: String, trim: true, default: '' }, // copied from the lead: Source was filled automatically and is locked
   invoiceBranch: { type: String, trim: true, default: '' },          // branch the invoice is raised from
   salesBuddy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   misTag: { type: String, trim: true, default: '' },                 // Sales / MIS tag
@@ -35,6 +36,7 @@ schema.add({
     repliedAt: { type: Date },
     note: { type: String, trim: true, default: '' },
   },
+  wonByQuote: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmQuotation' }, // the Sales Order that moved it to Won
   mergedLeads: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CrmLead' }], // leads merged into this opportunity on convert
 });
 

@@ -2,6 +2,7 @@ const express = require('express');
 const c = require('./crm.controller');
 const { authenticate } = require('../../middlewares/auth.middleware');
 const { need, enter, who } = require('./crm.access');
+const { AppError } = require('../../middlewares/error.middleware');
 
 /**
  * Buvvas CRM routes, mounted at /api/crm.
@@ -21,6 +22,9 @@ const QR = need('quotes'); const QW = need('quotes', 'write');
 const IR = need('invoices'); const IW = need('invoices', 'write');
 const PW = need('products', 'write');
 const MW = need('masters', 'write');
+// creating / editing salespeople and other CRM users: super admin only
+const SA = (req, res, next) => ([].concat((req.user && req.user.role) || []).includes('super-admin') ? next()
+  : next(new AppError('Only the super admin can create or edit salespeople', 403)));
 const IMP = need('leads', 'import');
 const ARC = need('leads', 'archive');
 
@@ -30,13 +34,42 @@ router.get('/insights', R, c.insights);
 router.get('/masters', R, c.getMasters);
 router.put('/masters/salesperson-team/:userId', MW, c.setSalespersonTeam);
 router.post('/masters-city', W, c.saveCity); // a new city can be added from the prospect form too
+router.post('/masters-state', MW, c.saveState); // add / edit one state (name, GST code, abbreviation)
 router.delete('/masters-city/:name', MW, c.removeCity);
+router.get('/masters-city-info', R, c.getCityInfo); // STD, district, zone, class, country, ISD, extinct, pincodes per city
+// City / State masters from Excel: template download, then import (?apply=1 saves; without it only a preview)
+const geo = require('./crm.geo');
+const geoUpload = require('multer')({ storage: require('multer').memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } }).single('file');
+router.get('/masters-geo/:kind/template', R, (req, res, next) => geo.template(req.params.kind).then((buf) => {
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${req.params.kind === 'city' ? 'City' : 'State'}_master_template.xlsx"`);
+  res.send(Buffer.from(buf));
+}, next));
+// City: anyone who can add a city from the forms. State (GST codes): Masters write only, same as editing a state by hand
+const GEO = (req, res, next) => (req.params.kind === 'city' ? W : MW)(req, res, next);
+router.post('/masters-geo/:kind/import', GEO, geoUpload, (req, res, next) => geo.importGeo(req.params.kind, req.file && req.file.buffer, req.query.apply === '1', req.user.id)
+  .then((data) => res.json({ success: true, message: data.applied ? 'Imported' : 'Checked', data }), next));
+// Prospect master from Excel: template, then import (?apply=1 saves; without it only a preview)
+const prosImp = require('./crm.prospimport');
+router.get('/prospects-import/template', R, (req, res, next) => prosImp.template(req.query.partner === '1').then((buf) => {
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${req.query.partner === '1' ? 'Partner' : 'Prospect'}_master_template.xlsx"`);
+  res.send(Buffer.from(buf));
+}, next));
+router.post('/prospects-import', W, geoUpload, (req, res, next) => prosImp.importProspects(req.file && req.file.buffer, req.query.apply === '1', req.user, { partner: req.query.partner === '1' })
+  .then((data) => res.json({ success: true, message: data.applied ? 'Imported' : 'Checked', data }), next));
 router.put('/masters-people/:list', MW, c.setPeople);
+router.get('/masters-people-roles', SA, c.peopleRoles);
+router.put('/masters-people-user/:id', SA, c.updatePerson);
+router.post('/masters-people/:list/user', SA, c.createPerson); // create the login user right here (super admin only)
 router.put('/masters/:category', MW, c.updateMaster);
+router.post('/masters/:category/rename', MW, c.renameMaster); // edit one value; records using it follow
 router.get('/assignment', R, c.getAssign);
 router.put('/assignment', MW, c.setAssign);
 router.get('/targets', R, c.getTargets);
 router.put('/targets/:month/:userId', MW, c.setTarget);
+router.get('/targets-report', R, c.targetReport);
+router.get('/targets-person/:userId', R, c.personYear);
 
 router.get('/prospects', R, c.listProspects);
 router.get('/prospects-check', R, c.checkProspect);
@@ -45,6 +78,7 @@ router.post('/prospects-merge', MW, c.mergeProspects);
 router.put('/prospects/:id', W, c.updateProspect);
 
 router.get('/leads', LR, c.getLeads);
+router.get('/leads-fresh', LR, c.freshLeads); // ?since=ISO: integration leads for the new-lead pop-up
 router.post('/leads', LW, c.createLead);
 router.post('/leads/import', IMP, c.importLeads);
 router.get('/leads-next-code', LR, c.nextLeadCode);
@@ -89,6 +123,8 @@ router.get('/pricelists', R, c.listPriceLists);
 router.post('/pricelists', PW, c.createPriceList);
 router.put('/pricelists/:id', PW, c.updatePriceList);
 router.delete('/pricelists/:id', PW, c.removePriceList);
+router.get('/quote-rules', R, c.getQuoteRules);
+router.put('/quote-rules', MW, c.setQuoteRules);
 router.get('/quote-templates', R, c.listTemplates);
 router.post('/quote-templates', PW, c.createTemplate);
 router.put('/quote-templates/:id', PW, c.updateTemplate);
@@ -102,6 +138,8 @@ router.get('/quotes/:id', QR, c.getQuote);
 router.patch('/quotes/:id', QW, c.updateQuote);
 router.patch('/quotes/:id/stage', QW, c.quoteStage);
 router.patch('/quotes/:id/cancel', QW, c.cancelQuote);
+router.patch('/quotes/:id/revise', QW, c.reviseQuote);
+router.post('/quotes/:id/approval', QW, c.quoteApproval); // managers only (checked in the service)
 router.patch('/quotes/:id/draft', QW, c.draftQuote);
 router.post('/quotes/:id/send', QW, c.sendQuote);
 router.post('/quotes/:id/timeline', QW, c.quoteNote);

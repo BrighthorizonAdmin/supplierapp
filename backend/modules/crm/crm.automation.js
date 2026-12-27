@@ -49,10 +49,19 @@ const nextSalesperson = async (team) => {
   const cfg = await getAssign();
   if (!cfg.enabled) return null;
   const map = (await getDoc(SP_TEAMS)).map || {};
-  let ids = Object.keys(map).filter((id) => map[id] && (!team || map[id] === team));
-  if (!ids.length && team) ids = Object.keys(map).filter((id) => map[id]); // team has nobody: use everyone
-  if (!ids.length) return null;
-  const users = await User.find({ _id: { $in: ids.filter(isId) }, isActive: { $ne: false } }).select('name').sort({ name: 1 }).lean();
+  // only real salespeople: ticked in Masters → Salesperson (when that list is set) and with CRM access.
+  // Someone without CRM access (e.g. Support) never receives a lead; with nobody eligible the lead stays unassigned.
+  const ticked = (((await getDoc('People Lists')).map || {}).salesperson || []).map(String);
+  const { crmRoleSet, hasCrm } = require('./crm.access');
+  const roles = await crmRoleSet();
+  const eligible = async (ids) => {
+    const list = ids.filter(isId).filter((id) => !ticked.length || ticked.includes(String(id)));
+    if (!list.length) return [];
+    const us = await User.find({ _id: { $in: list }, isActive: { $ne: false } }).select('name role').sort({ name: 1 }).lean();
+    return us.filter((u) => hasCrm(u, roles));
+  };
+  let users = await eligible(Object.keys(map).filter((id) => map[id] && (!team || map[id] === team)));
+  if (!users.length && team) users = await eligible(Object.keys(map).filter((id) => map[id])); // team has nobody: use everyone
   if (!users.length) return null;
   const key = team || '*';
   const i = users.findIndex((u) => String(u._id) === String(cfg.last[key] || ''));
@@ -168,7 +177,7 @@ const syncWebsite = async () => {
         name: `${e.name}${e.businessType ? ` · ${e.businessType}` : ''}`.slice(0, 200),
         contactName: e.name, phone: e.mobile, email: e.email || '', source: 'Website',
         campaign: WEB_SOURCES[e.source] || 'Website form', notes: e.message || '',
-      }, sys, { quiet: true });
+      }, sys, { quiet: true, via: 'Website form' });
       await CrmLead.updateOne({ _id: lead._id }, { $set: { extRef: key } });
     } catch (err) { logger.error(`CRM website lead ${e.enquiryNumber || e._id} not created: ${err.message}`); }
   }
@@ -192,6 +201,56 @@ const setTarget = async (month, userId, amount, by) => {
   return { month: k, targets: cur };
 };
 
+/* Target vs achieved. Achieved = opportunities moved to Won in that month by the salesperson. Value of a won deal:
+ * the confirmed Sales Order's amount before GST when it was won through a Sales Order, else the Expected Revenue. */
+const monthRange = (k) => { const [y, m] = k.split('-').map(Number); return [new Date(y, m - 1, 1), new Date(y, m, 1)]; };
+const wonIn = async (from, to, userId) => {
+  const q = { stage: 'Won', wonLostDate: { $gte: from, $lt: to } };
+  if (userId) q.salesperson = userId;
+  const rows = await CrmOpportunity.find(q).select('oppCode name salesperson expectedRevenue wonLostDate wonByQuote').populate('wonByQuote', 'number untaxed total').lean();
+  return rows.map((o) => ({ _id: o._id, oppCode: o.oppCode, name: o.name, salesperson: String(o.salesperson || ''), at: o.wonLostDate,
+    order: o.wonByQuote ? o.wonByQuote.number : '', value: Math.round(o.wonByQuote ? (o.wonByQuote.untaxed || 0) : (o.expectedRevenue || 0)) }));
+};
+const pctOf = (a, t) => (t > 0 ? Math.round((a / t) * 1000) / 10 : null);
+// Monthly tab: every salesperson with that month's target, achieved value and the deals behind it
+const targetReport = async (month) => {
+  const k = monthKey(month);
+  const tg = ((await getDoc(K_TARGETS)).map || {})[k] || {};
+  const [from, to] = monthRange(k);
+  const deals = await wonIn(from, to);
+  const by = {};
+  deals.forEach((d) => { (by[d.salesperson] = by[d.salesperson] || []).push(d); });
+  const ids = [...new Set([...Object.keys(tg), ...Object.keys(by)])];
+  const rows = ids.map((id) => { const ds = by[id] || []; const a = ds.reduce((s, d) => s + d.value, 0); return { user: id, target: tg[id] || 0, achieved: a, deals: ds.length, pct: pctOf(a, tg[id] || 0), wins: ds }; });
+  const T = rows.reduce((s, r) => s + r.target, 0); const A = rows.reduce((s, r) => s + r.achieved, 0);
+  return { month: k, rows, total: { target: T, achieved: A, deals: deals.length, pct: pctOf(A, T) } };
+};
+// Performance tab: one salesperson, month by month for a year (up to this month when it is the current year)
+const personYear = async (userId, year) => {
+  if (!isId(userId)) throw new AppError('Invalid salesperson', 400);
+  const now = new Date();
+  const y = /^\d{4}$/.test(String(year)) ? Number(year) : now.getFullYear();
+  if (y > now.getFullYear()) throw new AppError('That year has not started yet', 400);
+  const last = y === now.getFullYear() ? now.getMonth() : 11;
+  const all = (await getDoc(K_TARGETS)).map || {};
+  const deals = await wonIn(new Date(y, 0, 1), new Date(y, last + 1, 1), userId);
+  let cT = 0; let cA = 0;
+  const months = [];
+  for (let m = 0; m <= last; m += 1) {
+    const k = `${y}-${String(m + 1).padStart(2, '0')}`;
+    const t = (all[k] || {})[String(userId)] || 0;
+    const ds = deals.filter((d) => new Date(d.at).getMonth() === m);
+    const a = ds.reduce((s, d) => s + d.value, 0);
+    cT += t; cA += a;
+    months.push({ month: k, target: t, achieved: a, deals: ds.length, pct: pctOf(a, t), cumTarget: cT, cumAchieved: cA, wins: ds });
+  }
+  const met = months.filter((x) => x.target > 0 && x.achieved >= x.target).length;
+  const withT = months.filter((x) => x.target > 0).length;
+  const best = months.reduce((b, x) => (x.achieved > (b ? b.achieved : 0) ? x : b), null);
+  return { user: String(userId), year: y, upTo: months.length ? months[months.length - 1].month : null, months,
+    total: { target: cT, achieved: cA, deals: deals.length, pct: pctOf(cA, cT), monthsMet: met, monthsWithTarget: withT, best: best ? best.month : null } };
+};
+
 /* ───────── timer ───────── */
 
 let timer = null; let busy = false;
@@ -210,5 +269,5 @@ const startAutomation = () => {
 
 module.exports = {
   getAssign, setAssign, nextSalesperson, mentionedUsers, markMentions, notifyMentions, notifyUser,
-  remind, syncWebsite, getTargets, setTarget, startAutomation, tick, K_ASSIGN, K_TARGETS, K_WEB,
+  remind, syncWebsite, getTargets, setTarget, targetReport, personYear, startAutomation, tick, K_ASSIGN, K_TARGETS, K_WEB,
 };

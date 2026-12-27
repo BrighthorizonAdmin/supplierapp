@@ -6,7 +6,7 @@ const DEFAULT_MASTERS = {
   'Source': ['IndiaMART', 'Meta Ads', 'Inbound Enquiry', 'Excel Upload', 'Event', 'Website'],
   'Deal Product or Service': ['Android POS terminal', 'Thermal receipt printer', 'KOT kitchen printer', 'Barcode label printer', 'Barcode scanner', 'Billing software licence', 'AMC and support'],
   'Title': ['Mr.', 'Ms.', 'Mrs.', 'Dr.', 'Prof.'],
-  'Tags': ['New', 'Upsell', 'Cross Sell', 'Renewal', 'Hot'],
+  'Tags': ['New', 'Upsell', 'Cross Sell', 'Renewal', 'Hot'], // Deal Tags: the kind of deal (the stage bar tracks progress)
   'Nature of Business': ['MBO', 'Brand with EBO', 'Wholesaler', 'Brand'],
   'Industry': ['Retail', 'Hospitality', 'Healthcare', 'Fuel and Energy', 'Education', 'Manufacturing'],
   'Vertical': ['Supermarket', 'Apparel', 'Footwear', 'Restaurant', 'Pharmacy', 'Fuel station', 'Electronics', 'Jewellery'],

@@ -9,10 +9,10 @@ export const SearchMoreDlg = ({ field, onClose, onPick }) => {
   const { activePros, people, masters } = useCrm();
   const LIST = { salesperson: 'salesperson', presales1: 'presales', presales2: 'presales', generatedBy: 'generatedBy' };
   const [q, setQ] = useState('');
-  const isPro = field === 'prospect' || field === 'referredBy';
+  const isPro = field === 'prospect' || field === 'referredBy' || field === 'partner';
   const cols = isPro ? ['Name', 'Type', 'City', 'GSTIN'] : ['Name', 'Login', 'Role', 'Sales Team', 'Status'];
   const all = isPro
-    ? activePros().map((p) => ({ id: p._id, text: `${p.name} ${p.city}`, cells: [p.name, p.type, p.city, p.gstin ? <span className="mono">{p.gstin}</span> : ''] }))
+    ? activePros().filter((p) => (field === 'partner' ? p.partner : field === 'referredBy' ? !p.partner : true)).map((p) => ({ id: p._id, text: `${p.name} ${p.city}`, cells: [p.name, p.type, p.city, p.gstin ? <span className="mono">{p.gstin}</span> : ''] }))
     : people(LIST[field] || 'salesperson').map((u) => ({ id: u._id, text: `${u.name} ${u.email}`, cells: [<Person key="p" n={u.name} />, u.email, roleLabel(u.role), (masters.salespersonTeams || {})[u._id] || '', <Pill key="s" t="Confirmed" tone="good" />] }));
   const rows = all.filter((x) => !q || x.text.toLowerCase().includes(q.toLowerCase()));
   return (

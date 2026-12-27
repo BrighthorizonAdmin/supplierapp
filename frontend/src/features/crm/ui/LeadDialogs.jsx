@@ -1,14 +1,15 @@
 // Buvvas CRM — lead dialogs, ported from the CRM mockup (odSchedDlg, odLostDlg, odMailDlg, odSmsDlg, odImport, odProspectDlg, odContactDlg).
 import { useEffect, useState } from 'react';
+import PhoneCC from './PhoneCC';
 import { Dlg, OB, Ofr, I, TODAY, Person } from './kit';
-import { crmApi, errMsg, isQuietError, phoneOk, emailOk, phoneChars, PHONE_HINT, EMAIL_HINT } from '../crmApi';
+import { crmApi, errMsg, isQuietError, phoneOk, emailOk, gstOk, phoneChars, PHONE_HINT, EMAIL_HINT, GST_HINT } from '../crmApi';
 import { useCrm } from '../store/CrmStore';
+import { useCrmAccess } from '../crmAccess';
+import { MAIL_TPL, formalMail } from './outbox';
+import CityInput from './CityInput';
 
-const TPLM = [
-  ['Missed call follow-up', 'Sorry we missed your call', 'Hello,\n\nGreetings from Buvvas.\n\nWe tried reaching you about your enquiry. Please reply with a good day and time to talk.\n\nWarm regards,\nBuvvas Sales Team'],
-  ['POS catalogue with GST prices', 'Buvvas POS catalogue', 'Hello,\n\nThank you for your enquiry. Our catalogue with GST-inclusive prices is attached.\n\nWarm regards,\nBuvvas Sales Team'],
-  ['Demo confirmation', 'Your Buvvas demo is confirmed', 'Hello,\n\nThis confirms the product demo at your store. Our executive will reach on time.\n\nWarm regards,\nBuvvas Sales Team'],
-];
+// formal email templates (ui/outbox.js), as [name, subject, letter] with 'Dear Sir/Madam'
+const TPLM = Object.keys(MAIL_TPL).map((k) => { const f = formalMail(k, {}); return [k, f.subject, f.body]; });
 export { TPLM };
 
 /* Schedule Activity: Schedule / Schedule & Mark as Done / Done & Schedule Next */
@@ -39,7 +40,7 @@ export const SchedDlg = ({ lead, type, edit, onClose, onSave }) => {
         </div>
         <div>
           <Ofr label="Due Date" id="ad"><input className="oin" type="date" id="od-ad" value={f.due} onChange={s('due')} /></Ofr>
-          <Ofr label="Assigned to" id="au"><select className="oin" id="od-au" value={f.assignedTo} onChange={s('assignedTo')}><option value="" />{users.map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
+          <Ofr label="Assigned to" id="au"><select className="oin" id="od-au" value={f.assignedTo} onChange={s('assignedTo')}><option value="" />{users.filter((u) => u.crm !== false || u._id === f.assignedTo).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
         </div>
       </div>
       <textarea className="oin" id="od-an" rows={4} placeholder="Log a note..." style={{ marginTop: 10 }} value={f.note} onChange={s('note')} />
@@ -77,7 +78,8 @@ export const ConvertDlg = ({ lead, onClose, onDone, toast }) => {
   const { people, masters } = useCrm();
   const [rows, setRows] = useState(null);
   const [mode, setMode] = useState('convert');
-  const [target, setTarget] = useState('');
+  const { canAssign } = useCrmAccess();
+  const [target, setTarget] = useState(''); // the ONE opportunity or lead to merge with: picked by the user, never pre-selected
   const [sp, setSp] = useState((lead.salesperson && (lead.salesperson._id || lead.salesperson)) || '');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -85,66 +87,84 @@ export const ConvertDlg = ({ lead, onClose, onDone, toast }) => {
       const r = [...c.opps.map((o) => ({ id: o._id, t: 'Opportunity', code: o.oppCode, created: o.createdAt, name: o.name, contact: o.contactName, email: o.email, stage: o.stage, sp: o.salesperson?.name || '', team: o.salesTeam })),
         ...c.leads.map((x) => ({ id: x._id, t: 'Lead', code: x.leadCode, created: x.createdAt, name: x.name, contact: x.contactName, email: x.email, stage: x.stage, sp: x.salesperson?.name || '', team: '' }))];
       setRows(r);
-      const firstOpp = r.find((x) => x.t === 'Opportunity');
-      setTarget(firstOpp ? firstOpp.id : ''); setMode(firstOpp ? 'merge' : 'convert');
+      if (r.length) setMode('merge');
     }).catch(() => setRows([]));
   }, [lead._id]);
   const team = (masters.salespersonTeams || {})[sp] || '';
-  const oppRows = (rows || []).filter((r) => r.t === 'Opportunity');
-  const leadRows = (rows || []).filter((r) => r.t === 'Lead');
-  const tgt = oppRows.find((r) => r.id === target);
-  const merging = mode === 'merge' && !!tgt;
+  const tgt = (rows || []).find((r) => r.id === target);
+  const tgtOpp = !!tgt && tgt.t === 'Opportunity';
+  const merging = mode === 'merge' && tgtOpp;            // into an existing opportunity
+  const withLead = mode === 'merge' && !!tgt && !tgtOpp;  // a new opportunity that takes in the chosen lead too
+  const needPick = mode === 'merge' && (rows || []).length > 0 && !tgt;
+  const pick = (id) => { setMode('merge'); setTarget(id); };
   const go = async () => {
+    if (needPick) { toast('Select the one opportunity or lead to merge with (the round button in the list)'); return; }
     setBusy(true);
     try {
-      const body = { mode: merging ? 'merge' : 'convert', salesperson: sp, mergeInto: merging ? tgt.id : undefined, mergeLeads: mode === 'merge' ? leadRows.map((r) => r.id) : [] };
+      const body = { mode: merging ? 'merge' : 'convert', salesperson: sp, mergeInto: merging ? tgt.id : undefined, mergeLeads: withLead ? [tgt.id] : [] }; // only the one chosen record; other leads of the customer are never touched
       const r = await crmApi.convert(lead._id, body);
-      onDone(r.opportunity, merging);
+      onDone(r.opportunity, merging, withLead ? 1 : 0);
     } catch (e) { setBusy(false); if (!isQuietError(e)) toast(errMsg(e)); }
   };
+  const btn = needPick ? 'Select one to merge with' : merging ? `Merge into ${tgt.code}` : withLead ? `Merge with ${tgt.code}` : 'Create Opportunity';
   return (
-    <Dlg title="Convert to opportunity" size="lg" nofocus onClose={onClose} foot={<><OB t={merging ? `Merge into ${tgt.code}` : 'Create Opportunity'} cls="p" disabled={busy || !rows} onClick={go} /><OB t="Cancel" onClick={onClose} /></>}>
+    <Dlg title="Convert to opportunity" size="lg" nofocus onClose={onClose} foot={<><OB t={btn} cls="p" disabled={busy || !rows || needPick} onClick={go} /><OB t="Cancel" onClick={onClose} /></>}>
       <div className="ofr"><label>Conversion Action</label><div className="oradio" style={{ flexDirection: 'column', gap: 4, paddingTop: 5 }}>
         <label><input type="radio" name="od-cvm" checked={mode === 'convert'} onChange={() => setMode('convert')} /> Convert to a new opportunity</label>
-        <label><input type="radio" name="od-cvm" checked={mode === 'merge'} disabled={!rows || !rows.length} onChange={() => setMode('merge')} /> Merge with existing opportunities</label>
+        <label><input type="radio" name="od-cvm" checked={mode === 'merge'} disabled={!rows || !rows.length} onChange={() => setMode('merge')} /> Merge with an existing opportunity or lead{rows && !rows.length ? ' (none for this customer)' : ''}</label>
       </div></div>
-      {mode === 'merge' && (
-        <p id="od-cvwhat" className="ohint" style={{ margin: '4px 0 8px' }}>
-          {tgt ? <>This lead is merged into <b>{tgt.code} · {tgt.name}</b> (pick another below). You will be taken to that opportunity; the lead is listed there under <b>More Info → Merged leads</b>.</> : <>No open opportunity for this customer: a new opportunity is created.</>}
-          {leadRows.length > 0 && <> The {leadRows.length} other lead{leadRows.length > 1 ? 's' : ''} below {leadRows.length > 1 ? 'are' : 'is'} archived and linked to it too (click × to leave one out).</>}
-        </p>
-      )}
+      <p id="od-cvwhat" className="ohint" style={{ margin: '4px 0 8px' }}>
+        {mode === 'merge'
+          ? (merging ? <>Lead <b>{lead.leadCode}</b> will be merged into opportunity <b>{tgt.code} · {tgt.name}</b>{tgt.stage === 'Won' ? <> (already <b>Won</b>)</> : null}.</>
+            : withLead ? <>A new opportunity is created from lead <b>{lead.leadCode}</b> and lead <b>{tgt.code} · {tgt.name}</b> is merged into it.</>
+              : <><b>Select one</b> opportunity or lead to merge with, using the round button in the list below.</>)
+          : <>A new opportunity is created from lead <b>{lead.leadCode}</b>.</>}
+        {mode === 'merge' && tgt ? <> Every other record in the list stays as it is.</> : null}
+        {' '}You can find merged leads later under <b>Opportunities → Merged</b>.
+      </p>
       <div className="osec">Assign this opportunity to</div>
-      <Ofr label="Salesperson" id="cvsp"><select className="oin" id="od-cvsp" value={sp} disabled={merging} onChange={(e) => setSp(e.target.value)}><option value="" />{people('salesperson', sp).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
+      <Ofr label="Salesperson" id="cvsp"><select className="oin" id="od-cvsp" value={sp} disabled={merging || !canAssign} onChange={(e) => setSp(e.target.value)}><option value="" />{people('salesperson', sp).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
       <Ofr label="Sales Team"><span className="oro" id="od-cvteam">{merging ? `${tgt.team || ''} (kept from ${tgt.code})` : team}</span></Ofr>
-      <div className="osec">Opportunities</div>
+      <div className="osec">Same customer: opportunities and leads</div>
       <div className="olist" style={{ border: 0 }}><table>
-        <thead><tr>{mode === 'merge' && oppRows.length > 0 && <th>Merge into</th>}<th>Created on</th><th>Opportunity</th><th>Type</th><th>Contact Name</th><th>Email</th><th>Stage</th><th>Salesperson</th><th>Sales Team</th><th /></tr></thead>
-        <tbody>{rows === null ? <tr><td colSpan={10} className="muted">Loading…</td></tr> : rows.length ? rows.map((r) => (
-          <tr key={r.id} style={{ cursor: 'default' }}>
-            {mode === 'merge' && oppRows.length > 0 && <td>{r.t === 'Opportunity' && <input type="radio" name="od-cvt" aria-label={`Merge into ${r.code}`} checked={target === r.id} onChange={() => setTarget(r.id)} />}</td>}
-            <td>{new Date(r.created).toLocaleDateString('en-GB')}</td><td>{r.name}<div className="mono sm muted">{r.code}</div></td><td>{r.t}</td><td>{r.contact}</td><td>{r.email}</td><td>{r.stage}</td><td>{r.sp ? <Person n={r.sp} /> : ''}</td><td>{r.team || (masters.salespersonTeams || {})[r.sp] || ''}</td>
-            <td><button type="button" className="oib" title="Leave out of the merge" aria-label={`Remove ${r.name}`} onClick={() => { setRows((x) => x.filter((y) => y.id !== r.id)); if (target === r.id) setTarget((oppRows.find((y) => y.id !== r.id) || {}).id || ''); }}><I n="x" /></button></td></tr>
-        )) : <tr><td colSpan={10} className="muted">No existing leads or opportunities for this customer.</td></tr>}</tbody>
+        <thead><tr><th title="Pick one opportunity or lead to merge with">Merge with</th><th>Created on</th><th>Opportunity / Lead</th><th>Type</th><th>Contact Name</th><th>Email</th><th>Stage</th><th>Salesperson</th><th>Sales Team</th></tr></thead>
+        <tbody>{rows === null ? <tr><td colSpan={9} className="muted">Loading…</td></tr> : rows.length ? rows.map((r) => {
+          const on = mode === 'merge' && target === r.id;
+          return (
+            <tr key={r.id} style={{ cursor: 'pointer', background: on ? 'color-mix(in srgb,var(--acc) 9%,transparent)' : undefined }} onClick={() => pick(r.id)}>
+              <td onClick={(e) => e.stopPropagation()}><input type="radio" name="od-cvt" aria-label={`Merge with ${r.code}`} checked={on} onChange={() => pick(r.id)} /></td>
+              <td>{new Date(r.created).toLocaleDateString('en-GB')}</td><td>{r.name}<div className="mono sm muted">{r.code}</div></td><td>{r.t}</td><td>{r.contact}</td><td>{r.email}</td><td>{r.stage}</td><td>{r.sp ? <Person n={r.sp} /> : ''}</td><td>{r.team || (masters.salespersonTeams || {})[r.sp] || ''}</td></tr>
+          );
+        }) : <tr><td colSpan={9} className="muted">No existing leads or opportunities for this customer.</td></tr>}</tbody>
       </table></div>
     </Dlg>
   );
 };
 
 /* Compose Email / Send SMS Text Message (saved to the lead's timeline) */
-export const MailDlg = ({ lead, onClose, onSend, toast }) => {
-  const [sub, setSub] = useState('Your enquiry with Buvvas');
-  const [body, setBody] = useState('');
+export const MailDlg = ({ lead, me, onClose, onSend, toast }) => {
+  const letter = (k) => formalMail(k, { name: lead.contactName, biz: lead.name, req: lead.requirement || lead.product || '', me });
+  const [sub, setSub] = useState(() => letter('').subject);
+  const [body, setBody] = useState(() => letter('').body);
+  const [tried, setTried] = useState(false);
+  const go = () => {
+    setTried(true);
+    if (!lead.email) { toast('This lead has no email address yet'); return; }
+    if (!sub.trim()) { toast('Write the email subject'); return; }
+    if (!body.trim()) { toast('Write the email message'); return; }
+    onSend({ kind: 'mail', subject: sub.trim(), text: body });
+  };
+  const red = (b) => (tried && b ? { boxShadow: 'inset 0 0 0 1.5px var(--bad)' } : undefined);
   return (
     <Dlg title="Compose Email" size="lg" onClose={onClose} foot={<>
-      <OB t="Send" cls="p" onClick={() => (body.trim() ? onSend({ kind: 'mail', subject: sub, text: body }) : toast('Write a message first'))} />
+      <OB t="Send" cls="p" onClick={go} />
       <OB t="Discard" onClick={onClose} />
     </>}>
-      <Ofr label="Recipients"><span className="oro">Followers of the document and</span>{lead.email && <span className="otag">{lead.contactName || lead.name} &lt;{lead.email}&gt;</span>}</Ofr>
-      <Ofr label="Subject" id="ms"><input className="oin" id="od-ms" value={sub} onChange={(e) => setSub(e.target.value)} /></Ofr>
-      <textarea className="oin" id="od-mb" rows={9} style={{ marginTop: 10 }} placeholder="Write your message..." value={body} onChange={(e) => setBody(e.target.value)} />
+      <Ofr label="To">{lead.email ? <span className="otag">{lead.contactName || lead.name} &lt;{lead.email}&gt;</span> : <span className="oro">No email address</span>}</Ofr>
+      <Ofr label="Subject *" id="ms"><input className="oin" id="od-ms" style={red(!sub.trim())} value={sub} onChange={(e) => setSub(e.target.value)} /></Ofr>
+      <textarea className="oin" id="od-mb" rows={14} style={{ marginTop: 10, ...red(!body.trim()) }} placeholder="Write your message..." value={body} onChange={(e) => setBody(e.target.value)} />
       <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-        <label className="row sm" htmlFor="od-mt">Load template <select className="oin" id="od-mt" style={{ width: 220 }} defaultValue="" onChange={(e) => { const x = TPLM[+e.target.value]; if (x) { setSub(x[1]); setBody(x[2]); } }}><option value="" />{TPLM.map((x, i) => <option key={x[0]} value={i}>{x[0]}</option>)}</select></label>
+        <label className="row sm" htmlFor="od-mt">Template <select className="oin" id="od-mt" style={{ width: 240 }} defaultValue="" onChange={(e) => { const f = letter(e.target.value); setSub(f.subject); setBody(f.body); }}><option value="">Formal letter (blank)</option>{Object.keys(MAIL_TPL).map((k) => <option key={k}>{k}</option>)}</select></label>
       </div>
       {!lead.email && <p className="ohint">This lead has no email address yet. Add it in the Contact section first.</p>}
     </Dlg>
@@ -251,12 +271,12 @@ const ContactDlg = ({ edit, onClose, onSave, onRemove, toast }) => {
             <Ofr label="Title"><select className="oin" value={c.title} onChange={s('title')}><option value="">e.g. Mr.</option>{M('Title').map((t) => <option key={t}>{t}</option>)}</select></Ofr>
             <Ofr label="Job Position"><input className="oin" value={c.job} onChange={s('job')} placeholder="e.g. Sales Director" /></Ofr>
           </>}
-          {addr && <Ofr label="Address"><div style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}><input className="oin" placeholder="Street..." value={c.street} onChange={s('street')} /><div className="row" style={{ gap: 6 }}><CityInput id="od-ccity" style={{ flex: '1.6 1 0', minWidth: 0 }} value={c.city} onChange={(v, st) => setC((x) => ({ ...x, city: v, state: st || x.state }))} /><input className="oin" placeholder="ZIP" value={c.zip} onChange={s('zip')} /><input className="oin" placeholder="State" value={c.state} onChange={s('state')} /></div></div></Ofr>}
+          {addr && <Ofr label="Address"><div style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}><input className="oin" placeholder="Street..." value={c.street} onChange={s('street')} /><CityInput id="od-ccity" style={{ width: '100%' }} value={c.city} onChange={(v, st) => setC((x) => ({ ...x, city: v, state: st || x.state }))} /><div className="row" style={{ gap: 6 }}><input className="oin" placeholder="ZIP" value={c.zip} onChange={s('zip')} /><input className="oin" placeholder="State" value={c.state} onChange={s('state')} /></div></div></Ofr>}
         </div>
         <div>
           <Ofr label="Email"><input className="oin" id="od-cem" type="email" value={c.email} onChange={s('email')} placeholder="name@company.com" aria-invalid={!emailOk(c.email)} style={emailOk(c.email) ? undefined : { boxShadow: 'inset 0 -2px 0 var(--bad)' }} /></Ofr>
           <Ofr label="Phone"><input className="oin" id="od-cph" inputMode="tel" value={c.phone} onChange={sp('phone')} /></Ofr>
-          <Ofr label="Mobile"><input className="oin" id="od-cmo" inputMode="tel" value={c.mobile} onChange={sp('mobile')} /></Ofr>
+          <Ofr label="Mobile"><PhoneCC id="od-cmo" value={c.mobile} onChange={(v) => setC((x) => ({ ...x, mobile: v }))} /></Ofr>
           {!addr && <Ofr label="Default contact"><label className="row sm" style={{ gap: 6 }}><input type="checkbox" id="od-cdef" style={{ accentColor: 'var(--acc)' }} checked={!!c.isDefault} onChange={(e) => setC((x) => ({ ...x, isDefault: e.target.checked }))} />Fills the Contact section of a lead</label></Ofr>}
         </div>
       </div>
@@ -266,18 +286,8 @@ const ContactDlg = ({ edit, onClose, onSave, onRemove, toast }) => {
   );
 };
 
-/* City box: pick from the City master (its state fills automatically) or type a new city, which is added to the master on save */
-export const CityInput = ({ id, value, onChange, style }) => {
-  const { M, masters } = useCrm();
-  const cs = masters.cityState || {};
-  return (
-    <>
-      <input className="oin" id={id} list={`${id}-l`} placeholder="City" value={value || ''} style={style} autoComplete="off"
-        onChange={(e) => { const v = e.target.value; const hit = M('City').find((c) => c.toLowerCase() === v.trim().toLowerCase()); onChange(hit || v, hit ? cs[hit] : ''); }} />
-      <datalist id={`${id}-l`}>{M('City').map((c) => <option key={c} value={c}>{cs[c] || ''}</option>)}</datalist>
-    </>
-  );
-};
+/* City box: the whole City master in a dropdown (ui/CityInput.jsx) */
+export { CityInput };
 
 /* Create Prospect / Create Lead Referred By (External Contacts) — same window as the mockup.
  * Removed on request: Customer Rank, Sub Account, Unique Number, License and the product-line ticks (old values stay in the database).
@@ -290,13 +300,12 @@ const BLANK = {
   msmeStatus: '', msmeType: 'Small', msmeNo: '', contacts: [], active: true,
 };
 export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast }) => {
-  const { M, people, activePros } = useCrm();
+  const { M, masters, people, activePros } = useCrm();
   const p0 = prospect || {};
   const isNew = !prospect;
-  const [restored, setRestored] = useState(false);
   const [f, setF] = useState(() => {
     if (isNew) {
-      try { const d = JSON.parse(localStorage.getItem(DRAFT(target)) || 'null'); if (d && (d.name || d.phone || d.email || (d.contacts || []).length)) { setTimeout(() => setRestored(true)); return { ...BLANK, ...d }; } } catch { /* ignore a broken draft */ }
+      try { localStorage.removeItem(DRAFT(target)); } catch { /* ignore */ } // old drafts are no longer brought back
       return { ...BLANK, ...(prefill || {}) };
     }
     return { ...BLANK, ...p0, company: (p0.company && (p0.company._id || p0.company)) || '', salesperson: (p0.salesperson && (p0.salesperson._id || p0.salesperson)) || '', active: p0.active !== false };
@@ -306,12 +315,6 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
   const [nameErr, setNameErr] = useState(false);
   const [chk, setChk] = useState({ dup: null, similar: [] });
   const [busy, setBusy] = useState(false);
-  // keep what is typed (new prospects only)
-  useEffect(() => {
-    if (!isNew) return undefined;
-    const t = setTimeout(() => { try { localStorage.setItem(DRAFT(target), JSON.stringify(f)); } catch { /* storage full */ } }, 300);
-    return () => clearTimeout(t);
-  }, [f, isNew, target]);
   // live duplicate check: same name / mobile / email / GSTIN is blocked, look-alike names are only shown
   useEffect(() => {
     const t = setTimeout(() => {
@@ -323,7 +326,8 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
   const s = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
   const sp = (k) => (e) => setF((x) => ({ ...x, [k]: phoneChars(e.target.value) }));
   const ind = f.type === 'Individual';
-  const title = prospect ? `Edit ${prospect.code || 'Prospect'}` : target === 'referred' ? 'Create Lead Referred By (External Contacts)' : 'Create Prospect';
+  const asPartner = target === 'partner' || !!p0.partner; // partners are offered in Lead Referred By
+  const title = prospect ? `Edit ${prospect.code || 'Prospect'}${p0.partner ? ' · Partner' : ''}` : asPartner ? 'Create Partner' : target === 'referred' ? 'Create Lead Referred By (External Contacts)' : 'Create Prospect';
   const r = (label, ctl, o) => <Ofr label={label} {...(o || {})}>{ctl}</Ofr>;
   const inp = (k, ph, o) => <input className="oin" id={`od-p-${k}`} value={f[k] || ''} onChange={s(k)} placeholder={ph || ''} {...(o || {})} />;
   const bad = (ok) => (ok ? undefined : { boxShadow: 'inset 0 -2px 0 var(--bad)' });
@@ -332,9 +336,10 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
     if (!f.name.trim()) { setNameErr(true); toast('Enter the name'); document.getElementById('od-pn')?.focus(); return; }
     if (!phoneOk(f.phone) || !phoneOk(f.landline)) { toast(`Mobile / Landline: ${PHONE_HINT}`); return; }
     if (!emailOk(f.email)) { toast(`Email: ${EMAIL_HINT}`); return; }
+    if (!gstOk(f.gstin)) { toast(`Tax ID: ${GST_HINT}`); return; }
     if (chk.dup) { toast(`Duplicate: ${chk.dup.code} ${chk.dup.name} already has ${chk.dup.why}`); return; }
     setBusy(true);
-    const ok = await onSave({ ...f, phone: f.phone || f.landline });
+    const ok = await onSave({ ...f, phone: f.phone || f.landline, ...(isNew && asPartner ? { partner: true } : {}) });
     setBusy(false);
     if (ok && isNew) clearDraft();
   };
@@ -351,7 +356,6 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
   const stOpts = [...new Set([...M('State'), f.state].filter(Boolean))];
   return (
     <Dlg title={title} size="lg" z={2} nofocus onClose={onClose} foot={<><OB t="Save & Close" cls="p" disabled={busy} onClick={save} /><OB t="Discard" onClick={discard} /></>}>
-      {restored && <p className="ohint" style={{ margin: '0 0 8px', color: 'var(--acc)' }}>Your unsaved prospect was kept and is shown again. <a style={{ cursor: 'pointer', textDecoration: 'underline' }} onClick={() => { clearDraft(); setF({ ...BLANK, ...(prefill || {}) }); setRestored(false); }}>Start blank</a></p>}
       {p0.mergedInto && <p className="ohint" style={{ margin: '0 0 8px', color: 'var(--bad)' }}>Merged into {p0.mergedInto.code} {p0.mergedInto.name}. Use that prospect.</p>}
       <div className="oradio" style={{ marginBottom: 6 }}>
         {['Individual', 'Company'].map((t) => <label key={t}><input type="radio" name="od-pt" checked={f.type === t} onChange={() => setF((x) => ({ ...x, type: t }))} /> {t}</label>)}
@@ -368,14 +372,16 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
       </div>
       {chk.dup && <div id="od-pdup" className="sm" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: 'rgba(220,53,69,.08)', color: 'var(--bad)' }}><b>Duplicate:</b> {chk.dup.code} {chk.dup.name}{chk.dup.active ? '' : ' (inactive)'} already has {chk.dup.why}. Use that prospect, or merge them in Masters → Prospect.</div>}
       {!chk.dup && chk.similar.length > 0 && <div id="od-psim" className="sm" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: 'rgba(255,193,7,.12)' }}><b>Similar names already exist:</b> {chk.similar.map((x) => `${x.name}${x.city ? ` (${x.city})` : ''}`).join(', ')}. Check it is not the same customer before saving.</div>}
-      <div className="ogrid" style={{ marginTop: 12 }}>
-        <div>
-          {r('Address', <div style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>{inp('street', 'Street...')}{inp('street2', 'Street 2...')}<div className="row" style={{ gap: 6 }}><CityInput id="od-pcity" style={{ flex: '1.6 1 0', minWidth: 0 }} value={f.city} onChange={(v, st) => setF((x) => ({ ...x, city: v, state: st || x.state }))} />{inp('pin', 'ZIP')}<select className="oin" id="od-pstate" value={f.state} onChange={s('state')}><option value="">State</option>{stOpts.map((x) => <option key={x}>{x}</option>)}</select></div>{inp('country')}
+      <div style={{ marginTop: 12 }}>
+        {r('Address', <div style={{ display: 'flex', flexDirection: 'column', gap: 2, width: '100%' }}>{inp('street', 'Street...')}{inp('street2', 'Street 2...')}<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,2.2fr) minmax(0,.8fr) minmax(0,1.2fr)', gap: 6 }}><CityInput id="od-pcity" style={{ width: '100%' }} value={f.city} onChange={(v, st) => setF((x) => ({ ...x, city: v, state: st || x.state }))} />{inp('pin', 'ZIP')}<select className="oin" id="od-pstate" value={f.state} onChange={s('state')}><option value="">State</option>{stOpts.map((x) => <option key={x}>{x}</option>)}</select></div>{inp('country')}
             {f.city && !M('City').some((c) => c.toLowerCase() === f.city.trim().toLowerCase()) && <span className="sm muted">New city: it is added to the City master{f.state ? ` under ${f.state}` : ' (choose its state)'} when you save.</span>}</div>)}
+      </div>
+      <div className="ogrid">
+        <div>
           {r('CUID Code', inp('baCode', 'Customer unique licence number'), { help: 'Customer unique ID. The customer licence number is captured here.' })}
           {ind && r('Contact Purpose', inp('purpose'))}
           {r('GST Treatment', <select className="oin" value={f.gstTreatment} onChange={s('gstTreatment')}><option />{['Registered Business - Regular', 'Registered Business - Composition', 'Unregistered Business', 'Consumer'].map((x) => <option key={x}>{x}</option>)}</select>)}
-          {r('Tax ID', inp('gstin', 'e.g. 36AAKCS1209L1Z4'), { help: 'GSTIN' })}
+          {r('Tax ID', <input className="oin" id="od-p-gstin" value={f.gstin || ''} placeholder="e.g. 36AAKCS1209L1Z4" maxLength={15} onChange={(e) => setF((x) => ({ ...x, gstin: e.target.value.toUpperCase().replace(/\s/g, '') }))} style={bad(gstOk(f.gstin))} title={gstOk(f.gstin) ? '' : GST_HINT} />, { help: 'GSTIN' })}
           {r('PAN', inp('pan', 'e.g. ABCTY1234D'))}
         </div>
         <div>
@@ -384,12 +390,12 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
             {r('Job Position', inp('job', 'e.g. Sales Director'))}
           </>}
           {r('Landline', <input className="oin" id="od-p-landline" inputMode="tel" value={f.landline || ''} onChange={sp('landline')} style={bad(phoneOk(f.landline))} />)}
-          {r('Mobile', <input className="oin" id="od-p-phone" inputMode="tel" value={f.phone || ''} onChange={sp('phone')} style={bad(phoneOk(f.phone))} />)}
+          {r('Mobile', <PhoneCC id="od-p-phone" value={f.phone || ''} onChange={(v) => setF((x) => ({ ...x, phone: v }))} bad={!phoneOk(f.phone)} />)}
           {r('Email', inp('email', 'name@company.com', { type: 'email', style: bad(emailOk(f.email)) }))}
           {r('Website', inp('website', 'e.g. https://www.example.com'))}
           {r('Grade of customer', <select className="oin" value={f.grade} onChange={s('grade')}><option />{['A', 'B', 'C'].map((x) => <option key={x}>{x}</option>)}</select>)}
           {r('Tags', inp('tags', 'e.g. "B2B", "VIP", "Consulting", ...'))}
-          {r('Invoice Branch', <select className="oin" value={f.invoiceBranch} onChange={s('invoiceBranch')}><option />{M('Sales Team').map((t) => <option key={t}>{t}</option>)}</select>)}
+          {r('Invoice Branch', <select className="oin" id="od-p-branch" value={f.invoiceBranch} onChange={s('invoiceBranch')}><option />{M('Sales Team').map((t) => <option key={t}>{t}</option>)}</select>)}
         </div>
       </div>
       <div className="oco">
@@ -407,7 +413,7 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
             {f.contacts.some((c) => c.kind === 'Contact' || !c.kind) && !f.contacts.some((c) => c.isDefault) && <p className="ohint" style={{ marginTop: 8 }}>No default contact: the first contact fills the lead. Open a contact and tick <b>Default contact</b> to choose another.</p>}
           </div>
         )}
-        {tab === 'sp' && <div className="otabb"><div className="ogrid"><div>{r('Salesperson', <select className="oin" value={f.salesperson} onChange={s('salesperson')}><option value="" />{people('salesperson', f.salesperson).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select>)}{r('Payment Terms', <select className="oin" value={f.paymentTerms} onChange={s('paymentTerms')}><option />{['Immediate', '15 days', '30 days'].map((x) => <option key={x}>{x}</option>)}</select>)}</div><div>{r('Price List', <select className="oin" value={f.priceList} onChange={s('priceList')}>{['Retail', 'Dealer'].map((x) => <option key={x}>{x}</option>)}</select>)}</div></div></div>}
+        {tab === 'sp' && <div className="otabb"><div className="ogrid"><div>{r('Salesperson', <select className="oin" id="od-p-sp" value={f.salesperson} onChange={(e) => { const v = e.target.value; const tm = masters.salespersonTeams || {}; setF((x) => ({ ...x, salesperson: v, invoiceBranch: tm[v] && (!x.invoiceBranch || x.invoiceBranch === tm[x.salesperson]) ? tm[v] : x.invoiceBranch })); }}><option value="" />{people('salesperson', f.salesperson).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select>)}{r('Payment Terms', <select className="oin" value={f.paymentTerms} onChange={s('paymentTerms')}><option />{['Immediate', '15 days', '30 days'].map((x) => <option key={x}>{x}</option>)}</select>)}</div><div>{r('Price List', <select className="oin" value={f.priceList} onChange={s('priceList')}>{['Retail', 'Dealer'].map((x) => <option key={x}>{x}</option>)}</select>)}</div></div></div>}
         {tab === 'in' && <div className="otabb"><textarea className="oin" rows={4} placeholder="Internal notes..." value={f.notes} onChange={s('notes')} /></div>}
         {tab === 'ab' && <div className="otabb"><textarea className="oin" rows={4} placeholder="About the customer: business, branches, decision makers..." value={f.about} onChange={s('about')} /></div>}
         {tab === 'ci' && <div className="otabb"><div className="ogrid"><div>{r('Number of Stores', inp('stores'))}{r('Annual Turnover', inp('turnover'))}</div><div>{r('Established In', inp('established'))}{r('Employees', inp('employees'))}</div></div></div>}
@@ -443,15 +449,16 @@ export const MergeProspectsDlg = ({ list, onClose, onMerge }) => {
 
 /* Merge (Leads list > Actions > Merge), as in the requirement document: assign to, then the leads being merged */
 export const MergeDlg = ({ leads, onClose, onMerge }) => {
-  const { users, M, masters } = useCrm();
+  const { M, masters, people } = useCrm();
   const [rows, setRows] = useState(leads);
+  const { canAssign } = useCrmAccess();
   const oldest = [...leads].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))[0];
   const [sp, setSp] = useState((oldest?.salesperson && (oldest.salesperson._id || oldest.salesperson)) || '');
   const [team, setTeam] = useState(oldest?.salesTeam || '');
   return (
     <Dlg title="Merge" size="lg" nofocus onClose={onClose} foot={<><OB t="Merge" cls="p" disabled={rows.length < 2} onClick={() => onMerge({ ids: rows.map((r) => r._id), salesperson: sp, salesTeam: team })} /><OB t="Cancel" onClick={onClose} /></>}>
       <div className="osec">Assign opportunities to</div>
-      <Ofr label="Salesperson" id="mgsp"><select className="oin" id="od-mgsp" value={sp} onChange={(e) => { setSp(e.target.value); setTeam((masters.salespersonTeams || {})[e.target.value] || team); }}><option value="" />{users.map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
+      <Ofr label="Salesperson" id="mgsp"><select className="oin" id="od-mgsp" value={sp} disabled={!canAssign} onChange={(e) => { setSp(e.target.value); setTeam((masters.salespersonTeams || {})[e.target.value] || team); }}><option value="" />{people('salesperson', sp).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
       <Ofr label="Sales Team" id="mgteam"><select className="oin" id="od-mgteam" value={team} onChange={(e) => setTeam(e.target.value)}><option value="" />{M('Sales Team').map((t) => <option key={t}>{t}</option>)}</select></Ofr>
       <div className="osec">Select leads/opportunities</div>
       <div className="olist" style={{ border: 0 }}><table>

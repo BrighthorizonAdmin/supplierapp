@@ -8,16 +8,37 @@ export const crmApi = {
   insights: () => api.get('/crm/insights').then(d),
 
   masters: () => api.get('/crm/masters').then(d),
+  // City / State Excel: template download and import (apply=false only checks the file)
+  geoTemplate: (kind) => api.get(`/crm/masters-geo/${kind}/template`, { responseType: 'blob' }).then((r) => {
+    const url = URL.createObjectURL(r.data); const a = document.createElement('a');
+    a.href = url; a.download = `${kind === 'city' ? 'City' : 'State'}_master_template.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }),
+  geoImport: (kind, file, apply) => { const f = new FormData(); f.append('file', file); return api.post(`/crm/masters-geo/${kind}/import`, f, { params: apply ? { apply: 1 } : {}, headers: { 'Content-Type': 'multipart/form-data' } }).then(d); },
+  prosTemplate: (partner) => api.get('/crm/prospects-import/template', { params: partner ? { partner: 1 } : {}, responseType: 'blob' }).then((r) => {
+    const url = URL.createObjectURL(r.data); const a = document.createElement('a');
+    a.href = url; a.download = partner ? 'Partner_master_template.xlsx' : 'Prospect_master_template.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }),
+  prosImport: (file, apply, partner) => { const f = new FormData(); f.append('file', file); return api.post('/crm/prospects-import', f, { params: { ...(apply ? { apply: 1 } : {}), ...(partner ? { partner: 1 } : {}) }, headers: { 'Content-Type': 'multipart/form-data' } }).then(d); },
+  renameMaster: (category, from, to) => api.post(`/crm/masters/${encodeURIComponent(category)}/rename`, { from, to }).then(d),
   saveMaster: (category, values) => api.put(`/crm/masters/${encodeURIComponent(category)}`, { values }).then(d),
   setSalespersonTeam: (userId, team) => api.put(`/crm/masters/salesperson-team/${userId}`, { team }).then(d),
   assignment: () => api.get('/crm/assignment').then(d),
   setAssignment: (body) => api.put('/crm/assignment', body).then(d),
   targets: (month) => api.get('/crm/targets', { params: { month } }).then(d),
   setTarget: (month, userId, amount) => api.put(`/crm/targets/${month}/${userId}`, { amount }).then(d),
+  targetReport: (month) => api.get('/crm/targets-report', { params: { month } }).then(d),
+  personYear: (userId, year) => api.get(`/crm/targets-person/${userId}`, { params: { year } }).then(d),
 
   saveCity: (body) => api.post('/crm/masters-city', body).then(d),
+  saveState: (body) => api.post('/crm/masters-state', body).then(d),
+  cityInfo: () => api.get('/crm/masters-city-info').then(d),
   removeCity: (name) => api.delete(`/crm/masters-city/${encodeURIComponent(name)}`).then(d),
   setPeople: (list, ids) => api.put(`/crm/masters-people/${list}`, { ids }).then(d),
+  peopleRoles: () => api.get('/crm/masters-people-roles').then(d),
+  updatePerson: (id, body) => api.put(`/crm/masters-people-user/${id}`, body).then(d),
+  createPerson: (list, body) => api.post(`/crm/masters-people/${list}/user`, body).then(d),
 
   prospects: (params) => api.get('/crm/prospects', { params }).then(d),
   checkProspect: (params) => api.get('/crm/prospects-check', { params }).then(d),
@@ -26,6 +47,7 @@ export const crmApi = {
   mergeProspects: (keep, ids) => api.post('/crm/prospects-merge', { keep, ids }).then(d),
 
   leads: () => api.get('/crm/leads').then(d),
+  freshLeads: (since) => api.get('/crm/leads-fresh', { params: { since } }).then(d),
   nextLeadCode: () => api.get('/crm/leads-next-code').then(d),
   lead: (id) => api.get(`/crm/leads/${id}`).then(d),
   similar: (id) => api.get(`/crm/leads/${id}/similar`).then(d),
@@ -88,7 +110,11 @@ export const crmApi = {
   invoiceActivity: (id, body) => api.post(`/crm/invoices/${id}/activities`, body).then(d),
   invoiceActivityDone: (id, aid) => api.patch(`/crm/invoices/${id}/activities/${aid}/done`).then(d),
   invoiceFollower: (id, userId, add) => (add ? api.post(`/crm/invoices/${id}/followers`, { userId }) : api.delete(`/crm/invoices/${id}/followers`, { data: { userId } })).then(d),
-  cancelQuote: (id) => api.patch(`/crm/quotes/${id}/cancel`).then(d),
+  cancelQuote: (id, body) => api.patch(`/crm/quotes/${id}/cancel`, body || {}).then(d),
+  reviseQuote: (id) => api.patch(`/crm/quotes/${id}/revise`).then(d),
+  quoteApproval: (id, approve, note) => api.post(`/crm/quotes/${id}/approval`, { approve, note }).then(d),
+  quoteRules: () => api.get('/crm/quote-rules').then(d),
+  setQuoteRules: (body) => api.put('/crm/quote-rules', body).then(d),
   draftQuote: (id) => api.patch(`/crm/quotes/${id}/draft`).then(d),
   sendQuote: (id, body) => api.post(`/crm/quotes/${id}/send`, body).then(d),
   quoteNote: (id, text) => api.post(`/crm/quotes/${id}/timeline`, { text }).then(d),
@@ -104,6 +130,11 @@ export const crmApi = {
 // Same input rules as the server: phone / mobile = numbers only (6–15 digits, + spaces - allowed); email = a real address.
 export const phoneOk = (v) => { if (!v) return true; const n = String(v).replace(/\D/g, '').length; return /^[+\d\s\-().]+$/.test(String(v)) && n >= 6 && n <= 15; };
 export const emailOk = (v) => !v || /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(v).trim());
+// GSTIN: 2-digit state code + PAN + entity number + Z + check character (15 characters)
+export const gstOk = (v) => !v || /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(String(v).trim().toUpperCase());
+export const GST_HINT = 'Enter a valid 15-character GSTIN, for example 36AAKCS1209L1Z4';
+// one or more emails separated by , or ;
+export const emailsOk = (v) => String(v || '').split(/[,;]/).map((x) => x.trim()).filter(Boolean).every((e) => emailOk(e));
 export const PHONE_HINT = 'Numbers only (6 to 15 digits; +, spaces and - are allowed)';
 export const EMAIL_HINT = 'Enter a valid email, for example name@company.com';
 // keep only characters a phone number can have while typing

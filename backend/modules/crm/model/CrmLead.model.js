@@ -45,8 +45,12 @@ const crmLeadSchema = new mongoose.Schema(
     intRef: { type: String, trim: true, default: '' },
     website: { type: String, trim: true, default: '' },
     language: { type: String, trim: true, default: 'English' },
+    street: { type: String, trim: true, default: '' },
+    street2: { type: String, trim: true, default: '' },
     city: { type: String, trim: true, default: '' },
+    pin: { type: String, trim: true, default: '' },
     state: { type: String, trim: true, default: '' },
+    country: { type: String, trim: true, default: '' },
 
     // Contact block
     contactName: { type: String, trim: true, default: '' },
@@ -65,6 +69,7 @@ const crmLeadSchema = new mongoose.Schema(
     product: { type: String, trim: true, default: '' },
     brand: { type: String, trim: true, default: '' },
     referredBy: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmProspect' },
+    partner: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmProspect' }, // from Masters → Partner
 
     // Classification block
     priority: { type: Number, min: 0, max: 3, default: 0 },
@@ -82,6 +87,7 @@ const crmLeadSchema = new mongoose.Schema(
     campaign: { type: String, trim: true, default: '' },
     medium: { type: String, trim: true, default: '' },
     srcRef: { type: String, trim: true, default: '' },
+    srcVia: { type: String, trim: true, default: '' }, // how Source was filled automatically (IndiaMART integration, Website form, Excel upload); locked when set
     sizing: {
       stores: { type: String, trim: true, default: '' },
       counters: { type: String, trim: true, default: '' },

@@ -1,15 +1,17 @@
 // Buvvas CRM — "Add lead" side panel (mockup ACTN.addLead + dupCheck): checks business name and phone before saving.
 import { useEffect, useState } from 'react';
+import PhoneCC from './PhoneCC';
 import { Drawer, Btn, Note, useToast } from './kit';
 import { crmApi, errMsg, isQuietError, phoneOk, phoneChars, PHONE_HINT } from '../crmApi';
 import { useCrm } from '../store/CrmStore';
+import { CityInput } from './LeadDialogs';
 
 const SRC = ['IndiaMART', 'Meta ads', 'Google Ads', 'WhatsApp', 'Website', 'JustDial', 'Field visit', 'Call list'];
 
 const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
   const toast = useToast();
   const { putOpp } = useCrm();
-  const [f, setF] = useState({ name: '', contactName: '', phone: '', city: 'Hyderabad', source: SRC[0], requirement: '' });
+  const [f, setF] = useState({ name: '', contactName: '', phone: '', city: 'Hyderabad', state: 'Telangana', source: SRC[0], requirement: '' });
   const [dup, setDup] = useState(undefined); // undefined = not checked, null = no match, object = match
   const [busy, setBusy] = useState(false);
   const s = (k) => (e) => setF((x) => ({ ...x, [k]: k === 'phone' ? phoneChars(e.target.value) : e.target.value }));
@@ -52,8 +54,8 @@ const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
       foot={<><Btn t="Cancel" k="s" onClick={onClose} /><Btn t="Save lead" ic="check" k="p" disabled={blocked || busy} onClick={save} /></>}>
       <div className="grid" style={{ gap: 12 }}>
         <label className="f"><span>Business name</span><input className="field" placeholder="e.g. Sri Lakshmi Supermarket" value={f.name} onChange={s('name')} autoFocus /></label>
-        <div className="grid g2"><label className="f"><span>Contact person</span><input className="field" value={f.contactName} onChange={s('contactName')} /></label><label className="f"><span>Phone</span><input className="field" placeholder="+91" value={f.phone} onChange={s('phone')} /></label></div>
-        <div className="grid g2"><label className="f"><span>City</span><input className="field" value={f.city} onChange={s('city')} /></label><label className="f"><span>Source</span><select className="field" value={f.source} onChange={s('source')}>{SRC.map((x) => <option key={x}>{x}</option>)}</select></label></div>
+        <div className="grid g2"><label className="f"><span>Contact person</span><input className="field" value={f.contactName} onChange={s('contactName')} /></label><label className="f"><span>Phone</span><PhoneCC id="al-phone" cls="field" value={f.phone} ph="Phone number" onChange={(v) => setF((x) => ({ ...x, phone: v }))} /></label></div>
+        <div className="grid g2"><label className="f"><span>City</span><CityInput id="al-city" cls="field" value={f.city} onChange={(v, st) => setF((x) => ({ ...x, city: v, state: st || '' }))} /></label><label className="f"><span>Source</span><select className="field" value={f.source} onChange={s('source')}>{SRC.map((x) => <option key={x}>{x}</option>)}</select></label></div>
         <label className="f"><span>Requirement</span><input className="field" placeholder="e.g. Android POS × 6 + KOT printers" value={f.requirement} onChange={s('requirement')} /></label>
         <div>{box}</div>
       </div>

@@ -44,6 +44,7 @@ import CrmNextPage from '../features/crm/pages/CrmNextPage';
 import CrmOppsPage from '../features/crm/pages/CrmOppsPage';
 import CrmOppPage from '../features/crm/pages/CrmOppPage';
 import CrmPipelinePage from '../features/crm/pages/CrmPipelinePage';
+import CrmTargetsPage from '../features/crm/pages/CrmTargetsPage';
 import CrmQuotesPage from '../features/crm/pages/CrmQuotesPage';
 import CrmQuotePage from '../features/crm/pages/CrmQuotePage';
 import CrmInvoicesPage from '../features/crm/pages/CrmInvoicesPage';
@@ -433,6 +434,7 @@ const AppRouter = () => {
           <Route path="inbox" element={<CrmInboxPage />} />
           <Route path="calls" element={<CrmCallsPage />} />
           <Route path="team" element={<CrmTeamPage />} />
+          <Route path="targets" element={<CrmTargetsPage />} />
           <Route path="activity" element={<CrmActivityPage />} />
           <Route path="mobile" element={<CrmMobilePage />} />
           <Route path="sources" element={<CrmSourcesPage />} />
