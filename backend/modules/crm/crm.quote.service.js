@@ -12,6 +12,7 @@ const CrmOpportunity = require('./model/CrmOpportunity.model');
 const CrmProspect = require('./model/CrmProspect.model');
 const CrmMaster = require('./model/CrmMaster.model');
 const User = require('../auth/model/User.model');
+const { staysPlanned, noteHtml } = require('./crm.activity');
 const { AppError } = require('../../middlewares/error.middleware');
 const { mine, isManager, crmRoleSet, hasCrm, canAssign, oppVisible, oppFilter, ADMIN_ROLES } = require('./crm.access');
 const { generateCode } = require('./crmCode');
@@ -228,7 +229,7 @@ const putActivity = (doc, data, u, activityId) => {
   const summary = str(data.summary) || type;
   const note = str(data.note);
   if (activityId) { const a = doc.activities.id(activityId); if (a) a.deleteOne(); }
-  if ((data.mode || 'plan') === 'plan') {
+  if (staysPlanned(data.mode, due)) {
     doc.activities.push({ type, due, assignedTo, summary, note, createdBy: u.id });
     doc.timeline.push({ kind: 'sys', text: `Activity <b>${esc(type)}</b> scheduled for ${esc(due.toISOString().slice(0, 10))}${summary !== type ? `: ${esc(summary)}` : ''}`, ...by(u) });
   } else {
@@ -240,7 +241,7 @@ const doneActivity = (doc, activityId, u) => {
   if (!a) throw new AppError('Activity not found', 404);
   if (a.done) return;
   a.done = true; a.doneAt = new Date();
-  doc.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}`, ...by(u) });
+  doc.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}${noteHtml(a.note)}`, ...by(u) });
 };
 const setFollower = async (doc, userId, add, u) => {
   if (!isId(rid(userId))) throw new AppError('Choose the person to add', 400);

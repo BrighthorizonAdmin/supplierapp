@@ -24,6 +24,7 @@ const activitySchema = new mongoose.Schema(
     due: { type: Date, required: true },
     assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     summary: { type: String, trim: true, default: '' },
+    note: { type: String, trim: true, default: '' },
     done: { type: Boolean, default: false },
     doneAt: { type: Date },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

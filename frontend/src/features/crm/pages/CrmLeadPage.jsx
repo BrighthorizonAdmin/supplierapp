@@ -4,7 +4,7 @@ import PhoneCC from '../ui/PhoneCC';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Av, Btn, Card, Seg, Note, Bar, Html, fdate, ftime, fdt, notStartedMin, iso, TODAY, useToast, usePop } from '../ui/kit';
-import { SchedDlg, LostDlg, InterestedFirstDlg, ConvertDlg, MailDlg, SmsDlg, ProspectDlg, TPLM } from '../ui/LeadDialogs';
+import { SchedDlg, schedMsg, LostDlg, InterestedFirstDlg, ConvertDlg, MailDlg, SmsDlg, ProspectDlg, TPLM } from '../ui/LeadDialogs';
 import { SearchMoreDlg } from '../ui/SearchMore';
 import CityInput from '../ui/CityInput';
 import { mailLink, openOut } from '../ui/outbox';
@@ -391,7 +391,7 @@ const CrmLeadPage = () => {
         {plan.length ? plan.map((a) => (
           <div key={a._id} className="row" style={{ padding: '6px 0', alignItems: 'flex-start' }}>
             <span className="av" style={{ '--x': 1 }}><I n={AICON[a.type] || 'calendar'} /></span>
-            <div className="sp" style={{ minWidth: 0 }}><b>{a.type}</b> · {a.summary}<div className="sm" style={{ color: a.d < T ? 'var(--bad)' : a.d === T ? 'var(--warn)' : 'var(--muted)' }}>{a.d < T ? 'Overdue · ' : ''}{a.d === T ? 'Today' : fdate(a.d)} · {a.assignedTo?.name || ''}</div></div>
+            <div className="sp" style={{ minWidth: 0 }}><b>{a.type}</b> · {a.summary}<div className="sm" style={{ color: a.d < T ? 'var(--bad)' : a.d === T ? 'var(--warn)' : 'var(--muted)' }}>{a.d < T ? 'Overdue · ' : ''}{a.d === T ? 'Today' : fdate(a.d)} · {a.assignedTo?.name || ''}</div>{a.note && <div className="sm" style={{ whiteSpace: 'pre-line', marginTop: 2, overflowWrap: 'anywhere' }}>{a.note}</div>}</div>
             {canWrite && <><button type="button" className="ib" style={{ width: 24, height: 24 }} aria-label="Edit" title="Edit" onClick={() => setDlg({ k: 'sched', edit: a })}><I n="pencil" /></button>
               <button type="button" className="ib" style={{ width: 24, height: 24 }} aria-label="Mark done" title="Mark done" onClick={() => run(() => crmApi.doneActivity(n._id, a._id), `${a.type} marked as done`)}><I n="check" /></button></>}
           </div>
@@ -415,9 +415,9 @@ const CrmLeadPage = () => {
         </div></div>
       )}
 
-      {dlg?.k === 'sched' && <SchedDlg lead={n} type={dlg.type} edit={dlg.edit} onClose={() => setDlg(null)} onSave={async (b, mode) => {
-        const l = await run(() => (dlg.edit ? crmApi.editActivity(n._id, dlg.edit._id, b) : crmApi.addActivity(n._id, b)), mode === 'plan' ? `${b.type} scheduled for ${fdate(iso(b.due))}` : `${b.type} marked as done`);
-        if (l) setDlg(mode === 'next' ? { k: 'sched' } : null);
+      {dlg?.k === 'sched' && <SchedDlg key={dlg.key || 0} lead={n} type={dlg.type} edit={dlg.edit} onClose={() => setDlg(null)} onSave={async (b, mode) => {
+        const l = await run(() => (dlg.edit ? crmApi.editActivity(n._id, dlg.edit._id, b) : crmApi.addActivity(n._id, b)), schedMsg(b, mode));
+        if (l) setDlg(mode === 'next' ? { k: 'sched', key: Date.now() } : null);
       }} />}
       {dlg?.k === 'lost' && <LostDlg toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.markLost(n._id, b), 'Lead marked as lost')) setDlg(null); }} />}
       {dlg?.k === 'interested' && <InterestedFirstDlg stage={n.stage} onClose={() => setDlg(null)} onMove={() => { onStage('Interested'); setDlg({ k: 'convert' }); }} />}

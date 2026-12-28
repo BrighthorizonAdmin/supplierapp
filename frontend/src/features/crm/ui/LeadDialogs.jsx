@@ -1,7 +1,7 @@
 // Buvvas CRM — lead dialogs, ported from the CRM mockup (odSchedDlg, odLostDlg, odMailDlg, odSmsDlg, odImport, odProspectDlg, odContactDlg).
 import { useEffect, useState } from 'react';
 import PhoneCC from './PhoneCC';
-import { Dlg, OB, Ofr, I, TODAY, Person } from './kit';
+import { Dlg, OB, Ofr, I, TODAY, Person, iso, fdate } from './kit';
 import { crmApi, errMsg, isQuietError, phoneOk, emailOk, gstOk, PHONE_HINT, EMAIL_HINT, GST_HINT } from '../crmApi';
 import { useCrm } from '../store/CrmStore';
 import { useCrmAccess } from '../crmAccess';
@@ -13,18 +13,21 @@ const TPLM = Object.keys(MAIL_TPL).map((k) => { const f = formalMail(k, {}); ret
 export { TPLM };
 
 /* Schedule Activity: Schedule / Schedule & Mark as Done / Done & Schedule Next */
+// what the screen says after the window saved
+export const schedMsg = (b, mode) => { const on = iso(b.due); return mode === 'plan' ? `${b.type} scheduled for ${fdate(on)}` : mode === 'next' ? `${on > TODAY() ? `${b.type} planned for ${fdate(on)} and saved to the timeline` : `${b.type} marked as done`}. Schedule the next one` : `${b.type} marked as done`; };
 export const SchedDlg = ({ lead, type, edit, onClose, onSave }) => {
   const { M, users } = useCrm();
   const spId = (lead.salesperson && (lead.salesperson._id || lead.salesperson)) || '';
   const [f, setF] = useState({
     type: edit ? edit.type : (type || 'Call'),
     summary: edit ? edit.summary : '',
-    due: edit ? String(edit.due).slice(0, 10) : TODAY(),
+    due: edit ? iso(edit.due) : TODAY(),
     assignedTo: edit ? ((edit.assignedTo && (edit.assignedTo._id || edit.assignedTo)) || spId) : spId,
-    note: '',
+    note: (edit && edit.note) || '',
   });
+  const [busy, setBusy] = useState(false);
   const s = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const go = (mode) => onSave({ ...f, mode, due: new Date(`${f.due}T09:00:00`).toISOString() }, mode);
+  const go = async (mode) => { if (busy || !f.due) return; setBusy(true); try { await onSave({ ...f, mode, due: new Date(`${f.due}T09:00:00`).toISOString() }, mode); } finally { setBusy(false); } };
   const types = M('Activity Type');
   return (
     <Dlg title="Schedule Activity" onClose={onClose} foot={<>
@@ -44,6 +47,22 @@ export const SchedDlg = ({ lead, type, edit, onClose, onSave }) => {
         </div>
       </div>
       <textarea className="oin" id="od-an" rows={4} placeholder="Log a note..." style={{ marginTop: 10 }} value={f.note} onChange={s('note')} />
+    </Dlg>
+  );
+};
+
+/* Assign the ticked leads to one salesperson (Leads → tick → Actions) */
+export const AssignDlg = ({ leads, onClose, onSave, toast }) => {
+  const { people, masters } = useCrm();
+  const [sp, setSp] = useState(''); const [busy, setBusy] = useState(false);
+  const has = leads.filter((l) => l.salesperson).length;
+  const team = (masters.salespersonTeams || {})[sp];
+  const go = async () => { if (!sp) { toast('Choose the salesperson'); return; } setBusy(true); try { await onSave(sp); } finally { setBusy(false); } };
+  return (
+    <Dlg title={`Assign ${leads.length} lead${leads.length === 1 ? '' : 's'} to a salesperson`} size="sm" nofocus onClose={onClose} foot={<><OB t={busy ? 'Assigning…' : 'Assign'} cls="p" disabled={busy} onClick={go} /><OB t="Cancel" onClick={onClose} /></>}>
+      <Ofr label="Salesperson" id="asp"><select className="oin" id="od-asp" value={sp} onChange={(e) => setSp(e.target.value)}><option value="">Choose…</option>{people('salesperson').map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
+      {team && <p className="ohint" style={{ margin: '8px 0 0' }}>Sales Team fills automatically: <b>{team}</b></p>}
+      {has > 0 && <p className="ohint" style={{ margin: '8px 0 0' }}>{has} of these already {has === 1 ? 'has' : 'have'} a salesperson. {has === 1 ? 'It' : 'They'} will move to the one you choose.</p>}
     </Dlg>
   );
 };

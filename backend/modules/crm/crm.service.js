@@ -11,6 +11,7 @@ const User = require('../auth/model/User.model');
 const { DEFAULT_MASTERS, DEFAULT_CITIES } = require('./crm.defaults');
 const { checkMail, sendMail } = require('./crm.mail');
 const { AppError } = require('../../middlewares/error.middleware');
+const { staysPlanned, plannedLine, noteHtml } = require('./crm.activity');
 const { generateCode, isDupCode } = require('./crmCode');
 const { leadVisible, leadFilter, canAssign, crmRoleSet, hasCrm } = require('./crm.access');
 const auto = require('./crm.automation');
@@ -763,11 +764,12 @@ const saveActivity = async (id, data, user, activityId) => {
   const summary = String(data.summary || '').trim() || String(data.type).trim();
   if (activityId) { const a = lead.activities.id(activityId); if (a) a.deleteOne(); }
   markStarted(lead, user);
-  if ((data.mode || 'plan') === 'plan') {
-    lead.activities.push({ type: String(data.type).trim(), due, assignedTo, summary, createdBy: user.id });
+  const note = String(data.note || '').trim();
+  if (staysPlanned(data.mode, due)) {
+    lead.activities.push({ type: String(data.type).trim(), due, assignedTo, summary, note, createdBy: user.id });
+    if (data.mode === 'next') lead.timeline.push({ kind: 'change', text: plannedLine(String(data.type).trim(), due, summary, note), ...by(user) });
   } else {
-    const note = String(data.note || '').trim();
-    lead.timeline.push({ kind: 'change', text: `<b>${esc(data.type)}</b> done${summary !== data.type ? `: ${esc(summary)}` : ''}${note ? `<br>${esc(note)}` : ''}`, ...by(user) });
+    lead.timeline.push({ kind: 'change', text: `<b>${esc(data.type)}</b> done${summary !== data.type ? `: ${esc(summary)}` : ''}${noteHtml(note)}`, ...by(user) });
   }
   await lead.save();
   return getLeadById(id);
@@ -777,7 +779,7 @@ const completeActivity = async (id, activityId, user) => {
   const lead = await findLead(id, user);
   const a = lead.activities.id(activityId);
   if (!a) throw new AppError('Activity not found', 404);
-  lead.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}`, ...by(user) });
+  lead.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}${noteHtml(a.note)}`, ...by(user) });
   a.done = true; a.doneAt = new Date();
   await lead.save();
   return getLeadById(id);
