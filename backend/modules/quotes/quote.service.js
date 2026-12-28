@@ -77,11 +77,28 @@ const expireOverdueQuotes = () =>
     { $set: { status: 'expired' } }
   ).catch((err) => console.error('[Quote] auto-expire failed:', err.message));
 
+// ── Converted quotes ────────────────────────────────────────────────────────
+// Same as DealerKart: once converted to an invoice a quote is finished — it leaves
+// the active list and is locked. Quotes converted before the 'converted' status
+// existed are recognised by their invoice link.
+const isConverted = (quote) => quote.status === 'converted' || Boolean(quote.convertedInvoiceId);
+const showConverted = (quote) => (isConverted(quote) ? { ...quote, status: 'converted' } : quote);
+const assertNotConverted = (quote, action) => {
+  if (!isConverted(quote)) return;
+  const inv = quote.convertedInvoiceNumber ? ` ${quote.convertedInvoiceNumber}` : '';
+  throw new AppError(`Quote ${quote.quoteNumber} is already converted to invoice${inv} and can no longer be ${action}`, 409);
+};
+
 const getQuotes = async (query = {}) => {
   await expireOverdueQuotes();
   const { page, limit, skip } = getPagination(query);
   const match = {};
-  if (query.status)   match.status   = query.status;
+  if (query.status === 'converted') {
+    match.$and = [{ $or: [{ status: 'converted' }, { convertedInvoiceId: { $ne: null } }] }];
+  } else {
+    match.status = query.status || { $ne: 'converted' };
+    match.convertedInvoiceId = null;
+  }
   if (query.source === 'dealer') {
     match.source = 'dealer';
   } else if (query.source === 'supplier') {
@@ -99,7 +116,7 @@ const getQuotes = async (query = {}) => {
       .skip(skip).limit(limit).lean(),
     Quote.countDocuments(match),
   ]);
-  return { data, pagination: buildMeta(total, page, limit) };
+  return { data: data.map(showConverted), pagination: buildMeta(total, page, limit) };
 };
 
 const getQuoteById = async (id) => {
@@ -109,7 +126,7 @@ const getQuoteById = async (id) => {
     .populate('dealerId', 'businessName dealerCode email address phone state gstin gstNumber')
     .lean();
   if (!quote) throw new AppError('Quote not found', 404);
-  return quote;
+  return showConverted(quote);
 };
 
 const createQuote = async (body, user) => {
@@ -215,6 +232,7 @@ const syncQuoteToDealer = async (quote) => {
 const updateQuote = async (id, body, user) => {
   const quote = await Quote.findById(id);
   if (!quote) throw new AppError('Quote not found', 404);
+  assertNotConverted(quote, 'edited');
 
   const isDealerQuote = quote.source === 'dealer' && Boolean(quote.dbeQuoteId);
   if (isDealerQuote && quote.status === 'deletedByDealer') {
@@ -294,6 +312,7 @@ const updateQuote = async (id, body, user) => {
 const deleteQuote = async (id) => {
   const quote = await Quote.findById(id);
   if (!quote) throw new AppError('Quote not found', 404);
+  assertNotConverted(quote, 'deleted'); // its number must not be reused while the invoice refers to it
   await quote.deleteOne();
   if (quote.quoteSeq != null) {
     freeSeq('supplier-quote', quote.quoteSeq).catch(err =>

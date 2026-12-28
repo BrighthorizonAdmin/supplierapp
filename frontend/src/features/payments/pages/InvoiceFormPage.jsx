@@ -182,6 +182,7 @@ export default function InvoiceFormPage() {
   const [bankAccount, setBankAccount] = useState(null);
   const [linkedOrderId, setLinkedOrderId] = useState(null);
   const [linkedQuote, setLinkedQuote] = useState(null); // Convert to Invoice: { _id, quoteNumber }
+  const [payStatus,   setPayStatus]   = useState('');   // Convert to Invoice: 'paid' | 'pending' | 'partial'
   const keepSavedShipRef = useRef(false);
   const [errors,      setErrors]      = useState({});
 
@@ -492,7 +493,7 @@ export default function InvoiceFormPage() {
   // Dealer invoices pick from the dealer's own serials (checked in the dealer app)
   const pickSerials = canManage && !selectedInvoice?.dbeInvoiceId;
   // New invoices also list the product's in-stock serials to pick from
-  // (display only — serials stay optional on a new invoice, as before)
+  // (display only — serials stay optional on a new invoice, as before; a quote conversion needs them)
   const showStockSerials = pickSerials || !isEdit;
 
   const pickProduct = (idx, p) => {
@@ -609,6 +610,12 @@ export default function InvoiceFormPage() {
   const isOrderInvoice = isEdit && Boolean(selectedInvoice?.orderId);
 
   const handleMarkPaid = (checked) => { setMarkPaid(checked); setAmtReceived(checked ? rawTotal : 0); };
+  const handlePayStatus = (status) => {
+    setPayStatus(status);
+    setMarkPaid(status === 'paid');
+    setAmtReceived(status === 'paid' ? rawTotal : status === 'partial' ? '' : 0);
+    setErrors((er) => ({ ...er, payStatus: '' }));
+  };
 
   // ── Validate ──────────────────────────────────────────────────────────────
   const validate = () => {
@@ -619,6 +626,10 @@ export default function InvoiceFormPage() {
     items.forEach((item, idx) => {
       const raw = serialInputs[idx] || '';
       if (!raw.trim()) {
+        // Convert to Invoice: catalogue items need their serials, as in DealerKart
+        if (linkedQuote && item.productId && toNum(item.quantity) > 0) {
+          e[`serial_${idx}`] = `Select ${toNum(item.quantity)} serial number(s) for "${item.productName}"`;
+        }
         // Super Admin edit: a new/changed product that has serials in stock needs them
         if (pickSerials && item.productId && toNum(item.quantity) > 0 && stockSerials[idx]?.length) {
           const before = (selectedInvoice?.lineItems || []).filter((li) => String(li.productId) === String(item.productId));
@@ -634,6 +645,12 @@ export default function InvoiceFormPage() {
         e[`serial_${idx}`] = `"${item.productName || `Item ${idx + 1}`}" needs ${qty} serial(s), got ${serials.length}`;
       }
     });
+    if (linkedQuote) {
+      if (!payStatus) e.payStatus = 'Select Paid, Pending or Partial';
+      else if (payStatus === 'partial' && !(toNum(amtReceived) > 0 && toNum(amtReceived) < summary.total)) {
+        e.payStatus = 'Enter an amount received that is more than 0 and less than the total';
+      }
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -743,17 +760,17 @@ export default function InvoiceFormPage() {
       <div className="bg-white border-b border-gray-200 px-5 py-3 flex items-center justify-between flex-shrink-0 shadow-sm z-50">
         <div className="flex items-center gap-3">
           <button onClick={()=>navigate('/invoices')} className="p-1.5 rounded hover:bg-gray-100 text-gray-500 transition-colors"><ArrowLeft size={18}/></button>
-          <h1 className="text-lg font-bold text-gray-800">{isEdit?(selectedInvoice?.dbeInvoiceId?'Edit Dealer Invoice (also updates DealerKart)':'Edit Sales Invoice'):'Create Sales Invoice'}</h1>
+          <h1 className="text-lg font-bold text-gray-800">{isEdit?(selectedInvoice?.dbeInvoiceId?'Edit Dealer Invoice (also updates DealerKart)':'Edit Sales Invoice'):linkedQuote?`Convert Quote ${linkedQuote.quoteNumber} to Invoice`:'Create Sales Invoice'}</h1>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={()=>setShowSettingsModal(true)} className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-600 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
             <Settings size={15}/> Settings <span className="w-1.5 h-1.5 rounded-full bg-red-500 ml-0.5"/>
           </button>
           {/* Save & New only when creating — on edit it would save a generated invoice as a draft */}
-          {!isEdit && (
+          {!isEdit && !linkedQuote && (
             <button onClick={()=>handleSave(true,true)} disabled={loading} className="px-4 py-2 text-sm font-semibold text-blue-600 border border-blue-300 rounded-lg hover:bg-blue-50 disabled:opacity-50 transition-colors">Save & New</button>
           )}
-          <button onClick={()=>handleSave(false,false)} disabled={loading} className="px-5 py-2 text-sm font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 shadow transition-colors">{loading?'Saving…':'Save'}</button>
+          <button onClick={()=>handleSave(false,false)} disabled={loading} className="px-5 py-2 text-sm font-bold text-white bg-blue-600 rounded-lg hover:bg-blue-700 disabled:opacity-50 shadow transition-colors">{loading?'Saving…':linkedQuote?'Convert to Invoice':'Save'}</button>
         </div>
       </div>
 
@@ -1203,7 +1220,7 @@ export default function InvoiceFormPage() {
 
           {/* Invoice No + Date */}
           <div className="p-4 border-b border-gray-100">
-            {settings.invoicePrefix ? (
+            {settings.invoicePrefix && !linkedQuote ? (
               <div className="grid grid-cols-3 gap-2 mb-3">
                 <div>
                   <label className="text-xs text-gray-400 font-semibold block mb-1.5">Invoice Prefix</label>
@@ -1229,8 +1246,12 @@ export default function InvoiceFormPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs text-gray-400 font-semibold block mb-1.5">Sales Invoice No.</label>
-                  <input className="w-full text-sm font-semibold text-gray-800 border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400"
-                    value={invoiceNo} onChange={(e)=>setInvoiceNo(e.target.value)} placeholder="Auto"/>
+                  {linkedQuote ? (
+                    <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">Generated on convert</p>
+                  ) : (
+                    <input className="w-full text-sm font-semibold text-gray-800 border border-gray-200 rounded-lg px-3 py-2 outline-none focus:border-blue-400"
+                      value={invoiceNo} onChange={(e)=>setInvoiceNo(e.target.value)} placeholder="Auto"/>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs text-gray-400 font-semibold block mb-1.5">Invoice Date</label>
@@ -1332,8 +1353,22 @@ export default function InvoiceFormPage() {
             <span className="text-xl font-black text-gray-900">₹ {summary.total.toFixed(2)}</span>
           </div>
 
+          {/* Convert to Invoice: payment status must be chosen */}
+          {linkedQuote && (
+            <div className="px-4 pt-3">
+              <p className="text-sm font-medium text-gray-600 mb-2">Payment Status *</p>
+              <div className="grid grid-cols-3 gap-2">
+                {[['paid','Paid'],['pending','Pending'],['partial','Partial']].map(([key,label])=>(
+                  <button key={key} type="button" onClick={()=>handlePayStatus(key)}
+                    className={`px-2 py-2 text-sm font-semibold rounded-lg border transition-colors ${payStatus===key?'border-blue-500 bg-blue-50 text-blue-700':'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{label}</button>
+                ))}
+              </div>
+              {errors.payStatus && <p className="text-xs text-red-500 mt-1">{errors.payStatus}</p>}
+            </div>
+          )}
+
           {/* Mark as fully paid */}
-          <div className="px-4 pt-3 flex justify-end">
+          <div className={`px-4 pt-3 justify-end ${linkedQuote ? 'hidden' : 'flex'}`}>
             <label className={`flex items-center gap-2 text-sm text-gray-600 select-none ${isOrderInvoice ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
               Mark as fully paid
               <input type="checkbox" checked={markPaid} disabled={isOrderInvoice} onChange={(e)=>handleMarkPaid(e.target.checked)} className="rounded border-gray-300 text-blue-600 cursor-pointer disabled:cursor-not-allowed"/>
@@ -1349,7 +1384,7 @@ export default function InvoiceFormPage() {
                 <input type="number" min="0"
                   className="flex-1 px-2 py-2 text-sm font-semibold text-gray-800 outline-none disabled:bg-gray-50 disabled:text-gray-400"
                   value={markPaid?summary.total.toFixed(2):amtReceived}
-                  onChange={(e)=>{setAmtReceived(e.target.value);setMarkPaid(false);}} disabled={markPaid || isOrderInvoice}/>
+                  onChange={(e)=>{setAmtReceived(e.target.value);setMarkPaid(false);}} disabled={markPaid || isOrderInvoice || Boolean(linkedQuote && payStatus!=='partial')}/>
               </div>
               <select className="border border-gray-200 rounded-lg px-2 py-2 text-sm text-gray-600 outline-none bg-white cursor-pointer focus:border-blue-400 disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-not-allowed"
                 value={payMode} onChange={(e)=>setPayMode(e.target.value)} disabled={isOrderInvoice}>

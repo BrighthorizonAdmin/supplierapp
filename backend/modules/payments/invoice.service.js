@@ -314,8 +314,16 @@ const createInvoice = async (body, user) => {
     if (!fromQuote) throw new AppError('Quote not found', 404);
     if (fromQuote.source === 'dealer') throw new AppError('Dealer quotes are converted in the dealer app', 400);
     if (fromQuote.convertedInvoiceId) throw new AppError(`Quote ${fromQuote.quoteNumber} is already converted to invoice ${fromQuote.convertedInvoiceNumber}`, 409);
-    if (['rejected', 'expired', 'deletedByDealer'].includes(fromQuote.status)) throw new AppError(`A ${fromQuote.status} quote cannot be converted`, 400);
+    if (['rejected', 'expired', 'converted', 'deletedByDealer'].includes(fromQuote.status)) throw new AppError(`A ${fromQuote.status} quote cannot be converted`, 400);
+    // Same as DealerKart: catalogue items need their serial numbers at conversion
+    for (const item of lineItems) {
+      if (!item.productId) continue; // typed (non-catalogue) item
+      const qty = Number(item.quantity) || 0;
+      const got = (item.serialNumbers || []).filter((s) => String(s).trim()).length;
+      if (got !== qty) throw new AppError(`Select ${qty} serial number(s) for "${item.productName || 'Item'}"`, 400);
+    }
     rest.quoteNumber = fromQuote.quoteNumber;
+    delete rest.invoiceNumber; // generated on save, never typed
   }
   let shippingAddress = rawShippingAddress;
 
@@ -406,8 +414,8 @@ const createInvoice = async (body, user) => {
     paymentMode: paymentMode || 'Cash',
     paymentReceivedIn: paymentReceivedIn || undefined,
     shippingAddress: shippingAddress || undefined,
-    invoicePrefix: invoicePrefix || undefined,
-    invoiceSequence: invoiceSequence || undefined,
+    invoicePrefix: fromQuote ? undefined : invoicePrefix || undefined,
+    invoiceSequence: fromQuote ? undefined : invoiceSequence || undefined,
   });
   applyPaymentStatus(invoice);
   await invoice.save();
@@ -456,7 +464,7 @@ const createInvoice = async (body, user) => {
   if (fromQuote) {
     await Quote.updateOne(
       { _id: fromQuote._id, convertedInvoiceId: null },
-      { $set: { convertedInvoiceId: invoice._id, convertedInvoiceNumber: invoice.invoiceNumber, convertedAt: new Date() } },
+      { $set: { status: 'converted', convertedInvoiceId: invoice._id, convertedInvoiceNumber: invoice.invoiceNumber, convertedAt: new Date() } },
     ).catch((err) => logger.error(`Could not mark quote converted: ${err.message}`));
   }
 
@@ -715,6 +723,8 @@ const deleteInvoice = async (id, user) => {
   if (invoice.status !== 'draft') throw new AppError('Only draft invoices can be deleted', 400);
   const before = invoiceHistory.snapshot(invoice);
   await restoreInvoiceStock(invoice); // a deleted direct invoice gives its stock back
+  // ...and its serials (an order's serials stay with the order)
+  if (takesOwnStock(invoice)) await releaseSerials(invoice, serialsOf(invoice.lineItems));
   await invoice.deleteOne();
   await invoiceHistory.record({ action: 'delete', source: 'Delete draft', before, user, changes: deletedSummary(before) });
 };
@@ -852,13 +862,17 @@ const assertManageable = async (invoice) => {
   if (ledgerPaid || customerPaid || receiptPaid) throw new AppError('A payment is recorded against this invoice — it cannot be changed', 400);
 };
 
-// Serials the dealer has already sold to a customer can't be taken back
+// Serials the dealer has already sold to a customer, or put on an open quote, can't be taken back
 const assertNotSoldByDealer = async (serials) => {
   if (!serials.length) return;
   const sale = await mongoose.connection.collection('retailinvoices').findOne(
     { 'items.serialNumbers': { $in: serials } }, { projection: { invoiceNumber: 1 } }
   );
   if (sale) throw new AppError(`Serial number(s) already sold by the dealer (${sale.invoiceNumber})`, 400);
+  const quoted = await mongoose.connection.collection('dealerquotes').findOne(
+    { 'items.serialNumbers': { $in: serials }, status: { $in: ['draft', 'sent', 'accepted'] } }, { projection: { quoteNumber: 1 } }
+  );
+  if (quoted) throw new AppError(`Serial number(s) are on the dealer's quote ${quoted.quoteNumber} — they are free once that quote is deleted, rejected or expired`, 400);
   const sold = await Invoice.findOne({
     invoiceType: 'retail',
     dbeInvoiceId: { $exists: true, $ne: null },
