@@ -26,7 +26,7 @@ const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
 
   const save = async () => {
     if (!f.name.trim() || !f.phone.trim()) { toast('Enter the business name and phone first'); return; }
-    if (!phoneOk(f.phone)) { toast(`Phone: ${PHONE_HINT}`); return; }
+    if (!phoneOk(f.phone)) { toast(`Mobile: ${PHONE_HINT}`); return; }
     setBusy(true);
     try { const o = await crmApi.createOpp(f); putOpp(o); toast(`Lead saved and assigned to ${meName || 'you'}`); onSaved(o); }
     catch (e) { setBusy(false); if (!isQuietError(e)) toast(errMsg(e)); }
@@ -54,7 +54,7 @@ const AddLeadDrawer = ({ onClose, onSaved, meName }) => {
       foot={<><Btn t="Cancel" k="s" onClick={onClose} /><Btn t="Save lead" ic="check" k="p" disabled={blocked || busy} onClick={save} /></>}>
       <div className="grid" style={{ gap: 12 }}>
         <label className="f"><span>Business name</span><input className="field" placeholder="e.g. Sri Lakshmi Supermarket" value={f.name} onChange={s('name')} autoFocus /></label>
-        <div className="grid g2"><label className="f"><span>Contact person</span><input className="field" value={f.contactName} onChange={s('contactName')} /></label><label className="f"><span>Phone</span><PhoneCC id="al-phone" cls="field" value={f.phone} ph="Phone number" onChange={(v) => setF((x) => ({ ...x, phone: v }))} /></label></div>
+        <div className="grid g2"><label className="f"><span>Contact person</span><input className="field" value={f.contactName} onChange={s('contactName')} /></label><label className="f"><span>Mobile</span><PhoneCC id="al-phone" cls="field" value={f.phone} onChange={(v) => setF((x) => ({ ...x, phone: v }))} /></label></div>
         <div className="grid g2"><label className="f"><span>City</span><CityInput id="al-city" cls="field" value={f.city} onChange={(v, st) => setF((x) => ({ ...x, city: v, state: st || '' }))} /></label><label className="f"><span>Source</span><select className="field" value={f.source} onChange={s('source')}>{SRC.map((x) => <option key={x}>{x}</option>)}</select></label></div>
         <label className="f"><span>Requirement</span><input className="field" placeholder="e.g. Android POS × 6 + KOT printers" value={f.requirement} onChange={s('requirement')} /></label>
         <div>{box}</div>

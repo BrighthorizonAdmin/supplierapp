@@ -1,6 +1,5 @@
 // Buvvas CRM — Masters (port of the mockup's V['crm-masters']): the lists behind every dropdown on the lead form.
 import { useEffect, useState } from 'react';
-import { useSelector } from 'react-redux';
 import { I, Pill, Person, Btn, Head, Card, useToast, roleLabel } from '../ui/kit';
 import { ProspectDlg, MergeProspectsDlg } from '../ui/LeadDialogs';
 import PersonDlg from '../ui/PersonDlg';
@@ -33,8 +32,8 @@ const CrmMastersPage = () => {
   const canWrite = acc.can('masters', 'write');
   // City / State Excel import: anyone who can add cities (from the lead / opportunity forms or Masters)
   const canGeo = canWrite || acc.can('leads', 'write') || acc.can('opps', 'write');
-  // only the super admin creates / edits salespeople and other CRM users (they then set their own password)
-  const isSA = [].concat(useSelector((st) => st.auth.user?.role) || []).includes('super-admin');
+  // only the super admin and CRM admin create / edit salespeople and other CRM users (they then set their own password)
+  const isSA = useCrmAccess().isAdmin; // super admin or CRM admin
   const canPro = canWrite || acc.can('leads', 'write') || acc.can('opps', 'write');
   const canProd = acc.can('products', 'write');
   const { masters, setMasters, M, users, setUsers, prospects, setProspects, reloadProspects, reloadMasters } = useCrm();
@@ -89,14 +88,14 @@ const CrmMastersPage = () => {
     <Card t={title} sub={sub} fl act={<div className="row" style={{ gap: 6 }}>{canWrite && psel.length > 0 && <Btn t={`Merge ${psel.length} selected`} ic="merge" k="s" onClick={() => (psel.length < 2 ? toast('Tick at least 2 prospects to merge') : setDlg({ k: 'pmerge' }))} />}<label className="row sm" style={{ gap: 4 }}><input type="checkbox" id="mst-showoff" checked={showOff} onChange={(e) => setShowOff(e.target.checked)} />Show inactive</label><FilterToggle on={pcf.on} count={pcf.count} onClick={() => pcf.setOn(!pcf.on)} />{canPro && <GeoImport kind={prMode === 'partner' ? 'partner' : 'prospect'} toast={toast} onDone={reloadProspects} />}{canPro && <Btn t={prMode === 'partner' ? 'Create partner' : 'Create'} ic="plus" k="p" onClick={() => setDlg({ k: 'prospect', target: prMode === 'partner' ? 'partner' : undefined })} />}</div>}>
       {prospects.some((p) => (prMode === 'partner' ? p.partner : !p.partner)) ? (
         <div className="tw"><table className="tbl">
-          <thead><tr>{canWrite && <th style={{ width: 32 }} />}{['ID', 'Type', 'Name', 'Linked company', 'City', 'State', 'GSTIN', 'Phone', 'Contacts', 'Status'].map((h) => <th key={h}>{h}</th>)}{canPro && <th style={{ width: 50 }} />}</tr>
-            {pcf.on && <FilterRow cf={pcf} lead={canWrite ? 1 : 0} cols={[['code', 'ID'], ['type', 'Type'], ['name', 'Name'], ['co', 'Linked company'], ['city', 'City'], ['state', 'State'], ['gstin', 'GSTIN'], ['phone', 'Phone'], null, ['st', 'Status']]} trail={canPro ? 1 : 0} />}</thead>
-          <tbody>{!prRows.length && <NoMatchRow span={(canPro ? 11 : 10) + (canWrite ? 1 : 0)} onClear={pcf.clear} />}{prRows.map((p) => (
+          <thead><tr>{canWrite && <th style={{ width: 32 }} />}{['ID', 'Type', 'Name', 'Linked company', 'City', 'State', 'GSTIN', 'Mobile 1', 'Mobile 2', 'Contacts', 'Status'].map((h) => <th key={h}>{h}</th>)}{canPro && <th style={{ width: 50 }} />}</tr>
+            {pcf.on && <FilterRow cf={pcf} lead={canWrite ? 1 : 0} cols={[['code', 'ID'], ['type', 'Type'], ['name', 'Name'], ['co', 'Linked company'], ['city', 'City'], ['state', 'State'], ['gstin', 'GSTIN'], ['phone', 'Mobile 1'], ['landline', 'Mobile 2'], null, ['st', 'Status']]} trail={canPro ? 1 : 0} />}</thead>
+          <tbody>{!prRows.length && <NoMatchRow span={(canPro ? 12 : 11) + (canWrite ? 1 : 0)} onClear={pcf.clear} />}{prRows.map((p) => (
             <tr key={p._id} className={canPro ? 'click' : ''} style={offOf(p) ? { opacity: 0.6 } : undefined} onClick={() => canPro && setDlg({ k: 'prospect', p })}>
               {canWrite && <td onClick={(e) => e.stopPropagation()}>{!p.mergedInto && <input type="checkbox" aria-label={`Select ${p.name}`} checked={psel.includes(p._id)} onChange={(e) => toggleP(p._id, e.target.checked)} />}</td>}
               <td><span className="mono">{p.code}</span></td><td><Pill t={p.type} tone={p.type === 'Company' ? 'info' : 'vio'} /></td><td><b>{p.name}</b></td>
               <td>{p.type === 'Individual' ? (p.company?.name || <span className="muted">Not linked</span>) : '—'}</td>
-              <td>{p.city}</td><td>{p.state}</td><td>{p.gstin ? <span className="mono">{p.gstin}</span> : <span className="muted">—</span>}</td><td>{p.phone}</td><td>{(p.contacts || []).length}</td>
+              <td>{p.city}</td><td>{p.state}</td><td>{p.gstin ? <span className="mono">{p.gstin}</span> : <span className="muted">—</span>}</td><td>{p.phone}</td><td>{p.landline}</td><td>{(p.contacts || []).length}</td>
               <td onClick={(e) => e.stopPropagation()}>{p.mergedInto ? <Pill t={`Merged into ${p.mergedInto.code || ''}`} /> : canPro ? <label className="row sm" style={{ gap: 4, cursor: 'pointer' }}><input type="checkbox" aria-label={`Active ${p.name}`} checked={p.active !== false} onChange={(e) => setActive(p, e.target.checked)} />{p.active === false ? 'Inactive' : 'Active'}</label> : <Pill t={p.active === false ? 'Inactive' : 'Active'} tone={p.active === false ? '' : 'good'} />}</td>
               {canPro && <td><button type="button" className="ib" style={{ width: 26, height: 26 }} title="Edit" aria-label={`Edit ${p.name}`} onClick={(e) => { e.stopPropagation(); setDlg({ k: 'prospect', p }); }}><I n="pencil" /></button></td>}
             </tr>

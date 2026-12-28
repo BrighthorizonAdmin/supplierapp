@@ -5,7 +5,7 @@ export const LST = ['Raw', 'Details Found', 'Interested', 'Suspension'];
 export const LSTONE = { Raw: '', 'Details Found': 'info', Interested: 'good', Suspension: 'warn' };
 export const NSRC = { IndiaMART: ['warn', 'shopping-bag'], 'Meta Ads': ['info', 'megaphone'], 'Inbound Enquiry': ['good', 'phone-incoming'], 'Excel Upload': ['', 'file-spreadsheet'], Event: ['vio', 'calendar-days'], Website: ['', 'globe'] };
 export const PRI = ['', 'Low', 'Medium', 'High'];
-export const NCOLS = { product: 'Requirement', received: 'Received on', next: 'Next activity', name: 'Lead', referred: 'Lead Referred By', assigned: 'Assigned on', closed: 'Closed on', contact: 'Contact name', email: 'Email', phone: 'Phone', city: 'City', country: 'Country', sp: 'Salesperson', team: 'Sales Team', source: 'Source', campaign: 'Campaign', stage: 'Stage', priority: 'Priority', prob: 'Probability', created: 'Created on' };
+export const NCOLS = { product: 'Requirement', received: 'Received on', next: 'Next activity', name: 'Lead', referred: 'Lead Referred By', assigned: 'Assigned on', closed: 'Closed on', contact: 'Contact name', email: 'Email', phone: 'Mobile 1', city: 'City', country: 'Country', sp: 'Salesperson', team: 'Sales Team', source: 'Source', campaign: 'Campaign', stage: 'Stage', priority: 'Priority', prob: 'Probability', created: 'Created on' };
 
 const company = (n) => { const p = n.prospect; if (!p || typeof p !== 'object') return null; return p.company && typeof p.company === 'object' ? p.company : (p.type === 'Individual' ? null : p); };
 export const ncompany = (n) => { const c = company(n); return c ? c.name : ''; };
@@ -33,7 +33,7 @@ export const nval = (n, k) => ({
 })[k];
 
 // every field a custom filter / custom group can use: [key, label, type]
-export const NFIELDS = [['name', 'Lead', 't'], ['referred', 'Lead Referred By', 't'], ['code', 'Lead ID', 't'], ['contact', 'Contact name', 't'], ['email', 'Email', 't'], ['phone', 'Phone', 't'], ['company', 'Company', 't'],
+export const NFIELDS = [['name', 'Lead', 't'], ['referred', 'Lead Referred By', 't'], ['code', 'Lead ID', 't'], ['contact', 'Contact name', 't'], ['email', 'Email', 't'], ['phone', 'Mobile 1', 't'], ['company', 'Company', 't'],
   ['city', 'City', 't'], ['sp', 'Salesperson', 't'], ['team', 'Sales Team', 't'], ['stage', 'Stage', 't'], ['source', 'Source', 't'], ['campaign', 'Campaign', 't'], ['medium', 'Medium', 't'],
   ['product', 'Requirement', 't'], ['priority', 'Priority', 't'], ['dealType', 'Type of Deal', 't'], ['industry', 'Industry', 't'], ['territory', 'Sales Territory', 't'], ['lostReason', 'Lost Reason', 't'],
   ['prob', 'Probability', 'n'], ['created', 'Created on', 'd'], ['assigned', 'Assigned on', 'd'], ['received', 'Received on', 'd'], ['next', 'Next activity', 'd'], ['closed', 'Closed on', 'd']];
@@ -84,7 +84,7 @@ export const FFG = [
   ['Prospect', 'building-2', [['prospect', 'Prospect', 'v', (n) => nm(n.prospect)], ['company', 'Company Name', 'v', (n) => ncompany(n)], ['city', 'City', 'v', (n) => ncity(n)],
     ['state', 'State', 'v', (n) => n.state || (n.prospect && n.prospect.state) || ''], ['language', 'Language', 'v', (n) => n.language]]],
   ['Contact', 'contact', [['contactName', 'Contact Name', 't', (n) => n.contactName], ['email', 'Email', 't', (n) => n.email], ['jobPosition', 'Job Position', 'v', (n) => n.jobPosition],
-    ['phone', 'Phone / Mobile', 't', (n) => `${n.phone || ''} ${n.mobile || ''}`.trim()]]],
+    ['phone', 'Mobile 1 / 2', 't', (n) => `${n.phone || ''} ${n.mobile || ''}`.trim()]]],
   ['Sales', 'users', [['salesperson', 'Salesperson', 'v', (n) => nsp(n)], ['presales1', 'Presales Person 1', 'v', (n) => nm(n.presales1)], ['presales2', 'Presales Person 2', 'v', (n) => nm(n.presales2)],
     ['salesTeam', 'Sales Team', 'v', (n) => n.salesTeam], ['dealType', 'Type of Deal', 'v', (n) => n.dealType], ['product', 'Deal Product or Service', 'v', (n) => n.product], ['brand', 'Brand', 'v', (n) => n.brand],
     ['referredBy', 'Lead Referred By', 'v', (n) => nm(n.referredBy)], ['partner', 'Partner', 'v', (n) => nm(n.partner)]]],
@@ -126,7 +126,7 @@ export function odList(leads, st, meName) {
   // but searching by name / code / phone still finds them, marked with the opportunity they went into.
   const conv = f.includes('converted');
   const q0 = String(st.q || '').trim().toLowerCase();
-  const qHit = (n) => [n.name, n.contactName, n.email, n.phone, ncompany(n), n.leadCode, n.converted && n.converted.oppCode].join(' ').toLowerCase().includes(q0);
+  const qHit = (n) => [n.name, n.contactName, n.email, n.phone, n.mobile, ncompany(n), n.leadCode, n.converted && n.converted.oppCode].join(' ').toLowerCase().includes(q0);
   let l;
   if (conv) l = leads.filter((n) => n.converted);
   else {
@@ -153,7 +153,7 @@ export function odList(leads, st, meName) {
   Object.entries(st.rng || {}).forEach(([k, r]) => { if (!r || !DTL[k]) return; l = l.filter((n) => { const t = ldt(DTL[k][1](n)); return !!t && (!r.f || t >= r.f) && (!r.t || t <= r.t); }); });
   if (st.lstg && st.lstg !== 'All') l = l.filter((n) => n.stage === st.lstg);
   if (st.fav) { const fv = ODFAV.find((x) => x[0] === st.fav); if (fv && fv[2]) l = l.filter(fv[2]); }
-  if (st.q) { const qq = st.q.toLowerCase(); l = l.filter((n) => [n.name, n.contactName, n.email, n.phone, ncompany(n), ncity(n), nsp(n), n.leadCode, n.converted && n.converted.oppCode].join(' ').toLowerCase().includes(qq)); }
+  if (st.q) { const qq = st.q.toLowerCase(); l = l.filter((n) => [n.name, n.contactName, n.email, n.phone, n.mobile, ncompany(n), ncity(n), nsp(n), n.leadCode, n.converted && n.converted.oppCode].join(' ').toLowerCase().includes(qq)); }
   const cmp = (a, b) => { const x = nval(a, st.sk); const y = nval(b, st.sk); return (typeof x === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''))) * st.sd; };
   l = [...l].sort(cmp);
   if (st.g) l.sort((a, b) => String(odv(a, st.g) || '').localeCompare(String(odv(b, st.g) || '')) || cmp(a, b));

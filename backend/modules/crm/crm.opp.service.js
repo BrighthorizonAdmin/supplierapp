@@ -353,7 +353,7 @@ const dupCheck = async (q) => { const r = await dupScan(q); return r.dup ? r.dup
 const createOpp = async (data, user) => {
   const name = String(data.name || '').trim(); const phone = String(data.phone || '').trim();
   if (!name || !phone) throw new AppError('Enter the business name and phone first', 400);
-  checkPhone('Phone', phone);
+  checkPhone('Mobile', phone);
   const { dup } = await dupScan({ name, phone });
   if (dup) throw new AppError(`This lead already exists (${dup.oppCode} · ${dup.name}) and is owned by ${dup.owner}`, 409);
   const o = await CrmOpportunity.create({
