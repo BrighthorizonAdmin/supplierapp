@@ -43,8 +43,8 @@ const CrmPipelinePage = () => {
   const [won, setWon] = useState(null); // card dropped on Won, waiting for revenue and date
   const [lost, setLost] = useState(null); // card dropped on Lost, waiting for the reason
   const meName = useSelector((s) => s.auth.user?.name) || '';
-  // super admin only: see one salesperson's pipeline (click a name; click again or All to see everyone)
-  const isSA = [].concat(useSelector((s) => s.auth.user?.role) || []).includes('super-admin');
+  // super admin and CRM admin: see one salesperson's pipeline (click a name; click again or All to see everyone)
+  const isSA = useCrmAccess().isAdmin; // super admin or CRM admin
   const [sp, setSp] = useState('');
   const spOf = (o) => (o.salesperson && o.salesperson._id) || '';
   const spList = useMemo(() => {
@@ -58,7 +58,7 @@ const CrmPipelinePage = () => {
   const monOf = (o) => { const d = o[mby === 'created' ? 'createdAt' : mby]; if (!d) return ''; const x = new Date(d); return Number.isNaN(x.getTime()) ? '' : `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
   const months = useMemo(() => [...new Set(allOpps.map(monOf).filter(Boolean))].sort().reverse(), [allOpps, mby]); // eslint-disable-line react-hooks/exhaustive-deps
   const monLabel = (m) => new Date(`${m}-01T00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
-  // the Salesperson / Month bar is for super admin only; others always see their whole pipeline
+  // the Salesperson / Month bar is for super admin and CRM admin; others always see their whole pipeline
   const opps = !isSA ? allOpps : allOpps.filter((o) => (!sp || spOf(o) === (sp === '-' ? '' : sp)) && (!mon || monOf(o) === mon));
 
   const stageOf = (o) => pend[o._id] || o.stage;

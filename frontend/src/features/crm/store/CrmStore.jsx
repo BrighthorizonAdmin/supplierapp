@@ -70,19 +70,25 @@ export const CrmStore = ({ children }) => {
   const people = useCallback((list, ...keep) => {
     const pl = masters.people || {};
     let ids = (pl[list] || []).map(String);
-    // Presales Person 1 & 2 also offer everyone in the Salesperson list (only when Presales has its own ticks; none ticked = everyone anyway)
-    if (list === 'presales' && ids.length) ids = [...new Set([...ids, ...(pl.salesperson || []).map(String)])];
+    // Presales Person 1 & 2 also offer everyone in the Salesperson list. No ticks in either list = everyone with CRM access
+    if (list === 'presales' && ids.length) { const sp = (pl.salesperson || []).map(String); ids = sp.length ? [...new Set([...ids, ...sp])] : []; }
     const k = keep.map(idOf).filter(Boolean);
     return users.filter((u) => (u.crm !== false && (!ids.length || ids.includes(String(u._id)))) || k.includes(String(u._id)));
   }, [masters, users]);
+  // Presales dropdowns: the salesperson assigned on the record comes first, then everyone else; the person in the other presales box is left out
+  const presalesFor = useCallback((rec, own, other) => {
+    const sp = idOf(rec.salesperson); const skip = idOf(rec[other]);
+    const l = people('presales', rec[own], rec.salesperson).filter((u) => String(u._id) !== skip);
+    return [...l.filter((u) => String(u._id) === sp), ...l.filter((u) => String(u._id) !== sp)];
+  }, [people]);
   const activePros = useCallback((...keep) => { const k = keep.map(idOf).filter(Boolean); return prospects.filter((p) => (p.active !== false && !p.mergedInto) || k.includes(String(p._id))); }, [prospects]);
 
   const value = useMemo(() => ({
     leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp,
-    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters, people, activePros,
+    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters, people, presalesFor, activePros,
     users, setUsers, prospects, setProspects, reloadProspects,
     nl, setNl, patchNl: (p) => setNl((s) => ({ ...s, ...p })),
-  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, people, activePros, users, prospects, reloadProspects, nl]);
+  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, people, presalesFor, activePros, users, prospects, reloadProspects, nl]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };

@@ -226,7 +226,7 @@ export const QuoteRulesMaster = ({ canWrite, toast }) => {
       <div className="mt" />
       <Note tone="info" ic="lock">A line discount above this limit sends an approval request to the managers. Until a manager approves, the quotation cannot be emailed or confirmed as a Sales Order. Managers (all-records or team access) are not limited. 100 = no approval needed.</Note>
       <div className="mt" />
-      <Note tone="info" ic="ban">Cancelling a confirmed Sales Order is for the super admin only: anyone else&apos;s cancel becomes a request with a reason, and the super admin approves or rejects it.</Note>
+      <Note tone="info" ic="ban">Cancelling a confirmed Sales Order is for the super admin and CRM admin: anyone else&apos;s cancel becomes a request with a reason, and one of them approves or rejects it.</Note>
     </Card>
   );
 };

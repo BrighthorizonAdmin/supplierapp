@@ -28,7 +28,7 @@ const CrmQuotesPage = () => {
   const [actRec, setActRec] = useState(null);
   const cf = useColFilter('quotes');
   const myId = useSelector((s) => s.auth.user?._id || s.auth.user?.id) || '';
-  const isSA = [].concat(useSelector((s) => s.auth.user?.role) || []).includes('super-admin');
+  const isSA = useCrmAccess().isAdmin; // super admin or CRM admin
   const acc = useCrmAccess();
   const canWrite = acc.can('quotes', 'write');
 
@@ -41,7 +41,7 @@ const CrmQuotesPage = () => {
   const pend = (x) => x.approval?.status === 'Pending'; // discounts above the limit, and Sales Order cancellations
   const nPend = all.filter(pend).length;
   const isMgr = acc.scope === 'all' || acc.scope === 'team';
-  const nMine = all.filter((x) => pend(x) && (x.approval.kind !== 'cancel' || isSA)).length; // cancellations are decided by the super admin only
+  const nMine = all.filter((x) => pend(x) && (x.approval.kind !== 'cancel' || isSA)).length; // cancellations are decided by the super admin or a CRM admin
   const list = useMemo(() => {
     // Awaiting approval: every pending request (discount above the limit), whoever the salesperson is
     let l = f === 'Approval' ? all.filter(pend)

@@ -23,7 +23,7 @@ const PRICE = ['Retail', 'Dealer'];
 const COLS = [
   ['code', 'Prospect ID', 14, ['id', 'code']], ['type', 'Type *', 13], ['name', 'Name *', 32], ['company', 'Company (for Individual)', 28, ['linked company', 'company']],
   ['title', 'Title', 8], ['job', 'Job position', 18], ['street', 'Street', 30], ['street2', 'Street 2', 22], ['city', 'City', 18], ['pin', 'ZIP', 9, ['pincode', 'pin', 'pin code']],
-  ['state', 'State', 20], ['country', 'Country', 10], ['phone', 'Mobile', 15, ['phone', 'mobile number']], ['landline', 'Landline', 14], ['email', 'Email', 26], ['website', 'Website', 22],
+  ['state', 'State', 20], ['country', 'Country', 10], ['phone', 'Mobile 1', 15, ['mobile', 'phone', 'mobile number']], ['landline', 'Mobile 2', 15, ['landline']], ['email', 'Email', 26], ['website', 'Website', 22],
   ['gstTreatment', 'GST treatment', 26], ['gstin', 'GSTIN', 18, ['tax id', 'gst']], ['pan', 'PAN', 12], ['grade', 'Grade', 8, ['grade of customer']], ['tags', 'Tags', 14],
   ['invoiceBranch', 'Invoice branch', 16, ['sales team']], ['salesperson', 'Salesperson (login email)', 26, ['salesperson']], ['paymentTerms', 'Payment terms', 14], ['priceList', 'Price list', 10],
   ['notes', 'Notes', 30], ['cName', 'Contact name', 20], ['cPhone', 'Contact mobile', 15], ['cEmail', 'Contact email', 24], ['cJob', 'Contact job position', 18],
@@ -75,7 +75,7 @@ const template = async (partner) => {
     'Type: Company or Individual. Company (for Individual): the company the person works for, by its name or Prospect ID; it can be a company added further up in this file.',
     'City and State: a city already in Masters → City fills its state by itself. A new city needs its State; it is added to the City master.',
     'State, GST treatment, Grade, Payment terms, Price list, Invoice branch: pick from the list (see the "Lists (pick from)" sheet).',
-    'Mobile / Landline: numbers only (6 to 15 digits; +, spaces and - allowed). Email: name@company.com. GSTIN: 15 characters, e.g. 36AAKCS1209L1Z4. ZIP: 6 digits.',
+    'Mobile 1 / Mobile 2: numbers only (6 to 15 digits; +, spaces and - allowed). Email: name@company.com. GSTIN: 15 characters, e.g. 36AAKCS1209L1Z4. ZIP: 6 digits.',
     'Salesperson: the login email of a user in the CRM.',
     'Contact name / mobile / email / job position: adds one contact person to the prospect (skipped when a contact with that name is already there).',
     'Duplicates are not imported: a new prospect with the same name, GSTIN, mobile or email as one already there is shown as a problem. Use its Prospect ID to update it instead.',
