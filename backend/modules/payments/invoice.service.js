@@ -862,17 +862,13 @@ const assertManageable = async (invoice) => {
   if (ledgerPaid || customerPaid || receiptPaid) throw new AppError('A payment is recorded against this invoice — it cannot be changed', 400);
 };
 
-// Serials the dealer has already sold to a customer, or put on an open quote, can't be taken back
+// Serials the dealer has already sold to a customer can't be taken back
 const assertNotSoldByDealer = async (serials) => {
   if (!serials.length) return;
   const sale = await mongoose.connection.collection('retailinvoices').findOne(
     { 'items.serialNumbers': { $in: serials } }, { projection: { invoiceNumber: 1 } }
   );
   if (sale) throw new AppError(`Serial number(s) already sold by the dealer (${sale.invoiceNumber})`, 400);
-  const quoted = await mongoose.connection.collection('dealerquotes').findOne(
-    { 'items.serialNumbers': { $in: serials }, status: { $in: ['draft', 'sent', 'accepted'] } }, { projection: { quoteNumber: 1 } }
-  );
-  if (quoted) throw new AppError(`Serial number(s) are on the dealer's quote ${quoted.quoteNumber} — they are free once that quote is deleted, rejected or expired`, 400);
   const sold = await Invoice.findOne({
     invoiceType: 'retail',
     dbeInvoiceId: { $exists: true, $ne: null },
