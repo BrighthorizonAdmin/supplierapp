@@ -47,6 +47,7 @@ const crmProspectSchema = new mongoose.Schema(
     notes: s, about: s, stores: s, turnover: s, established: s, employees: s,
     swCurrent: s, swPast: s, msmeStatus: s, msmeType: s, msmeNo: s,
     contacts: [contactSchema],
+    partner: { type: Boolean, default: false }, // Masters → Partner: offered in Lead Referred By
     active: { type: Boolean, default: true }, // inactive = hidden from every dropdown, kept on old records
     mergedInto: { type: mongoose.Schema.Types.ObjectId, ref: 'CrmProspect' }, // set when merged into another prospect
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

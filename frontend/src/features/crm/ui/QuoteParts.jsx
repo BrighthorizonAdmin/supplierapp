@@ -5,6 +5,7 @@ import { I, Btn, Drawer, Dlg, OB, Ofr, Person, fdate, iso, TODAY } from './kit';
 import { SchedDlg } from './LeadDialogs';
 import { AICON } from './LeadParts';
 import { useCrm } from '../store/CrmStore';
+import { emailsOk, EMAIL_HINT } from '../crmApi';
 
 export const QSTAGES = ['Draft', 'Quotation', 'Quotation Sent', 'Sales Order'];
 export const QTONE = { Draft: '', Quotation: 'info', 'Quotation Sent': 'vio', 'Sales Order': 'good', Cancelled: 'bad' };
@@ -85,7 +86,7 @@ export const FollowersDlg = ({ rec, onClose, onSet }) => {
   const ids = fl.map((f) => f._id || f);
   return (
     <Dlg title="Add Follower" size="sm" nofocus onClose={onClose} foot={<><OB t="Add" cls="p" onClick={async () => { if (!pick) return; if (await onSet(pick, true)) setPick(''); }} /><OB t="Close" onClick={onClose} /></>}>
-      <Ofr label="Follower" id="fol"><select className="oin" id="od-fol" value={pick} onChange={(e) => setPick(e.target.value)}><option value="" />{users.filter((u) => !ids.includes(u._id)).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
+      <Ofr label="Follower" id="fol"><select className="oin" id="od-fol" value={pick} onChange={(e) => setPick(e.target.value)}><option value="" />{users.filter((u) => u.crm !== false && !ids.includes(u._id)).map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
       <p className="ohint" style={{ margin: '6px 0 10px' }}>A follower can open this record and see its timeline.</p>
       {fl.length ? fl.map((f) => <div key={f._id || f} className="row" style={{ padding: '5px 0' }}><Person n={f.name || 'User'} /><span className="sp" /><button type="button" className="oib" onClick={() => onSet(f._id || f, false)} aria-label={`Remove ${f.name}`}><I n="x" /></button></div>) : <div className="sm muted">No followers yet.</div>}
     </Dlg>
@@ -130,7 +131,7 @@ export const DocPaper = ({ doc, kind }) => {
       <div style={{ borderBottom: `1px solid ${C.ink}`, paddingBottom: 10 }}>
         <div style={{ fontSize: 22, fontWeight: 700, color: C.acc }}>Buvvas</div>
       </div>
-      <div style={{ fontSize: 26, marginTop: 16 }}>{T} <i style={{ fontWeight: 600 }}>{doc.number || 'New'}</i></div>
+      <div style={{ fontSize: 26, marginTop: 16 }}>{T} <i style={{ fontWeight: 600 }}>{doc.number || 'New'}{kind !== 'invoice' && doc.revision ? `-R${doc.revision}` : ''}</i></div>
       <div style={{ fontSize: 13, marginTop: 6 }}><b>{kind === 'invoice' ? 'Invoice Date' : 'Order Date'}:</b> {fdate(iso(date || new Date()))}
         {kind === 'invoice' && <> &nbsp; <b>Due Date:</b> {doc.dueDate ? fdate(iso(doc.dueDate)) : '—'}</>}
         {(kind === 'quote' || kind === 'proforma') && doc.expiry && <> &nbsp; <b>Valid Until:</b> {fdate(iso(doc.expiry))}</>}
@@ -247,13 +248,21 @@ export const SendDrawer = ({ title, to0 = '', subject0 = '', body0 = '', onClose
   const [s, setS] = useState(subject0);
   const [b, setB] = useState(body0);
   const [busy, setBusy] = useState(false);
-  const go = async () => { setBusy(true); const ok = await onSend({ to, cc, subject: s, message: b }); if (!ok) setBusy(false); };
+  const [err, setErr] = useState('');
+  // a wrong address is refused here and on the server: the timeline never says "sent" for it
+  const go = async () => {
+    if (!to.trim()) { setErr('Enter the email address'); return; }
+    if (!emailsOk(to)) { setErr(`To: ${EMAIL_HINT}`); return; }
+    if (!emailsOk(cc)) { setErr(`Cc: ${EMAIL_HINT}`); return; }
+    setErr(''); setBusy(true); const ok = await onSend({ to: to.trim(), cc: cc.trim(), subject: s, message: b }); if (!ok) setBusy(false);
+  };
   return (
     <Drawer title={title} sub="Saved on the timeline with the document attached. Sending from the app needs the email service connected." onClose={onClose}
       foot={<><Btn t="Cancel" k="s" onClick={onClose} /><Btn t="Send" ic="send" k="p" disabled={busy} onClick={go} /></>}>
-      <label className="f"><span>To</span><input className="field" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="customer@example.com" /></label>
+      <label className="f"><span>To</span><input className="field" type="email" id="snd-to" value={to} onChange={(e) => { setTo(e.target.value); setErr(''); }} placeholder="customer@example.com" aria-invalid={!emailsOk(to) || undefined} style={emailsOk(to) ? undefined : { boxShadow: 'inset 0 -2px 0 var(--bad)' }} /></label>
       <div style={{ height: 12 }} />
-      <label className="f"><span>Cc</span><input className="field" value={cc} onChange={(e) => setCc(e.target.value)} placeholder="Optional" /></label>
+      <label className="f"><span>Cc</span><input className="field" id="snd-cc" value={cc} onChange={(e) => { setCc(e.target.value); setErr(''); }} placeholder="Optional" style={emailsOk(cc) ? undefined : { boxShadow: 'inset 0 -2px 0 var(--bad)' }} /></label>
+      {err && <div id="snd-err" className="sm" style={{ color: 'var(--bad)', marginTop: 6 }}>{err}</div>}
       <div style={{ height: 12 }} />
       <label className="f"><span>Subject</span><input className="field" value={s} onChange={(e) => setS(e.target.value)} /></label>
       <div style={{ height: 12 }} />

@@ -9,9 +9,10 @@ const CrmProspect = require('./model/CrmProspect.model');
 const CrmMaster = require('./model/CrmMaster.model');
 const User = require('../auth/model/User.model');
 const { DEFAULT_MASTERS, DEFAULT_CITIES } = require('./crm.defaults');
+const { checkMail, sendMail } = require('./crm.mail');
 const { AppError } = require('../../middlewares/error.middleware');
 const { generateCode, isDupCode } = require('./crmCode');
-const { leadVisible, leadFilter } = require('./crm.access');
+const { leadVisible, leadFilter, canAssign, crmRoleSet, hasCrm } = require('./crm.access');
 const auto = require('./crm.automation');
 
 const { CRM_STAGES } = CrmLead;
@@ -21,6 +22,7 @@ const isId = (v) => mongoose.Types.ObjectId.isValid(v) && String(v).length === 2
 const PRI = ['', 'Low', 'Medium', 'High'];
 const SP_TEAMS = 'Salesperson Teams';
 const CITY = 'City'; // values = city names, map = city -> state
+const { CITY_INFO, cleanInfo, hasInfo } = require('./crm.cityinfo'); // STD, district, zone, class, country, ISD, extinct, pincodes
 const PEOPLE = 'People Lists'; // map = { salesperson: [userId], presales: [userId], generatedBy: [userId] }
 const PEOPLE_KEYS = ['salesperson', 'presales', 'generatedBy'];
 
@@ -31,6 +33,10 @@ const emailOk = (v) => !v || /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(String(v).
 const PHONE_MSG = 'enter numbers only (6 to 15 digits; +, spaces and - are allowed)';
 const checkPhone = (label, v) => { if (!phoneOk(v)) throw new AppError(`${label}: ${PHONE_MSG}`, 400); };
 const checkEmail = (label, v) => { if (!emailOk(v)) throw new AppError(`${label}: enter a valid email address, for example name@company.com`, 400); };
+// GSTIN: 2-digit state code + PAN (5 letters, 4 digits, 1 letter) + entity number + Z + check character
+const GSTIN_RX = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const gstOk = (v) => !v || GSTIN_RX.test(String(v).trim().toUpperCase());
+const checkGst = (label, v) => { if (!gstOk(v)) throw new AppError(`${label}: enter a valid 15-character GSTIN, for example 36AAKCS1209L1Z4`, 400); };
 const samePeople = (a, b) => { const x = String(a || ''); return !!x && x === String(b || ''); };
 
 /* ── duplicate keys: names without case, punctuation or Pvt/Ltd; phones by their last 10 digits ── */
@@ -55,6 +61,7 @@ const similarName = (a, b) => {
 const LEAD_POPULATE = [
   { path: 'prospect', populate: { path: 'company', select: 'name street street2 city state pin country gstin contacts' } },
   { path: 'referredBy', select: 'code name' },
+  { path: 'partner', select: 'code name' },
   { path: 'salesperson', select: 'name email' },
   { path: 'presales1', select: 'name email' },
   { path: 'presales2', select: 'name email' },
@@ -73,7 +80,11 @@ const by = (user) => ({ by: user.id, byName: user.name || '', at: new Date() });
 
 /* ───────────────────────── Users (read only) ───────────────────────── */
 
-const listUsers = async () => User.find({ isActive: { $ne: false } }).select('name email role lastLogin').sort({ name: 1 }).lean();
+// crm = the user's role can open the CRM (dropdowns and round robin leave the others out, e.g. Support staff)
+const listUsers = async () => {
+  const [users, roles] = await Promise.all([User.find({ isActive: { $ne: false } }).select('name email role lastLogin').sort({ name: 1 }).lean(), crmRoleSet()]);
+  return users.map((u) => ({ ...u, crm: hasCrm(u, roles) }));
+};
 const userName = async (id) => { if (!id || !isId(id)) return ''; const u = await User.findById(id).select('name').lean(); return u ? u.name : ''; };
 
 /* ───────────────────────── Masters ───────────────────────── */
@@ -92,18 +103,21 @@ const getMasters = async () => {
   docs.forEach((d) => {
     if (d.category === SP_TEAMS) out.salespersonTeams = d.map || {};
     else if (d.category === PEOPLE) out.people = d.map || {};
+    else if (d.category === 'State') { out.lists.State = d.values; out.stateGst = d.map || {}; }
     else if (d.category === CITY) { out.lists[CITY] = [...(d.values || [])].sort((a, b) => a.localeCompare(b)); out.cityState = d.map || {}; }
+    else if (d.category === CITY_INFO) out.cityOff = Object.keys(d.map || {}).filter((k) => d.map[k] && d.map[k].extinct === 'Y'); // extinct: not offered on forms
     else if (!String(d.category).startsWith('_')) out.lists[d.category] = d.values;
   });
   return out;
 };
 
 /* City master: add / rename / change state. Same city twice (any case) is refused. */
-const saveCity = async ({ name, state, old }, userId) => {
+const saveCity = async (body, userId) => {
+  const { name, state, old } = body || {};
   const nm = String(name || '').trim().replace(/\s+/g, ' ');
   const st = String(state || '').trim();
   if (!nm) throw new AppError('Enter the city name', 400);
-  if (!/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(nm)) throw new AppError('City: use letters only', 400);
+  if (!/^[A-Za-z][A-Za-z .'()-]{1,59}$/.test(nm)) throw new AppError('City: use letters only (brackets allowed, e.g. Alur (Karnataka))', 400);
   await getMasters();
   const doc = await CrmMaster.findOne({ category: CITY });
   const vals = [...(doc.values || [])];
@@ -112,9 +126,17 @@ const saveCity = async ({ name, state, old }, userId) => {
   const clash = vals.find((v) => v.toLowerCase() === nm.toLowerCase() && v !== oldName);
   if (clash) throw new AppError(`${clash} is already in the City master`, 409);
   if (oldName) { vals.splice(vals.indexOf(oldName), 1); delete map[oldName]; }
+  // details (STD, district, ... pincodes) are checked before anything is saved; a renamed city keeps its details
+  const inf = await cityInfoDoc();
+  const imap = { ...(inf.map || {}) };
+  const prev = imap[oldName || nm] || imap[vals.find((v) => v.toLowerCase() === nm.toLowerCase())] || {};
+  const nextInfo = hasInfo(body) ? cleanInfo(body, prev) : (Object.keys(prev).length ? prev : null);
   vals.push(nm); map[nm] = st;
   doc.values = vals; doc.map = map; doc.updatedBy = userId; doc.markModified('map');
   await doc.save();
+  if (oldName && oldName !== nm) delete imap[oldName];
+  if (nextInfo) imap[nm] = nextInfo;
+  if (nextInfo || oldName) { inf.map = imap; inf.updatedBy = userId; inf.markModified('map'); await inf.save(); }
   // a new state typed with the city joins the State master too
   if (st) {
     const sd = await CrmMaster.findOne({ category: 'State' });
@@ -131,12 +153,56 @@ const removeCity = async (name, userId) => {
   const map = { ...(doc.map || {}) }; delete map[v];
   doc.map = map; doc.updatedBy = userId; doc.markModified('map');
   await doc.save();
+  const inf = await cityInfoDoc();
+  if (inf.map && inf.map[v]) { const im = { ...inf.map }; delete im[v]; inf.map = im; inf.markModified('map'); await inf.save(); }
   return getMasters();
 };
+/* State master: add / edit one state (name, GST code, abbreviation). Renaming moves its cities, prospects and leads to the new name. */
+const saveState = async (body, userId) => {
+  const { name, code, abbr, old } = body || {};
+  const nm = String(name || '').trim().replace(/\s+/g, ' ');
+  const cd = String(code == null ? '' : code).trim();
+  const ab = String(abbr || '').trim().toUpperCase();
+  if (!nm) throw new AppError('Enter the state name', 400);
+  if (!/^[A-Za-z][A-Za-z .&()-]{1,59}$/.test(nm)) throw new AppError('State: letters only', 400);
+  if (cd && !/^\d{2}$/.test(cd)) throw new AppError('GST code: 2 digits, e.g. 07', 400);
+  if (ab && !/^[A-Z]{2,3}$/.test(ab)) throw new AppError('Abbreviation: 2 or 3 letters, e.g. TS', 400);
+  await getMasters();
+  const doc = await CrmMaster.findOne({ category: 'State' });
+  const vals = [...(doc.values || [])];
+  const map = { ...(doc.map || {}) };
+  const oldName = old ? vals.find((v) => v.toLowerCase() === String(old).trim().toLowerCase()) : null;
+  if (old && !oldName) throw new AppError('State not found', 404);
+  const clash = vals.find((v) => v.toLowerCase() === nm.toLowerCase() && v !== oldName);
+  if (clash) throw new AppError(`${clash} is already in the State master`, 409);
+  const codeClash = cd && vals.find((v) => v !== oldName && (map[v] || {}).code === cd);
+  if (codeClash) throw new AppError(`GST code ${cd} is already used by ${codeClash}`, 409);
+  if (oldName) { vals[vals.indexOf(oldName)] = nm; delete map[oldName]; } else vals.push(nm);
+  map[nm] = { code: cd, abbr: ab };
+  doc.values = vals; doc.map = map; doc.updatedBy = userId; doc.markModified('map');
+  await doc.save();
+  if (oldName && oldName !== nm) {
+    const cdoc = await CrmMaster.findOne({ category: CITY });
+    if (cdoc) {
+      const cm = { ...(cdoc.map || {}) };
+      Object.keys(cm).forEach((c) => { if (cm[c] === oldName) cm[c] = nm; });
+      cdoc.map = cm; cdoc.updatedBy = userId; cdoc.markModified('map'); await cdoc.save();
+    }
+    await CrmProspect.updateMany({ state: oldName }, { $set: { state: nm } });
+    await CrmProspect.updateMany({ 'contacts.state': oldName }, { $set: { 'contacts.$[c].state': nm } }, { arrayFilters: [{ 'c.state': oldName }] });
+    await CrmLead.updateMany({ state: oldName }, { $set: { state: nm } });
+    await require('./model/CrmOpportunity.model').updateMany({ state: oldName }, { $set: { state: nm } });
+    await require('./model/CrmQuotation.model').updateMany({ state: oldName }, { $set: { state: nm } }); // tax type compares state names
+  }
+  return getMasters();
+};
+// the City master's details document (created the first time it is needed)
+const cityInfoDoc = async () => (await CrmMaster.findOne({ category: CITY_INFO })) || CrmMaster.create({ category: CITY_INFO, values: [], map: {} });
+const getCityInfo = async () => { const d = await CrmMaster.findOne({ category: CITY_INFO }).lean(); return (d && d.map) || {}; };
 // a city typed on a form that is not in the master yet is added then and there (with the state given)
 const learnCity = async (city, state, userId) => {
   const c = String(city || '').trim();
-  if (!c || !/^[A-Za-z][A-Za-z .'-]{1,59}$/.test(c)) return;
+  if (!c || !/^[A-Za-z][A-Za-z .'()-]{1,59}$/.test(c)) return;
   const doc = await CrmMaster.findOne({ category: CITY }).lean();
   if (doc && (doc.values || []).some((v) => v.toLowerCase() === c.toLowerCase())) return;
   await saveCity({ name: c, state }, userId).catch(() => {});
@@ -155,12 +221,123 @@ const setPeople = async (list, ids, userId) => {
   return map;
 };
 
+/* Create a salesperson / presales / lead-generated-by person straight from Masters (no trip to User Management).
+ * It is a real login user (they can sign in and see their own leads). Only CRM roles can be given here, so a
+ * Masters editor can never create an admin. When the list has people ticked, the new person is ticked in it too. */
+const ROLE_OF = { salesperson: 'crm-sales-executive', presales: 'crm-sales-executive', generatedBy: 'crm-sales-executive' };
+const crmOnlyRoles = async () => {
+  const Role = require('../roles/role.model');
+  const roles = await Role.find({ isActive: { $ne: false } }).select('name description permissions').sort({ name: 1 }).lean();
+  const crmP = (x) => typeof x === 'string' && (x.startsWith('crm:') || x.startsWith('crm.')) && x !== 'crm:*';
+  return roles.filter((r) => (r.permissions || []).length && r.permissions.every(crmP)).map((r) => ({ name: r.name, description: r.description || '' }));
+};
+const createPerson = async (list, data, me) => {
+  if (!PEOPLE_KEYS.includes(list)) throw new AppError('Unknown list', 400);
+  const name = String(data.name || '').trim().replace(/\s+/g, ' ');
+  const email = String(data.email || '').trim().toLowerCase();
+  const password = String(data.password || '');
+  if (!name) throw new AppError('Enter the name', 400);
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw new AppError('Enter a valid email (it is the login)', 400);
+  if (password.length < 8) throw new AppError('Password: at least 8 characters', 400);
+  const allowed = (await crmOnlyRoles()).map((r) => r.name);
+  const role = String(data.role || ROLE_OF[list]).toLowerCase();
+  if (!allowed.includes(role)) throw new AppError('Pick one of the CRM roles', 400);
+  const authService = require('../auth/auth.service');
+  const user = await authService.createUser({ name, email, password, role: [role] }, me.id);
+  const team = String(data.team || '').trim();
+  if (team) await setSalespersonTeam(user._id, team, me.id);
+  const doc = await CrmMaster.findOne({ category: PEOPLE });
+  const map = { ...((doc && doc.map) || {}) };
+  if ((map[list] || []).length) { map[list] = [...new Set([...map[list], String(user._id)])]; doc.map = map; doc.updatedBy = me.id; doc.markModified('map'); await doc.save(); }
+  return { user: { _id: user._id, name: user.name, email: user.email, role: user.role, crm: true }, masters: await getMasters() };
+};
+
+// Edit a person created here (or any user who has CRM roles only). Admins and other non-CRM users are never changed from Masters.
+const updatePerson = async (id, data, me) => {
+  if (!isId(id)) throw new AppError('Invalid user', 400);
+  const user = await User.findById(id);
+  if (!user) throw new AppError('User not found', 404);
+  const allowed = (await crmOnlyRoles()).map((r) => r.name);
+  const cur = [].concat(user.role || []);
+  if (!cur.length || !cur.every((r) => allowed.includes(r))) throw new AppError('This user has non-CRM roles. Edit them on the User Management screen', 403);
+  const before = { name: user.name, email: user.email, role: user.role, isActive: user.isActive };
+  if (data.name !== undefined) { const n = String(data.name).trim().replace(/\s+/g, ' '); if (!n) throw new AppError('Enter the name', 400); user.name = n; }
+  if (data.email !== undefined) {
+    const e = String(data.email).trim().toLowerCase();
+    if (!/^\S+@\S+\.\S+$/.test(e)) throw new AppError('Enter a valid email (it is the login)', 400);
+    if (e !== user.email && await User.exists({ email: e, _id: { $ne: user._id } })) throw new AppError('Email is already registered', 409);
+    user.email = e;
+  }
+  if (data.role !== undefined) { const r = String(data.role).toLowerCase(); if (!allowed.includes(r)) throw new AppError('Pick one of the CRM roles', 400); user.role = [r]; }
+  if (data.isActive !== undefined) {
+    if (String(user._id) === String(me.id) && data.isActive === false) throw new AppError('You cannot deactivate yourself', 400);
+    user.isActive = !!data.isActive;
+  }
+  // the password is set and changed only by the person themselves (first login, then Change password)
+  if (data.password) throw new AppError('The salesperson sets and changes their own password. Ask them to use Change password, or Forgot password on the login page.', 400);
+  await user.save();
+  if (data.team !== undefined) await setSalespersonTeam(user._id, data.team, me.id);
+  const auditService = require('../audit/audit.service');
+  await auditService.log('user', user._id, 'update', me.id, { before, after: { name: user.name, email: user.email, role: user.role, isActive: user.isActive, passwordReset: !!data.password, via: 'CRM Masters' } }).catch(() => {});
+  return { user: { _id: user._id, name: user.name, email: user.email, role: user.role, lastLogin: user.lastLogin, isActive: user.isActive, crm: true }, masters: await getMasters() };
+};
+
+// Deal Tags can only be picked from the Tags master (a tag already on the record may stay)
+const checkTags = async (tags, keep = []) => {
+  if (!Array.isArray(tags) || !tags.length) return;
+  const doc = await CrmMaster.findOne({ category: 'Tags' }).select('values').lean();
+  const ok = new Set([...((doc && doc.values) || []), ...(keep || [])]);
+  const bad = tags.filter((t) => !ok.has(t));
+  if (bad.length) throw new AppError(`Not in the Deal Tags master: ${bad.join(', ')}. Add it in Masters → Deal Tags first`, 400);
+};
+
 const updateMaster = async (category, values, userId) => {
   if (!Object.prototype.hasOwnProperty.call(DEFAULT_MASTERS, category)) throw new AppError('Unknown master list', 400);
   if (!Array.isArray(values)) throw new AppError('Values must be a list', 400);
   const clean = [...new Set(values.map((v) => String(v || '').trim()).filter(Boolean))].slice(0, 500);
   const doc = await CrmMaster.findOneAndUpdate({ category }, { $set: { values: clean, updatedBy: userId } }, { returnDocument: 'after', upsert: true }).lean();
   return { category: doc.category, values: doc.values };
+};
+
+/* Rename one value of a master list in place (Masters → pencil). Leads / opportunities / prospects that use the old value move to the new one. */
+const RENAME_FIELDS = {
+  Source: ['source'], 'Deal Product or Service': ['product'], Title: ['title'], Tags: ['tags'], 'Nature of Business': ['nature'], Industry: ['industry'],
+  Vertical: ['verticals'], 'User Requirement': ['userReq'], 'Sales Territory': ['territory'], 'Sales Team': ['salesTeam', 'invoiceBranch'], 'Type of Deal': ['dealType'],
+  Language: ['language'], 'Lost Reasons': ['lostReason'], 'Activity Type': [],
+};
+// sources filled in by the integrations: they find their own leads by this exact name, so it must not change
+const FIXED_SOURCES = ['IndiaMART', 'WhatsApp', 'Website', 'Excel Upload'];
+const renameMaster = async (category, from, to, userId) => {
+  if (!Object.prototype.hasOwnProperty.call(DEFAULT_MASTERS, category) || ['State', 'Priority'].includes(category)) throw new AppError('This list cannot be renamed here', 400);
+  if (category === 'Source' && FIXED_SOURCES.includes(String(from || '').trim())) throw new AppError(`${from} is filled in automatically by its integration, so it cannot be renamed`, 400);
+  const nv = String(to || '').trim().replace(/\s+/g, ' ');
+  if (!nv) throw new AppError('Enter the new value', 400);
+  if (nv.length > 120) throw new AppError('At most 120 characters', 400);
+  const doc = await CrmMaster.findOne({ category });
+  const vals = [...((doc && doc.values) || [])];
+  const old = vals.find((v) => v === String(from || '').trim());
+  if (!old) throw new AppError(`${from} is not in ${category}`, 404);
+  const clash = vals.find((v) => v !== old && v.toLowerCase() === nv.toLowerCase());
+  if (clash) throw new AppError(`${clash} is already in ${category}`, 409);
+  vals[vals.indexOf(old)] = nv;
+  doc.values = vals; doc.updatedBy = userId; await doc.save();
+  let moved = 0;
+  if (old !== nv) {
+    const Opp = mongoose.models.CrmOpportunity;
+    for (const f of RENAME_FIELDS[category] || []) {
+      const arr = ['tags', 'verticals'].includes(f);
+      for (const Model of [CrmLead, Opp, CrmProspect].filter(Boolean)) {
+        if (!Model.schema.path(f)) continue;
+        const r = await Model.updateMany({ [f]: old }, arr ? { $set: { [`${f}.$[x]`]: nv } } : { $set: { [f]: nv } }, arr ? { arrayFilters: [{ x: old }] } : {});
+        moved += r.modifiedCount || 0;
+      }
+    }
+    if (category === 'Sales Team') { // salespeople tagged to the team
+      const sp = await CrmMaster.findOne({ category: SP_TEAMS });
+      if (sp && sp.map) { const m = { ...sp.map }; Object.keys(m).forEach((k) => { if (m[k] === old) m[k] = nv; }); sp.map = m; sp.markModified('map'); await sp.save(); }
+    }
+  }
+  return { masters: await getMasters(), moved };
 };
 
 const setSalespersonTeam = async (userIdToSet, team, userId) => {
@@ -185,8 +362,8 @@ const teamOf = async (spId) => {
 
 const PROSPECT_FIELDS = ['type', 'name', 'company', 'title', 'job', 'purpose', 'street', 'street2', 'city', 'state', 'pin', 'country', 'baCode', 'subAccount', 'license',
   'gstTreatment', 'gstin', 'pan', 'landline', 'phone', 'email', 'website', 'grade', 'productLines', 'tags', 'invoiceBranch', 'salesperson', 'paymentTerms',
-  'priceList', 'notes', 'about', 'stores', 'turnover', 'established', 'employees', 'swCurrent', 'swPast', 'msmeStatus', 'msmeType', 'msmeNo', 'contacts', 'active'];
-const pickProspect = (data) => {
+  'priceList', 'notes', 'about', 'stores', 'turnover', 'established', 'employees', 'swCurrent', 'swPast', 'msmeStatus', 'msmeType', 'msmeNo', 'contacts', 'active', 'partner'];
+const pickProspect = (data, cur) => {
   const out = {};
   const unset = {};
   PROSPECT_FIELDS.forEach((k) => { if (data[k] !== undefined) out[k] = data[k]; });
@@ -197,9 +374,11 @@ const pickProspect = (data) => {
   if (out.type === 'Company') { delete out.company; unset.company = 1; }
   if ('license' in out) out.license = !!out.license;
   if ('active' in out) out.active = out.active !== false;
+  if ('partner' in out) out.partner = !!out.partner;
   if (Array.isArray(out.productLines)) out.productLines = out.productLines.map(String);
   ['name', 'phone', 'landline', 'email', 'city', 'state'].forEach((k) => { if (typeof out[k] === 'string') out[k] = out[k].trim(); });
   checkPhone('Mobile', out.phone); checkPhone('Landline', out.landline); checkEmail('Email', out.email);
+  if (typeof out.gstin === 'string') { out.gstin = out.gstin.trim().toUpperCase(); if (!cur || out.gstin !== String(cur.gstin || '').trim().toUpperCase()) checkGst('Tax ID (GSTIN)', out.gstin); } // an old GSTIN that is not being changed never blocks other edits
   if (Array.isArray(out.contacts)) {
     out.contacts = out.contacts.filter((c) => c && String(c.name || '').trim()).slice(0, 100).map((c) => {
       const n = String(c.name).trim();
@@ -269,9 +448,9 @@ const createProspect = async (data, userId) => {
 
 const updateProspect = async (id, data, userId) => {
   if (!isId(id)) throw new AppError('Prospect not found', 404);
-  const { out, unset } = pickProspect(data);
   const cur = await CrmProspect.findById(id).lean();
   if (!cur) throw new AppError('Prospect not found', 404);
+  const { out, unset } = pickProspect(data, cur);
   if ('name' in out && !String(out.name || '').trim()) throw new AppError('Enter the name', 400);
   // only the identity fields are checked, and only against other prospects
   if (['name', 'type', 'company', 'phone', 'landline', 'email', 'gstin', 'contacts'].some((k) => k in out)) await blockDup({ ...cur, ...out, company: 'company' in unset ? undefined : (out.company || cur.company) }, id);
@@ -293,8 +472,8 @@ const mergeProspects = async ({ keep, ids }, userId) => {
   if (rest.length !== others.length) throw new AppError('Prospect not found', 404);
   const CrmOpportunity = require('./model/CrmOpportunity.model');
   const move = async (Model, field) => Model.updateMany({ [field]: { $in: others } }, { $set: { [field]: k._id } });
-  await move(CrmLead, 'prospect'); await move(CrmLead, 'referredBy');
-  await move(CrmOpportunity, 'prospect'); await move(CrmOpportunity, 'referredBy');
+  await move(CrmLead, 'prospect'); await move(CrmLead, 'referredBy'); await move(CrmLead, 'partner');
+  await move(CrmOpportunity, 'prospect'); await move(CrmOpportunity, 'referredBy'); await move(CrmOpportunity, 'partner');
   await move(require('./model/CrmQuotation.model'), 'customer');
   await move(require('./model/CrmInvoice.model'), 'customer');
   await CrmProspect.updateMany({ company: { $in: others }, _id: { $ne: k._id } }, { $set: { company: k._id } });
@@ -315,25 +494,31 @@ const mergeProspects = async ({ keep, ids }, userId) => {
 // what a prospect puts in a lead's Contact section: an individual itself, or the company's default contact (else its first contact)
 const contactOf = async (pid) => {
   if (!pid || !isId(pid)) return null;
-  const p = await CrmProspect.findById(pid).populate('company', 'city state').lean();
+  const p = await CrmProspect.findById(pid).populate('company', 'street street2 city pin state country website').lean();
   if (!p) return null;
-  if (p.type === 'Individual') return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, city: p.city || p.company?.city, state: p.state || p.company?.state };
+  if (p.type === 'Individual') return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, mobile: '', ...(p.city || !p.company ? { street: p.street, street2: p.street2, city: p.city, pin: p.pin, state: p.state, country: p.country } : { street: p.company.street, street2: p.company.street2, city: p.company.city, pin: p.company.pin, state: p.company.state, country: p.company.country }), website: p.website || p.company?.website };
   const cs = (p.contacts || []).filter((c) => !c.kind || c.kind === 'Contact');
   const c = cs.find((x) => x.isDefault) || cs[0] || {};
-  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, city: p.city, state: p.state };
+  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, street: p.street, street2: p.street2, city: p.city, pin: p.pin, state: p.state, country: p.country, website: p.website };
 };
-// fill the empty fields of the lead (typed values are never overwritten). When the prospect is changed,
-// fields that still hold the old prospect's details are replaced with the new prospect's (or cleared).
+// First prospect on a lead: only the empty fields fill (typed / IndiaMART / WhatsApp details stay).
+// Prospect changed to another one: the new prospect's details replace what is on the lead. A full contact (name with a phone or
+// email) or a full address replaces the whole block, so two people's or two places' details are never mixed; a detail the new
+// prospect does not have is cleared only when it came from the old prospect. The old values stay in the timeline.
+const CONTACT_BLOCK = ['contactName', 'title', 'jobPosition', 'email', 'phone', 'mobile'];
+const ADDR_BLOCK = ['street', 'street2', 'city', 'pin', 'state', 'country'];
 const fillFromProspect = async (pid, current, set, oldPid) => {
   const info = await contactOf(pid);
   if (!info) return;
-  const old = (oldPid && String(oldPid) !== String(pid) && (await contactOf(oldPid))) || {};
+  const swap = !!oldPid && String(oldPid) !== String(pid);
+  const old = (swap && (await contactOf(oldPid))) || {};
+  const whole = swap ? [...(info.contactName && (info.phone || info.mobile || info.email) ? CONTACT_BLOCK : []), ...(info.city || info.street || info.pin ? ADDR_BLOCK : [])] : [];
   new Set([...Object.keys(info), ...Object.keys(old)]).forEach((k) => {
     if (set[k] !== undefined) return;
     const cur = current(k);
     const fromOld = !!(old[k] && cur && String(cur) === String(old[k]));
-    if (info[k] && (!cur || fromOld)) set[k] = info[k];
-    else if (!info[k] && fromOld) set[k] = '';
+    if (info[k] && (!cur || swap)) set[k] = info[k];
+    else if (!info[k] && cur && (fromOld || whole.includes(k))) set[k] = '';
   });
 };
 
@@ -341,17 +526,17 @@ const fillFromProspect = async (pid, current, set, oldPid) => {
 
 const LEAD_FIELDS = {
   name: 'Lead Name', stage: 'Stage', probability: 'Probability',
-  prospect: 'Prospect', intRef: 'Internal Reference', website: 'Website', language: 'Language', city: 'City', state: 'State',
+  prospect: 'Prospect', intRef: 'Internal Reference', website: 'Website', language: 'Language', street: 'Street', street2: 'Street 2', city: 'City', pin: 'ZIP', state: 'State', country: 'Country',
   contactName: 'Contact Name', title: 'Title', email: 'Email', jobPosition: 'Job Position', phone: 'Phone', mobile: 'Mobile',
   salesperson: 'Salesperson', presales1: 'Presales Person 1', presales2: 'Presales Person 2', salesTeam: 'Sales Team',
-  dealType: 'Type of Deal', product: 'Deal Product or Service', brand: 'Brand', referredBy: 'Lead Referred By',
+  dealType: 'Type of Deal', product: 'Deal Product or Service', brand: 'Brand', referredBy: 'Lead Referred By', partner: 'Partner',
   priority: 'Priority', tags: 'Tags', nature: 'Nature of Business', industry: 'Industry', verticals: 'Vertical',
   userReq: 'Users Requirement', territory: 'Sales Territory', generatedBy: 'Lead Generated By', source: 'Source',
   notes: 'Internal Notes', campaign: 'Campaign', medium: 'Medium', srcRef: 'Source Query ID',
   sizing: 'Sizing', software: 'Software', following: 'Following', actStatus: 'Activity status', receivedAt: 'Received on',
 };
 const USER_REFS = ['salesperson', 'presales1', 'presales2', 'generatedBy'];
-const PROSPECT_REFS = ['prospect', 'referredBy'];
+const PROSPECT_REFS = ['prospect', 'referredBy', 'partner'];
 const QUIET = ['notes', 'following']; // saved without a timeline line
 
 const refName = async (field, id) => {
@@ -407,9 +592,20 @@ const getLeads = async (user) => {
   const rows = await CrmLead.find(leadFilter(user))
     .select('-timeline -notes -software -sizing')
     .populate([{ path: 'prospect', select: 'name city state company', populate: { path: 'company', select: 'name city state' } },
-      { path: 'salesperson', select: 'name' }, { path: 'activities.assignedTo', select: 'name' }])
+      { path: 'salesperson', select: 'name' }, { path: 'activities.assignedTo', select: 'name' }, { path: 'converted', select: 'oppCode name stage' },
+      { path: 'referredBy', select: 'name' }, { path: 'partner', select: 'name' }])
     .sort({ createdAt: -1 }).limit(5000).lean();
   return rows.map((l) => ({ ...l, activities: (l.activities || []).filter((a) => !a.done) }));
+};
+
+// fresh leads from an integration (IndiaMART, Website form …) since a time: for the "new lead" pop-up.
+// Excel uploads are left out: the person uploading already knows. Only leads this user may see.
+const freshLeads = async (user, since) => {
+  const t = new Date(since); if (Number.isNaN(t.getTime())) return { now: new Date(), rows: [] };
+  const now = new Date();
+  const rows = await CrmLead.find({ $and: [leadFilter(user), { srcVia: { $nin: ['', null, 'Excel upload'] }, createdAt: { $gt: t, $lte: now } }] })
+    .select('name leadCode source srcVia contactName phone mobile city createdAt').sort({ createdAt: -1 }).limit(20).lean();
+  return { now, rows };
 };
 
 const getLeadById = async (id, user) => {
@@ -422,12 +618,17 @@ const getLeadById = async (id, user) => {
   return lead;
 };
 
-const createLead = async (data, user, { quiet } = {}) => {
+const createLead = async (data, user, { quiet, via } = {}) => {
   const { set } = pickLead(data);
+  if (via) set.srcVia = via; // integration / import: Source flows in automatically (it can still be changed by hand)
   if (!set.name) throw new AppError('Lead Name is required', 400);
   checkPresales(set, {}, null);
+  await checkTags(set.tags);
   if (set.prospect) await fillFromProspect(set.prospect, () => '', set);
+  if (set.city) await learnCity(set.city, set.state, user && user.id);
   let rr = null;
+  // a salesperson's new lead is always their own; only team leads and admins choose someone else
+  if (!canAssign(user) && String(set.salesperson || '') !== String(user.id)) { set.salesperson = user.id; set.salesTeam = await teamOf(user.id); }
   if (!set.salesperson) { rr = await auto.nextSalesperson(set.salesTeam); if (rr) { set.salesperson = rr.id; if (!set.salesTeam) set.salesTeam = rr.team; } }
   if (set.salesperson && !set.salesTeam) set.salesTeam = await teamOf(set.salesperson);
   if (set.stage === 'Interested') { set.dealType = 'Prospect'; if ((set.probability ?? 0) < 40) set.probability = 40; }
@@ -454,7 +655,9 @@ const createLead = async (data, user, { quiet } = {}) => {
 const updateLead = async (id, data, user) => {
   const lead = await findLead(id, user);
   const { set, unset } = pickLead(data);
+  if (!canAssign(user) && ('salesperson' in unset ? !!lead.salesperson : 'salesperson' in set && String(set.salesperson) !== String(lead.salesperson || ''))) throw new AppError('Only a sales manager or admin can change the salesperson', 403);
   checkPresales(set, unset, lead);
+  await checkTags(set.tags, lead.tags);
   const lines = [];
 
   // Mockup rules: moving to Interested makes it a Prospect deal with at least 40% probability.
@@ -467,8 +670,9 @@ const updateLead = async (id, data, user) => {
     if (set.salesperson && String(set.salesperson) !== String(lead.salesperson || '')) set.salesTeam = await teamOf(set.salesperson);
     if ('salesperson' in unset) set.salesTeam = '';
   }
-  // Prospect chosen: the empty Contact fields fill from the prospect's default contact (or the individual itself).
+  // Another prospect chosen: its contact, address and website come onto the lead (see fillFromProspect).
   if (set.prospect && String(set.prospect) !== String(lead.prospect || '')) await fillFromProspect(set.prospect, (k) => lead.get(k), set, lead.prospect);
+  if (set.city) await learnCity(set.city, set.state || lead.state, user && user.id);
 
   for (const k of [...Object.keys(set), ...Object.keys(unset)]) {
     if (QUIET.includes(k)) continue;
@@ -479,7 +683,7 @@ const updateLead = async (id, data, user) => {
       const o = [...(oldV || [])];
       const added = newV.filter((x) => !o.includes(x));
       const removed = o.filter((x) => !newV.includes(x));
-      const L = k === 'tags' ? 'Tags' : 'Vertical';
+      const L = k === 'tags' ? 'Deal Tags' : 'Vertical';
       added.forEach((x) => lines.push(`<b>${L}</b>: added ${esc(x)}`));
       removed.forEach((x) => lines.push(`<b>${L}</b>: removed ${esc(x)}`));
       continue;
@@ -526,16 +730,23 @@ const addTimeline = async (id, body, user) => {
   const lead = await findLead(id, user);
   const tx = esc(t).replace(/\n/g, '<br>');
   let text;
+  let mailStatus;
   const ment = kind === 'note' ? await auto.mentionedUsers(t, body.mentions) : [];
   if (kind === 'note') text = auto.markMentions(tx, ment);
-  else if (kind === 'mail') text = `<b>${esc(body.subject || 'Your enquiry with Buvvas')}</b><div class="muted" style="margin-top:2px">${tx}</div>`;
+  else if (kind === 'mail') {
+    const m = checkMail(lead, body);
+    mailStatus = await sendMail({ ...m, fromName: user && user.name ? `${user.name} · Buvvas` : '' });
+    text = `<b>${esc(m.subject)}</b> <span class="sm muted">· to ${esc(m.to)}${m.cc.length ? ` · Cc ${esc(m.cc.join(', '))}` : ''}</span><div class="muted" style="margin-top:2px">${tx}</div>`
+      + `<div class="sm muted" style="margin-top:3px">${mailStatus.sent ? 'Sent from the CRM' : 'Opened in the sender\'s mail app (' + esc(mailStatus.reason) + ')'}</div>`;
+  }
   else if (kind === 'call') text = body.outcome ? `Outgoing call${body.duration ? ` · ${esc(body.duration)}` : ''} · outcome <b>${esc(body.outcome)}</b>${t ? `<br>${tx}` : ''}` : tx;
   else text = `${tx}<div class="sm muted" style="margin-top:3px">Saved to the lead</div>`;
   lead.timeline.push({ kind, text, ...by(user) });
   markStarted(lead, user);
   await lead.save();
   if (ment.length) await auto.notifyMentions(ment, user, { type: 'CrmLead', id: lead._id, code: lead.leadCode, name: lead.name });
-  return getLeadById(id);
+  const out = await getLeadById(id);
+  return mailStatus ? { ...out, mailStatus } : out;
 };
 
 // Schedule Activity window: Schedule / Schedule & Mark as Done / Done & Schedule Next.
@@ -609,7 +820,7 @@ const similarOf = async (lead) => {
   const ph = (x) => String(x || '').replace(/\D/g, '').slice(-10);
   const nm = String(lead.name || '').trim().toLowerCase();
   const all = await CrmLead.find({ _id: { $ne: lead._id } })
-    .select('name leadCode prospect phone email contactName salesperson stage lost archived createdAt timeline')
+    .select('name leadCode prospect phone email contactName salesperson presales1 presales2 stage lost archived createdAt timeline')
     .populate('salesperson', 'name').populate({ path: 'prospect', select: 'type street city company', populate: { path: 'company', select: 'street city' } }).lean();
   const me = await CrmLead.findById(lead._id).select('prospect').populate({ path: 'prospect', select: 'type street city company', populate: { path: 'company', select: 'street city' } }).lean();
   const ad = (p) => { const c = p && (p.type === 'Company' ? p : p.company); return c && c.street ? `${c.street}|${c.city}`.toLowerCase() : ''; };
@@ -629,7 +840,7 @@ const getSimilar = async (id, user) => {
 
 const mergeLeads = async (id, user) => {
   const lead = await findLead(id, user);
-  const others = (await similarOf(lead)).filter((x) => !x.lost && !x.archived);
+  const others = (await similarOf(lead)).filter((x) => !x.lost && !x.archived && leadVisible(x, user));
   if (!others.length) throw new AppError('No similar open leads to merge', 400);
   await CrmLead.updateMany({ _id: { $in: others.map((o) => o._id) } }, {
     $set: { archived: true },
@@ -646,9 +857,10 @@ const mergeSelected = async ({ ids, salesperson, salesTeam }, user) => {
   if (list.length < 2) throw new AppError('Select at least 2 leads to merge', 400);
   const leads = await CrmLead.find({ _id: { $in: list } }).sort({ createdAt: 1 });
   if (leads.length < 2) throw new AppError('Select at least 2 leads to merge', 400);
+  if (leads.some((l) => !leadVisible(l, user))) throw new AppError('One of these leads belongs to another salesperson. Ask your manager for access.', 403);
   const [keep, ...rest] = leads;
   keep.tags = [...new Set([...(keep.tags || []), ...rest.flatMap((r) => r.tags || [])])];
-  if (salesperson && isId(salesperson) && String(salesperson) !== String(keep.salesperson || '')) {
+  if (canAssign(user) && salesperson && isId(salesperson) && String(salesperson) !== String(keep.salesperson || '')) {
     keep.salesperson = salesperson; keep.assignedAt = new Date(); keep.startedAt = undefined; keep.notStartedAlertAt = undefined;
     keep.salesTeam = salesTeam || (await teamOf(salesperson)) || keep.salesTeam;
   } else if (salesTeam) keep.salesTeam = salesTeam;
@@ -701,7 +913,7 @@ const importLeads = async (rows, user) => {
       }
     }
     if (r.city) await learnCity(r.city, r.state, user.id);
-    await createLead({ name, prospect: prospect ? String(prospect) : '', contactName: r.contact || '', email: em, phone: r.phone || '', mobile: r.mobile || '', city: r.city || '', state: r.state || '', source: r.source || 'Excel Upload', campaign: r.campaign || '', salesperson: sp ? String(sp._id) : '' }, user, { quiet: true });
+    await createLead({ name, prospect: prospect ? String(prospect) : '', contactName: r.contact || '', email: em, phone: r.phone || '', mobile: r.mobile || '', city: r.city || '', state: r.state || '', source: r.source || 'Excel Upload', campaign: r.campaign || '', salesperson: sp ? String(sp._id) : '' }, user, { quiet: true, via: 'Excel upload' });
     if (p) seenPh.add(p); if (em) seenEm.add(em);
     created++;
   }
@@ -712,12 +924,13 @@ const importLeads = async (rows, user) => {
 const nextLeadCode = async () => generateCode(CrmLead, 'LD', 'leadCode', 'yyyyMM');
 
 // shared with the opportunity service
-const _h = { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf, checkPresales, checkPhone, nameKey, phoneKey, similarName, digits };
+const _h = { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QUIET, refName, show, teamOf, userName, by, similarOf, checkPresales, checkPhone, nameKey, phoneKey, similarName, digits, emailOk, checkEmail, gstOk, checkGst, learnCity, fillFromProspect, checkTags };
 
 module.exports = {
   _h, nextLeadCode, mergeSelected,
-  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, removeCity, setPeople,
+  _pro: { pickProspect, prospectDup, nameKey, phoneKey }, renameMaster,
+  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, saveState, removeCity, getCityInfo, setPeople, crmOnlyRoles, createPerson, updatePerson,
   listProspects, createProspect, updateProspect, checkProspect, mergeProspects,
-  getLeads, getLeadById, createLead, updateLead, addTimeline, saveActivity, completeActivity,
+  getLeads, freshLeads, getLeadById, createLead, updateLead, addTimeline, saveActivity, completeActivity,
   markLost, restoreLead, setArchived, duplicateLead, getSimilar, mergeLeads, importLeads,
 };

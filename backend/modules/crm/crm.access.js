@@ -6,7 +6,7 @@
  *
  * Two modes, so existing roles keep working exactly as before:
  *  - Old roles (only crm:read / crm:write / crm:all): crm:read = view every CRM screen, crm:write = edit every CRM screen.
- *    Leads stay visible to everyone, opportunities/quotations/invoices keep their owner privacy.
+ *    Whose records they see follows the data scope below, the same as for new roles.
  *  - New roles (have at least one "crm.<area>:<action>" permission): each screen is checked on its own
  *    (crm.leads:read, crm.leads:write ...). Write includes read. crm:read is still needed to open the CRM.
  *
@@ -14,6 +14,10 @@
  *  - all  : super-admin, '*', 'crm:*' or 'crm:all'
  *  - team : 'crm:team' — the person's own records + everyone in the same Sales Team (Masters → Salesperson)
  *  - own  : everyone else — their own records, ones they follow / are tagged on
+ *
+ * Leads: own  → only leads where they are the Salesperson or Presales Person 1 / 2 (no unassigned leads)
+ *        team → the same for everyone in the team, plus unassigned leads (to assign them)
+ * Changing the Salesperson (leads, opportunities, quotations): team and all only, see canAssign.
  */
 const CrmMaster = require('./model/CrmMaster.model');
 const { AppError } = require('../../middlewares/error.middleware');
@@ -85,33 +89,55 @@ const teamIds = async (user) => {
  * The "who is asking" object the CRM services use.
  * all   → sees everything (old meaning of crm:all, unchanged)
  * ids   → user ids whose records count as "mine" (self, or self + team)
- * leadScope → true only for new-style roles: leads are then limited to own/team (+ unassigned)
+ * leadScope → true for everyone below "all": leads are limited to own, or team + unassigned
  */
 const who = async (req) => {
   const u = req.user || {};
   const scope = scopeOf(u);
   const ids = scope === 'team' ? await teamIds(u) : [String(u.id)];
-  const { granular } = crmPerms(u);
-  return { id: u.id, name: u.name, all: scope === 'all', scope, ids, leadScope: granular && scope !== 'all' };
+  return { id: u.id, name: u.name, sa: [].concat(u.role || []).includes('super-admin'), all: scope === 'all', scope, ids, leadScope: scope !== 'all' };
 };
 
 // is this owner id one of "mine"?
 const rid = (v) => String((v && v._id) || v || '');
 const mine = (u, v) => !!v && (u.ids || [String(u.id)]).includes(rid(v));
 
-// leads: who may see a lead (only limited for new-style roles)
+// salespeople (own scope) may not change who a record belongs to; integrations have no scope and are not limited
+const canAssign = (u) => !u || u.scope !== 'own';
+
+// leads: who may see a lead. Having created or generated it is not enough once it belongs to someone else.
 const leadVisible = (l, u) => {
   if (!u || !u.leadScope) return true;
-  if (!l.salesperson) return true; // unassigned leads stay visible so they can be picked up
-  return mine(u, l.salesperson) || mine(u, l.createdBy) || mine(u, l.generatedBy) || mine(u, l.presales1) || mine(u, l.presales2);
+  if (!l.salesperson && u.scope === 'team') return true; // team leads see unassigned leads so they can assign them
+  return mine(u, l.salesperson) || mine(u, l.presales1) || mine(u, l.presales2);
 };
 const leadFilter = (u) => {
   if (!u || !u.leadScope) return {};
   const ids = u.ids;
-  return { $or: [{ salesperson: null }, { salesperson: { $in: ids } }, { createdBy: { $in: ids } }, { generatedBy: { $in: ids } }, { presales1: { $in: ids } }, { presales2: { $in: ids } }] };
+  return { $or: [...(u.scope === 'team' ? [{ salesperson: null }] : []), { salesperson: { $in: ids } }, { presales1: { $in: ids } }, { presales2: { $in: ids } }] };
 };
 
-module.exports = { can, need, enter, who, scopeOf, mine, rid, leadVisible, leadFilter, AREAS };
+// opportunities in full (with their quotations and invoices): salesperson, Presales Person 1 / 2, tagged people, and "all"
+const oppVisible = (o, u) => !u || u.all || mine(u, o.salesperson) || mine(u, o.presales1) || mine(u, o.presales2) || (o.followers || []).some((f) => rid(f) === String(u.id));
+const oppFilter = (u) => {
+  const ids = u.ids || [String(u.id)];
+  return { $or: [{ salesperson: { $in: ids } }, { presales1: { $in: ids } }, { presales2: { $in: ids } }, { followers: u.id }] };
+};
+
+// names of the roles that can open the CRM at all (super-admin, '*', crm:* / crm:read / crm.<area>:…).
+// Used so leads, dropdowns and round robin never go to someone without CRM access (e.g. Support staff).
+const crmRoleSet = async () => {
+  const Role = require('../roles/role.model');
+  const roles = await Role.find({}).select('name permissions').lean();
+  const ok = (p) => typeof p === 'string' && (p === '*' || p.startsWith('crm:') || p.startsWith('crm.'));
+  return new Set(['super-admin', ...roles.filter((r) => (r.permissions || []).some(ok)).map((r) => r.name)]);
+};
+const hasCrm = (user, set) => [].concat((user && user.role) || []).some((r) => set.has(r));
+
+// managers approve discounts above the limit (cancelling a confirmed Sales Order is for the super admin, see `sa` in who()): all-records or team scope
+const isManager = (u) => !!u && (u.all || u.scope === 'all' || u.scope === 'team');
+
+module.exports = { can, need, enter, who, scopeOf, mine, rid, leadVisible, leadFilter, oppVisible, oppFilter, canAssign, AREAS, crmRoleSet, hasCrm, isManager };
 
 /**
  * Three ready-made CRM roles, added once if a role with that name does not exist yet.

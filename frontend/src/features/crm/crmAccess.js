@@ -15,7 +15,8 @@ export const crmCan = (perms, role) => {
     return p.includes(`crm.${area}:${action}`) || p.includes(`crm.${area}:*`);
   };
   const scope = full || p.includes('crm:all') ? 'all' : p.includes('crm:team') ? 'team' : 'own';
-  return { can, scope, granular };
+  // changing the Salesperson on leads, opportunities and quotations: team leads and admins only (same rule as the server)
+  return { can, scope, granular, canAssign: scope !== 'own' };
 };
 
 export const useCrmAccess = () => {
@@ -27,7 +28,7 @@ export const useCrmAccess = () => {
 // menu page → what it needs to be shown (pages not listed are open to every CRM user)
 export const PAGE_NEEDS = {
   leads: ['leads'], opps: ['opps'], pipeline: ['opps'], quotes: ['quotes'], invoices: ['invoices'],
-  dashboard: ['reports'], team: ['reports'], sources: ['reports'],
+  dashboard: ['reports'], team: ['reports'], targets: ['reports', 'masters'], sources: ['reports'],
 };
 export const canOpenPage = (acc, page) => {
   const need = PAGE_NEEDS[page];

@@ -10,8 +10,8 @@ export const useCrm = () => useContext(Ctx);
 // UI state that the mockup keeps between screens (S.nl / S.od): filters, grouping, view, page...
 export const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
   // list columns (requirement doc: Lead, Email, City, Country, Salesperson, Sales Team; more can be shown)
-  order: ['name', 'email', 'city', 'country', 'sp', 'team', 'product', 'source', 'stage', 'next', 'received', 'created', 'contact', 'phone', 'campaign', 'priority', 'prob'],
-  vis: { name: 1, email: 1, city: 1, country: 1, sp: 1, team: 1 }, cf: {}, cfOn: true, cust: [] };
+  order: ['name', 'referred', 'email', 'city', 'country', 'sp', 'team', 'created', 'assigned', 'closed', 'product', 'source', 'stage', 'next', 'received', 'contact', 'phone', 'campaign', 'priority', 'prob'],
+  vis: { name: 1, referred: 1, email: 1, city: 1, country: 1, sp: 1, team: 1, created: 1, assigned: 1 }, cf: {}, cfOn: true, cust: [], rng: {}, ff: {} };
 
 export const CrmStore = ({ children }) => {
   const [leads, setLeads] = useState([]);
@@ -64,19 +64,23 @@ export const CrmStore = ({ children }) => {
     setOpps((list) => { const slim = { ...o, timeline: undefined, messages: (o.timeline || []).length || 1 }; const i = list.findIndex((x) => x._id === o._id); if (i < 0) return [slim, ...list]; const n = [...list]; n[i] = { ...n[i], ...slim }; return n; });
   }, []);
 
-  // dropdown helpers: people lists from Masters (empty list = everyone) and active prospects; the value already on a record always stays
+  // dropdown helpers: people lists from Masters (nobody ticked = everyone with CRM access, never e.g. Support staff)
+  // and active prospects; the value already on a record always stays
   const idOf = (v) => String((v && v._id) || v || '');
   const people = useCallback((list, ...keep) => {
-    const ids = ((masters.people || {})[list] || []).map(String);
+    const pl = masters.people || {};
+    let ids = (pl[list] || []).map(String);
+    // Presales Person 1 & 2 also offer everyone in the Salesperson list (only when Presales has its own ticks; none ticked = everyone anyway)
+    if (list === 'presales' && ids.length) ids = [...new Set([...ids, ...(pl.salesperson || []).map(String)])];
     const k = keep.map(idOf).filter(Boolean);
-    return ids.length ? users.filter((u) => ids.includes(String(u._id)) || k.includes(String(u._id))) : users;
+    return users.filter((u) => (u.crm !== false && (!ids.length || ids.includes(String(u._id)))) || k.includes(String(u._id)));
   }, [masters, users]);
   const activePros = useCallback((...keep) => { const k = keep.map(idOf).filter(Boolean); return prospects.filter((p) => (p.active !== false && !p.mergedInto) || k.includes(String(p._id))); }, [prospects]);
 
   const value = useMemo(() => ({
     leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp,
     masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters, people, activePros,
-    users, prospects, setProspects, reloadProspects,
+    users, setUsers, prospects, setProspects, reloadProspects,
     nl, setNl, patchNl: (p) => setNl((s) => ({ ...s, ...p })),
   }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, people, activePros, users, prospects, reloadProspects, nl]);
 

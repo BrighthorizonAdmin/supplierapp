@@ -88,9 +88,9 @@ const toLead = (q) => {
 const saveEnquiry = async (q) => {
   const queryId = str(q && q.UNIQUE_QUERY_ID);
   if (!queryId) return 'skipped';
-  const exists = await CrmLead.exists({ source: SOURCE, srcRef: queryId });
+  const exists = await CrmLead.exists({ srcRef: queryId, $or: [{ source: SOURCE }, { srcVia: 'IndiaMART integration' }] });
   if (exists) return 'duplicate';
-  await crmService.createLead(toLead(q), SYSTEM_USER, { quiet: true });
+  await crmService.createLead(toLead(q), SYSTEM_USER, { quiet: true, via: 'IndiaMART integration' });
   return 'created';
 };
 

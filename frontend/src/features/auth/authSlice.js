@@ -52,6 +52,8 @@ const authSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(login.pending, (state) => { state.loading = true; state.error = null; })
+      // password set / changed (usermanagement changePassword thunk): no longer a first login
+      .addCase('auth/changePassword/fulfilled', (state) => { state.isFirstLogin = false; })
       .addCase(login.fulfilled, (state, action) => {
   state.loading = false;
 
