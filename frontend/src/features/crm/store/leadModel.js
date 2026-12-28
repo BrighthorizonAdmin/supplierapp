@@ -151,7 +151,8 @@ export function odList(leads, st, meName) {
   Object.entries(st.ff || {}).forEach(([k, v]) => { if (v !== '' && v != null && !(Array.isArray(v) && !v.length)) l = l.filter((n) => ffOk(n, k, v)); });
   // From–To with date and time (hours and minutes) on the created / assigned / closed timeline
   Object.entries(st.rng || {}).forEach(([k, r]) => { if (!r || !DTL[k]) return; l = l.filter((n) => { const t = ldt(DTL[k][1](n)); return !!t && (!r.f || t >= r.f) && (!r.t || t <= r.t); }); });
-  if (st.lstg && st.lstg !== 'All') l = l.filter((n) => n.stage === st.lstg);
+  if (st.lstg === 'Unassigned') l = l.filter((n) => !n.salesperson);
+  else if (st.lstg && st.lstg !== 'All') l = l.filter((n) => n.stage === st.lstg);
   if (st.fav) { const fv = ODFAV.find((x) => x[0] === st.fav); if (fv && fv[2]) l = l.filter(fv[2]); }
   if (st.q) { const qq = st.q.toLowerCase(); l = l.filter((n) => [n.name, n.contactName, n.email, n.phone, n.mobile, ncompany(n), ncity(n), nsp(n), n.leadCode, n.converted && n.converted.oppCode].join(' ').toLowerCase().includes(qq)); }
   const cmp = (a, b) => { const x = nval(a, st.sk); const y = nval(b, st.sk); return (typeof x === 'number' ? x - y : String(x ?? '').localeCompare(String(y ?? ''))) * st.sd; };

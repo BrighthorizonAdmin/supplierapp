@@ -4,7 +4,7 @@ import PhoneCC from '../ui/PhoneCC';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Av, Btn, Card, Note, Bar, Drawer, Dlg, OB, Ofr, Head, Person, fdate, iso, TODAY, useToast } from '../ui/kit';
-import { SchedDlg, MailDlg } from '../ui/LeadDialogs';
+import { SchedDlg, schedMsg, MailDlg } from '../ui/LeadDialogs';
 import { Lin, Lsel, Lrow, SourceField, AutoSel, Feed, OppComm, CallEnd, NotesArea, AICON, LFM, fmtS } from '../ui/LeadParts';
 import AddLeadDrawer from '../ui/AddLeadDrawer';
 import { useCrm } from '../store/CrmStore';
@@ -247,7 +247,7 @@ const CrmOppPage = () => {
         {pl.length ? pl.map((p) => (
           <div key={p._id} className="row" style={{ padding: '6px 0', alignItems: 'flex-start' }}>
             <span className="av"><I n={AICON[p.type] || 'calendar'} /></span>
-            <div className="sp"><b>{p.type}</b> · {p.summary}<div className="sm" style={{ color: p.d < T ? 'var(--bad)' : 'var(--muted)' }}>{p.d === T ? 'Today' : fdate(p.d)} · {p.assignedTo?.name || ''}</div></div>
+            <div className="sp"><b>{p.type}</b> · {p.summary}<div className="sm" style={{ color: p.d < T ? 'var(--bad)' : 'var(--muted)' }}>{p.d === T ? 'Today' : fdate(p.d)} · {p.assignedTo?.name || ''}</div>{p.note && <div className="sm" style={{ whiteSpace: 'pre-line', marginTop: 2, overflowWrap: 'anywhere' }}>{p.note}</div>}</div>
             {canWrite && <button type="button" className="ib" style={{ width: 24, height: 24 }} aria-label="Mark done" onClick={() => run(() => crmApi.oppDoneActivity(id, p._id), 'Activity marked done')}><I n="check" /></button>}
           </div>
         )) : <div className="sm muted" style={{ paddingBottom: 6 }}>Nothing planned. Use the Activity tab to schedule a call, meeting or demo.</div>}
@@ -268,7 +268,7 @@ const CrmOppPage = () => {
       <div className="grid g12" style={{ gridTemplateColumns: 'minmax(0,1fr) 400px', alignItems: 'start' }}>{main}{side}</div>
       {call && <div id="call"><div className="cw"><div className="row"><span className="av lg" style={{ background: 'rgba(80,200,140,.2)', color: '#7be0ae' }}><I n="phone-call" /></span><div className="sp"><b>{call.n}</b><div className="sm" style={{ opacity: 0.65 }}>Calling from your phone</div></div><span className="num" style={{ fontFamily: 'var(--mono)' }}>{fmtS(call.sec)}</span></div><CallEnd onEnd={endCall} /></div></div>}
       {dlg?.k === 'add' && <AddLeadDrawer meName={meName} onClose={() => setDlg(null)} onSaved={(x) => { setDlg(null); navigate(`/crm/opps/${x._id}`); }} />}
-      {dlg?.k === 'sched' && <SchedDlg lead={o} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => { const x = await run(() => crmApi.oppAddActivity(id, b), mode === 'plan' ? `${b.type} scheduled` : `${b.type} marked as done`); if (x) setDlg(mode === 'next' ? { k: 'sched' } : null); }} />}
+      {dlg?.k === 'sched' && <SchedDlg key={dlg.key || 0} lead={o} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => { const x = await run(() => crmApi.oppAddActivity(id, b), schedMsg(b, mode)); if (x) setDlg(mode === 'next' ? { k: 'sched', key: Date.now() } : null); }} />}
       {dlg?.k === 'mail' && <MailDlg lead={o} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (!o.email) { toast('No email address yet'); return; } if (await log(b, 'Email saved to the opportunity')) setDlg(null); }} />}
       {dlg?.k === 'won' && <WonDlg rev={o.expectedRevenue || 0} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.updateOpp(id, { stage: 'Won', expectedRevenue: b.revenue }), 'Marked as Won. Revenue and closing date saved')) setDlg(null); }} />}
       {dlg?.k === 'lost' && <LostDrawer M={M} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.oppLost(id, b), 'Opportunity marked as lost')) setDlg(null); }} />}

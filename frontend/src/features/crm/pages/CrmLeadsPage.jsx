@@ -3,7 +3,8 @@ import { Fragment, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Person, Btn, Head, Card, Seg, fdate, fdt, ftime, notStartedMin, TODAY, iso, MON3, ini, useToast, usePop } from '../ui/kit';
-import { SchedDlg, ImportDlg, LostDlg, MergeDlg, BulkMsgDlg } from '../ui/LeadDialogs';
+import { ActivityGroups } from '../ui/ActivityGroups';
+import { SchedDlg, schedMsg, AssignDlg, ImportDlg, LostDlg, MergeDlg, BulkMsgDlg } from '../ui/LeadDialogs';
 import { useCrm, NL0 } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
 import { crmApi, errMsg, isQuietError } from '../crmApi';
@@ -40,7 +41,7 @@ const CrmLeadsPage = () => {
   const canArc = acc.can('leads', 'archive');
   const actOk = (l) => (l === 'Export' ? canExp : ['Archive', 'Unarchive', 'Merge'].includes(l) ? canArc : canWrite);
   const me = useSelector((s) => s.auth.user?.name) || '';
-  const { leads, leadsLoaded, reloadLeads, reloadProspects, reloadMasters, putLead, putOpp, nl: st, patchNl } = useCrm();
+  const { leads, leadsLoaded, reloadLeads, reloadProspects, reloadMasters, putLead, opps, putOpp, nl: st, patchNl, people } = useCrm();
   const [selIds, setSelIds] = useState([]);
   const [pop, setPop, togglePop] = usePop();
   const [dx, setDx] = useState({});
@@ -59,22 +60,31 @@ const CrmLeadsPage = () => {
   const rows = useMemo(() => (cfUsed.length ? base.filter((n) => cfUsed.every(([k, v]) => cfPass(nval(n, k), v))) : base),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [base, st.cf]);
+  // Group By → Activity: activities of the records that pass the same filters. Converted, lost and archived leads count too, and so do
+  // opportunities (not when one lead stage is picked)
+  const actIds = useMemo(() => {
+    if (!st.ga) return null;
+    const own = st.f.some((x) => ['lost', 'archived', 'converted'].includes(x) || x.startsWith('cl:')) || (st.rng || {}).cl;
+    const pass = (l) => new Set(odList(own ? l : l.map((n) => ({ ...n, converted: null, archived: false, lost: false })), { ...st, g: '' }, me).filter((n) => cfUsed.every(([k, v]) => cfPass(nval(n, k), v))).map((n) => String(n._id)));
+    return { leads: pass(leads), opps: st.lstg === 'All' && !own ? pass(opps.map((o) => ({ ...o, leadCode: o.oppCode }))) : new Set() };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leads, opps, st, me]);
   const tot = rows.length;
   const pages = Math.max(1, Math.ceil(tot / st.per));
   const page = Math.min(st.page, pages);
   const from = tot ? (page - 1) * st.per + 1 : 0;
   const to = Math.min(page * st.per, tot);
   const v = st.view;
-  useCrmPage('Leads', v === 'list' ? 'l' : 'h');
+  useCrmPage('Leads', v === 'list' || st.ga ? 'l' : 'h');
 
   const open = (n) => navigate(`/crm/leads/${n._id}`);
   const fil = ODFILT().filter((x) => acc.canAssign || !x || x[0] !== 'unassigned'); // salespeople never get unassigned leads
   const flab = (val) => { for (const x of fil) { if (!x) continue; if (x[0] === val) return x[1]; if (x[2]) { const s = x[2].find((y) => y[0] === val); if (s) return `${x[1]}: ${s[1]}`; } } return val; };
   const odF = (k, val) => {
     if (k === 'f') patchNl({ f: st.f.includes(val) ? st.f.filter((x) => x !== val) : [...st.f, val], page: 1 });
-    else if (k === 'g') patchNl({ g: st.g === val ? '' : val, page: 1 });
+    else if (k === 'g') patchNl({ g: st.g === val ? '' : val, ...(val === 'sp' ? {} : { ga: false }), page: 1 }); // Activity goes together with Salesperson only
     else if (val === 'lostl') patchNl({ f: st.f.includes('lost') ? st.f : [...st.f, 'lost'], fav: '', page: 1 });
-    else if (val === 'bystage') patchNl({ g: 'stage', fav: '', page: 1 });
+    else if (val === 'bystage') patchNl({ g: 'stage', ga: false, fav: '', page: 1 });
     else patchNl({ fav: st.fav === val ? '' : val, page: 1 });
   };
   const fi = (k, val, l, on, cls = '') => <button type="button" key={`${k}${val}`} className={`oi ${on ? 'on' : ''} ${cls}`} onClick={() => odF(k, val)}>{l}</button>;
@@ -150,6 +160,7 @@ const CrmLeadsPage = () => {
       {Object.entries(st.rng || {}).map(([k, r]) => (
         <span key={`rg${k}`} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="calendar" /></span>{DTL[k][0]}: {r.f ? fdt(r.f) : 'start'} – {r.t ? fdt(r.t) : 'now'}<button type="button" onClick={() => { const x = { ...(st.rng || {}) }; delete x[k]; patchNl({ rng: x, page: 1 }); setRngd((y) => ({ ...y, [k]: undefined })); }} aria-label="Remove date range"><I n="x" /></button></span>))}
       {(st.cust || []).map((c, i) => <span key={`c${i}`} className="ofac"><span style={{ color: 'var(--acc)', display: 'flex' }}><I n="filter" /></span>{custLabel(c)}<button type="button" onClick={() => patchNl({ cust: st.cust.filter((_, j) => j !== i), page: 1 })} aria-label="Remove custom filter"><I n="x" /></button></span>)}
+      {st.ga && <span className="ofac"><span style={{ color: '#017e84', display: 'flex' }}><I n="layers" /></span>Activity<button type="button" onClick={() => patchNl({ ga: false })} aria-label="Remove activity grouping"><I n="x" /></button></span>}
       {st.g && <span className="ofac"><span style={{ color: '#017e84', display: 'flex' }}><I n="layers" /></span>{glab(st.g)}<button type="button" onClick={() => patchNl({ g: '' })} aria-label="Remove grouping"><I n="x" /></button></span>}
       {st.fav && <span className="ofac"><span style={{ color: '#e9a03b', display: 'flex' }}><I n="star" /></span>{(ODFAV.find((x) => x[0] === st.fav) || [])[1] || (myFavs.find((x) => x.id === st.fav) || {}).name || st.fav}<button type="button" onClick={() => patchNl({ fav: '' })} aria-label="Remove favourite"><I n="x" /></button></span>}
     </>
@@ -197,17 +208,18 @@ const CrmLeadsPage = () => {
               ); })()}
           </div>
           <div><h6><span style={{ color: '#017e84', display: 'flex' }}><I n="layers" /></span>Group By</h6>
+            <button type="button" id="od-g-act" className={`oi ${st.ga ? 'on' : ''}`} onClick={() => patchNl({ ga: !st.ga, g: st.g === 'sp' ? 'sp' : '', page: 1 })} title="Pick Salesperson too, to see each person's activities">Activity</button>
             {ODGRP.map((x, i) => (!x ? <div key={`g${i}`} className="osep" /> : x[2] ? dxBtn(x, x[2].some((y) => y[0] === st.g)) : fi('g', x[0], x[1], st.g === x[0])))}
             <div className="osep" /><button type="button" className={`oi ${['stage', 'priority', 'product', 'dealType', 'industry', 'lostReason'].includes(st.g) ? 'on' : ''}`} onClick={() => setDx((d) => ({ ...d, props: !d.props }))}>Properties<I n={dx.props ? 'chevron-up' : 'chevron-down'} /></button>
             {dx.props && [['stage', 'Stage'], ['priority', 'Priority'], ['product', 'Requirement'], ['dealType', 'Type of Deal'], ['industry', 'Industry'], ['lostReason', 'Lost Reason']].map(([val, l]) => fi('g', val, l, st.g === val, 'sub'))}
             <div className="osep" /><button type="button" className="oi" onClick={() => setDx((d) => ({ ...d, cgrp: !d.cgrp }))}>Add Custom Group<I n={dx.cgrp ? 'chevron-up' : 'chevron-down'} /></button>
-            {dx.cgrp && <div style={{ padding: '6px 6px 8px' }}><select className="field" style={{ height: 28 }} value={NFIELDS.some((x) => x[0] === st.g) ? st.g : ''} onChange={(e) => patchNl({ g: e.target.value, page: 1 })} aria-label="Group by field"><option value="">Choose a field…</option>{NFIELDS.filter((x) => x[2] !== 'd').map((x) => <option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></div>}
+            {dx.cgrp && <div style={{ padding: '6px 6px 8px' }}><select className="field" style={{ height: 28 }} value={NFIELDS.some((x) => x[0] === st.g) ? st.g : ''} onChange={(e) => patchNl({ g: e.target.value, ga: false, page: 1 })} aria-label="Group by field"><option value="">Choose a field…</option>{NFIELDS.filter((x) => x[2] !== 'd').map((x) => <option key={x[0]} value={x[0]}>{x[1]}</option>)}</select></div>}
           </div>
           <div><h6><span style={{ color: '#e9a03b', display: 'flex' }}><I n="star" /></span>Favorites</h6>
             {ODFAV.map(([val, l]) => <div key={val} className="row" style={{ gap: 0 }}>{fi('fav', val, l, st.fav === val)}<button type="button" className="oib" onClick={() => toast('This favourite is built in and cannot be deleted')} aria-label={`Delete ${l}`}><I n="trash-2" /></button></div>)}
-            {myFavs.map((x) => <div key={x.id} className="row" style={{ gap: 0 }}><button type="button" className={`oi ${st.fav === x.id ? 'on' : ''}`} onClick={() => patchNl(st.fav === x.id ? { fav: '' } : { ...x.s, fav: x.id, page: 1 })}>{x.name}</button><button type="button" className="oib" onClick={() => { saveFavs(myFavs.filter((y) => y.id !== x.id)); if (st.fav === x.id) patchNl({ fav: '' }); toast(`${x.name} deleted`); }} aria-label={`Delete ${x.name}`}><I n="trash-2" /></button></div>)}
+            {myFavs.map((x) => <div key={x.id} className="row" style={{ gap: 0 }}><button type="button" className={`oi ${st.fav === x.id ? 'on' : ''}`} onClick={() => patchNl(st.fav === x.id ? { fav: '' } : { ga: false, ...x.s, fav: x.id, page: 1 })}>{x.name}</button><button type="button" className="oib" onClick={() => { saveFavs(myFavs.filter((y) => y.id !== x.id)); if (st.fav === x.id) patchNl({ fav: '' }); toast(`${x.name} deleted`); }} aria-label={`Delete ${x.name}`}><I n="trash-2" /></button></div>)}
             <div className="osep" /><button type="button" className="oi" onClick={() => setDx((d) => ({ ...d, save: !d.save }))}>Save current search<I n={dx.save ? 'chevron-up' : 'chevron-down'} /></button>
-            {dx.save && (() => { const save = () => { const name = favName.trim(); if (!name) { toast('Give the search a name'); return; } const id = `my-${Date.now()}`; saveFavs([...myFavs, { id, name, s: { f: st.f, g: st.g, q: st.q, lstg: st.lstg, cust: st.cust || [], cf: st.cf } }]); patchNl({ fav: id }); setFavName(''); setDx((d) => ({ ...d, save: false })); toast(`Saved as ${name}`); };
+            {dx.save && (() => { const save = () => { const name = favName.trim(); if (!name) { toast('Give the search a name'); return; } const id = `my-${Date.now()}`; saveFavs([...myFavs, { id, name, s: { f: st.f, g: st.g, ga: st.ga, q: st.q, lstg: st.lstg, cust: st.cust || [], cf: st.cf } }]); patchNl({ fav: id }); setFavName(''); setDx((d) => ({ ...d, save: false })); toast(`Saved as ${name}`); };
               return <div style={{ display: 'flex', flexDirection: 'column', gap: 5, padding: '6px 6px 8px' }}><input className="field" style={{ height: 28 }} value={favName} placeholder="Name, e.g. Hyderabad December leads" aria-label="Favourite name" onChange={(e) => setFavName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} /><button type="button" className="btn p xs" onClick={save}><I n="star" />Save</button></div>; })()}
           </div>
         </div>
@@ -218,7 +230,7 @@ const CrmLeadsPage = () => {
   const pageRows = rows.slice((page - 1) * st.per, page * st.per);
   const sel = selIds.filter((id) => rows.some((r) => r._id === id));
   const selLeads = sel.map((id) => rows.find((r) => r._id === id)).filter(Boolean);
-  const ACTS = [['Export', 'upload'], ['Archive', 'archive'], ['Unarchive', 'archive-restore'], ['Duplicate', 'copy'], ['Mark Lost', ''], ['Convert to opportunities', ''], ['Merge', ''], ['Send email', ''], ['Send SMS Text Message', ''], ['Mark as lost', ''], ['Enrich', '']];
+  const ACTS = [...(acc.canAssign ? [['Assign to salesperson', 'user-plus']] : []), ['Export', 'upload'], ['Archive', 'archive'], ['Unarchive', 'archive-restore'], ['Duplicate', 'copy'], ['Mark Lost', ''], ['Convert to opportunities', ''], ['Merge', ''], ['Send email', ''], ['Send SMS Text Message', ''], ['Mark as lost', ''], ['Enrich', '']];
   const COLS = NCOLS;
   const cols = (st.order || []).filter((k) => st.vis && st.vis[k]);
   const each = async (fn, done) => {
@@ -236,6 +248,7 @@ const CrmLeadsPage = () => {
     setPop(null);
     if (a === 'Export') { if (canExp) exportRows(selLeads); return; }
     if (!actOk(a)) { toast('You do not have permission to change leads'); return; }
+    if (a === 'Assign to salesperson') { setDlg({ k: 'assign', leads: selLeads }); return; }
     if (a === 'Archive' || a === 'Unarchive') { await each((l) => crmApi.archive(l._id, a === 'Archive'), (k) => `${k} lead${k === 1 ? '' : 's'} ${a.toLowerCase()}d`); return; }
     if (a === 'Duplicate') { await each((l) => crmApi.duplicate(l._id), (k) => `${k} lead${k === 1 ? '' : 's'} duplicated`); return; }
     if (a === 'Mark Lost' || a === 'Mark as lost') { setDlg({ k: 'lost', leads: selLeads }); return; }
@@ -266,7 +279,7 @@ const CrmLeadsPage = () => {
     <div className="ltool">
       <div className="ocpc">{center}</div>
       <div className="ocpr">
-        <div className="opg rel" data-pop>
+        {!st.ga && <div className="opg rel" data-pop>
           <span className="rng" onClick={() => togglePop('per')} title="Change how many leads show per page">{from}-{to} / {tot}</span>
           {pop === 'per' && (
             <div className="odrop" style={{ top: 28, right: 0, padding: 10, minWidth: 190 }}>
@@ -278,17 +291,18 @@ const CrmLeadsPage = () => {
           <button type="button" className="oib" disabled={page === 1} onClick={() => patchNl({ page: page - 1 })} title="Previous" aria-label="Previous page"><I n="chevron-left" /></button>
           <button type="button" className="oib" disabled={page === pages} onClick={() => patchNl({ page: page + 1 })} title="Next" aria-label="Next page"><I n="chevron-right" /></button>
           <button type="button" className="oib" disabled={page === pages} onClick={() => patchNl({ page: pages })} title="Last page" aria-label="Last page"><I n="chevrons-right" /></button>
-        </div>
-        {v === 'list' && <FilterToggle on={!!st.cfOn} count={cfUsed.length} onClick={() => patchNl({ cfOn: !st.cfOn, cf: st.cfOn ? {} : st.cf, page: 1 })} />}
-        <div className="ovs">{VIEWS.map(([val, ic, l]) => <button type="button" key={val} className={v === val ? 'on' : ''} onClick={() => { patchNl({ view: val }); setPop(null); }} title={l} aria-label={`${l} view`}><I n={ic} /></button>)}</div>
+        </div>}
+        {v === 'list' && !st.ga && <FilterToggle on={!!st.cfOn} count={cfUsed.length} onClick={() => patchNl({ cfOn: !st.cfOn, cf: st.cfOn ? {} : st.cf, page: 1 })} />}
+        <div className="ovs">{VIEWS.map(([val, ic, l]) => <button type="button" key={val} className={v === val && !st.ga ? 'on' : ''} onClick={() => { patchNl({ view: val, ga: false }); setPop(null); }} title={l} aria-label={`${l} view`}><I n={ic} /></button>)}</div>
       </div>
     </div>
   );
 
   const counts = Object.fromEntries(LST.map((s0) => [s0, leads.filter((x) => x.stage === s0 && !x.converted && !x.archived && !x.lost).length]));
+  const unN = leads.filter((x) => !x.salesperson && !x.converted && !x.archived && !x.lost).length;
   const segRow = (
     <div className="row wrap ldrow" style={{ padding: '12px 14px' }}>
-      <Seg opts={[['All', 'All'], ...LST.map((s0) => [`${s0} · ${counts[s0]}`, s0])]} value={st.lstg} onChange={(val) => patchNl({ lstg: val, page: 1 })} />
+      <Seg opts={[['All', 'All'], ...LST.map((s0) => [`${s0} · ${counts[s0]}`, s0]), ...(acc.canAssign ? [[`Unassigned · ${unN}`, 'Unassigned']] : [])]} value={st.lstg} onChange={(val) => patchNl({ lstg: val, page: 1 })} />
       <span className="sp" />{cp}
     </div>
   );
@@ -475,15 +489,21 @@ const CrmLeadsPage = () => {
       </>} />
   );
 
-  const card = <section className={`card ${v === 'list' ? 'fitcard' : ''}`} style={{ overflow: 'visible', position: 'relative' }}>{segRow}{v === 'list' ? ldTable() : null}{v === 'list' && colPop}</section>;
+  const actBody = st.ga && actIds ? <ActivityGroups bySp={st.g === 'sp'} leadIds={actIds.leads} oppIds={actIds.opps} refresh={leads} toast={toast} onOpen={(r) => navigate(`/crm/${r.kind === 'opp' ? 'opps' : 'leads'}/${r.id}`)} /> : null;
+  const card = <section className={`card ${v === 'list' || actBody ? 'fitcard' : ''}`} style={{ overflow: 'visible', position: 'relative' }}>{segRow}{actBody || (v === 'list' ? ldTable() : null)}{v === 'list' && !actBody && colPop}</section>;
 
   return (
     <div className="odoo fitroot">
       {hd}
-      {v === 'list' ? card : <div className="fitbody" data-fs="">{card}<div className="mt">{body}</div></div>}
+      {v === 'list' || actBody ? card : <div className="fitbody" data-fs="">{card}<div className="mt">{body}</div></div>}
 
-      {dlg?.k === 'sched' && <SchedDlg lead={dlg.lead} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => {
-        try { const l = await crmApi.addActivity(dlg.lead._id, b); putLead(l); toast(mode === 'plan' ? `${b.type} scheduled for ${fdate(b.due)}` : `${b.type} marked as done`); setDlg(mode === 'next' ? { k: 'sched', lead: l } : null); } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); }
+      {dlg?.k === 'sched' && <SchedDlg key={dlg.key || 0} lead={dlg.lead} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => {
+        try { const l = await crmApi.addActivity(dlg.lead._id, b); putLead(l); toast(schedMsg(b, mode)); setDlg(mode === 'next' ? { k: 'sched', lead: l, key: Date.now() } : null); } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); }
+      }} />}
+      {dlg?.k === 'assign' && <AssignDlg leads={dlg.leads} toast={toast} onClose={() => setDlg(null)} onSave={async (sp) => {
+        const nm = (people('salesperson', sp).find((u) => u._id === sp) || {}).name || 'the salesperson';
+        await each((l) => crmApi.updateLead(l._id, { salesperson: sp }), (k) => `${k} lead${k === 1 ? '' : 's'} assigned to ${nm}${k < dlg.leads.length ? `. ${dlg.leads.length - k} could not be changed` : ''}`);
+        setDlg(null);
       }} />}
       {dlg?.k === 'lost' && <LostDlg toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { const ls = dlg.leads; setDlg(null); let ok = 0; for (const l of ls) { try { putLead(await crmApi.markLost(l._id, b)); ok++; } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); } } setSelIds([]); toast(ok > 1 ? `${ok} leads marked as lost` : 'Lead marked as lost'); }} />}
       {dlg?.k === 'merge' && <MergeDlg leads={dlg.leads} onClose={() => setDlg(null)} onMerge={async (b) => { try { const keep = await crmApi.mergeSelected(b); setDlg(null); setSelIds([]); await reloadLeads(); toast(`${b.ids.length} leads merged into ${keep.leadCode} (the oldest)`); } catch (e) { if (!isQuietError(e)) toast(errMsg(e)); } }} />}

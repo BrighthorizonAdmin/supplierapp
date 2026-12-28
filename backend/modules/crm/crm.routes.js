@@ -30,6 +30,7 @@ const ARC = need('leads', 'archive');
 
 router.get('/users', R, c.listUsers);
 router.get('/insights', R, c.insights);
+router.get('/activity-list', LR, c.activityList); // Leads → Group By → Activity (own / team / everyone, by access)
 
 router.get('/masters', R, c.getMasters);
 router.put('/masters/salesperson-team/:userId', MW, c.setSalespersonTeam);

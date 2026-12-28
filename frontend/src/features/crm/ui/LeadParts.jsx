@@ -52,7 +52,8 @@ export const MentionNote = ({ value, onChange, users, ...rest }) => {
 };
 export const LFM = { Calls: ['call'], Messages: ['wa', 'mail', 'sms'], Notes: ['note'], Changes: ['change', 'sys'] };
 export const LCH = { Call: ['phone', '--ch-call'], WhatsApp: ['message-circle', '--ch-wa'], Email: ['mail', '--ch-mail'], SMS: ['message-square', '--ch-sms'], Note: ['sticky-note', '--ch-note'], Activity: ['calendar-plus', '--ch-act'] };
-export const AICON = { Call: 'phone', Email: 'mail', Meeting: 'users', Demo: 'presentation', 'To-do': 'list-checks', Proposal: 'file-text' };
+export const AICON = { Call: 'phone', Email: 'mail', Meeting: 'users', Demo: 'presentation', 'To-do': 'list-checks', Proposal: 'file-text',
+  'Online Demo': 'presentation', 'Onsite Demo': 'presentation', 'Negotiation Meeting': 'users', 'Kickoff Meeting': 'users', 'General Task': 'list-checks', 'Revival Call': 'phone', 'Outbound Cold Call': 'phone', 'Feedback Call': 'phone', 'Email Campaign': 'mail', 'Email Campaign Response': 'mail' };
 export const fmtS = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
 /* field controls (mockup lin / lsel / lm2o / lrow / lchips / lsec) */
