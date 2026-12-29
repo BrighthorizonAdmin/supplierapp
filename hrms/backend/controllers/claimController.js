@@ -15,7 +15,7 @@ const T = require('../services/teamScope');
 const S = require('../services/employeeService');
 const inbox = require('../services/inbox');
 const { isHR, selfEmployee, reportsUnder } = require('../services/employeeAccess');
-const { saveUpload, sendStored, detectType } = require('../services/fileStore');
+const { saveUpload, sendStored, detectType, storedExists } = require('../services/fileStore');
 const { LIMITS, MAX_AGE_DAYS } = require('../config/claims');
 const { approverOf } = require('../services/approver');
 const PayrollRun = require('../models/PayrollRun');
@@ -111,8 +111,10 @@ exports.getOne = async (req, res) => {
 
 /** GET /api/claims/:claimId/receipt – the bill, for whoever may see the claim */
 exports.receipt = async (req, res) => {
-  const { c } = await loadClaim(req, res); if (!c) return;
+  const { c, x } = await loadClaim(req, res); if (!c) return;
   if (!c.receipt || !c.receipt.storageName) return T.fail(res, 404, 'This claim has no bill attached.');
+  // HR-133: someone else opening the bill is logged (the claimant opening their own is not)
+  if (!(x.me && c.employee.equals(x.me._id)) && storedExists(c.receipt)) { const e = await Employee.findById(c.employee, 'name employeeId').lean(); await S.audit(req, 'Reimbursements', `Opened the bill of claim ${c.claimId}${e ? ` (${e.name})` : ''}`, c.claimId); }
   return sendStored(res, c.receipt, c.receipt.originalName || `${c.claimId}-bill`);
 };
 
@@ -146,7 +148,7 @@ exports.create = async (req, res) => {
     await Reimbursement.create({ claimId, employee: me._id, category, expenseDate: b.date, amount, description, receipt, status, history: [{ by, action: 'Submitted' }] });
   } catch (e) { if (e.code === 11000) return T.fail(res, 409, 'This bill is already on another claim.'); throw e; }
   await S.audit(req, 'Reimbursements', `Submitted ${claimId} for ${inr(amount)} (${category})`, claimId);
-  if (status === 'Manager approval') await inbox.toApprover(me, { icon: 'hand-coins', text: `${by} submitted ${claimId} for ${inr(amount)} (${category})`, link: 'hr-claims' });
+  if (status === 'Manager approval') await inbox.toApprover(me, { email: 'claim_request', icon: 'hand-coins', text: `${by} submitted ${claimId} for ${inr(amount)} (${category})`, link: 'hr-claims' });
   else await inbox.toRoles(['HR', 'ADMIN'], { icon: 'hand-coins', text: `${claimId} from ${by} (${inr(amount)}) is waiting for Finance approval`, link: 'hr-claims' }, { except: req.user._id });
   ok(res, { message: `${claimId} submitted. ${status === 'Manager approval' ? 'It goes to your reporting manager first.' : 'You have no reporting manager, so it goes to Finance.'}`, id: claimId }, 201);
 };
@@ -179,7 +181,7 @@ exports.approve = async (req, res) => {
   const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: c.status }, { $set: set, $push: { history: { by, action } } }, { new: true });
   if (!done) return T.fail(res, 409, 'Someone else decided this claim just now. Refresh to see it.');
   await S.audit(req, 'Reimbursements', `${c.claimId} (${inr(c.amount)}): ${c.status} → ${next}`, c.claimId);
-  await inbox.toEmployees([c.employee], { icon: 'hand-coins', text: `${c.claimId} (${inr(c.amount)}): ${next === 'Approved' ? 'approved; paid with your next salary' : 'approved by your manager, now with Finance'}`, link: 'hr-claims' });
+  await inbox.toEmployees([c.employee], { email: 'claim_decided', icon: 'hand-coins', text: `${c.claimId} (${inr(c.amount)}): ${next === 'Approved' ? 'approved; paid with your next salary' : 'approved by your manager, now with Finance'}`, link: 'hr-claims' });
   if (next === 'Finance approval') await inbox.toRoles(['HR', 'ADMIN'], { icon: 'hand-coins', text: `${c.claimId} (${inr(c.amount)}) is waiting for Finance approval`, link: 'hr-claims' }, { except: req.user._id });
   ok(res, { message: `${c.claimId}: ${next === 'Approved' ? 'approved; it is paid with the next salary' : 'approved, now with Finance'}` });
 };
@@ -197,7 +199,7 @@ exports.reject = async (req, res) => {
   const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: c.status }, { $set: { status: 'Rejected', rejectReason: reason, [step]: { by: req.user._id, byName: by, role: req.role, at: new Date(), outcome: 'Rejected', comment: reason } }, $push: { history: { by, action: 'Rejected: ' + reason } } }, { new: true });
   if (!done) return T.fail(res, 409, 'Someone else decided this claim just now. Refresh to see it.');
   await S.audit(req, 'Reimbursements', `Rejected ${c.claimId} (${inr(c.amount)}): ${reason}`, c.claimId);
-  await inbox.toEmployees([c.employee], { icon: 'hand-coins', text: `${c.claimId} was rejected: ${reason}`, link: 'hr-claims' });
+  await inbox.toEmployees([c.employee], { email: 'claim_decided', icon: 'hand-coins', text: `${c.claimId} was rejected: ${reason}`, link: 'hr-claims' });
   ok(res, { message: `${c.claimId} rejected` });
 };
 
@@ -232,7 +234,7 @@ exports.pay = async (req, res) => {
   const done = await Reimbursement.findOneAndUpdate({ _id: c._id, status: 'Approved' }, { $set: { status: 'Added to salary', payment: { method: 'With salary', payrollMonth: month, by: req.user._id, byName: by, at: new Date() } }, $push: { history: { by, action: `Added to the ${month} salary` } } }, { new: true });
   if (!done) return T.fail(res, 409, 'This claim changed just now. Refresh to see it.');
   await S.audit(req, 'Reimbursements', `${c.claimId} (${inr(c.amount)}) added to the ${month} salary`, c.claimId);
-  await inbox.toEmployees([c.employee], { icon: 'banknote', text: `${c.claimId} (${inr(c.amount)}) will be paid with the ${month} salary`, link: 'hr-claims' });
+  await inbox.toEmployees([c.employee], { email: 'claim_payout', icon: 'banknote', text: `${c.claimId} (${inr(c.amount)}) will be paid with the ${month} salary`, link: 'hr-claims' });
   ok(res, { message: `${c.claimId} added to the ${month} salary; it shows as paid once that payroll is paid` });
 };
 

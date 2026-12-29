@@ -73,7 +73,7 @@ async function applyLeave(req, res) {
   const by = await S.actorName(req), requestId = 'LV' + (await Counter.next('leave', 100));
   await LeaveRequest.create({ requestId, employee: m._id, type, from, to, days, halfDay: half, reason, attachment, history: [{ by, action: attachment ? 'Applied with a document' : 'Applied' }] });
   await S.audit(req, 'Leave', `Applied for ${days} day(s) of ${type}, ${from} to ${to}`, requestId);
-  await inbox.toApprover(m, { icon: 'plane', text: `${by} applied for ${days} day(s) of ${type.toLowerCase()} from ${from}`, link: 'hr-leave' });
+  await inbox.toApprover(m, { email: 'leave_request', icon: 'plane', text: `${by} applied for ${days} day(s) of ${type.toLowerCase()} from ${from}`, link: 'hr-leave' });
   ok(res, { message: m.reportingManager ? 'Leave applied. It goes to your reporting manager first.' : 'Leave applied. You have no reporting manager, so it goes to HR.', id: requestId }, 201);
 }
 
@@ -137,7 +137,7 @@ async function hrDecide(req, res, approve) {
   if (!done) return T.fail(res, 409, 'This request was just changed by someone else. Reload and try again.');
   if (approve) await require('../services/leaveLedger').follow(l.employee, l.from.slice(0, 4)); // HR-060
   await S.audit(req, 'Leave', `${approve ? 'Gave final approval to' : 'Rejected'} ${emp.name}'s ${l.type}, ${l.from} to ${l.to}`, l.requestId);
-  await inbox.toEmployees([emp._id], { icon: 'plane', text: `Your ${l.type.toLowerCase()} (${l.from}${l.to !== l.from ? ' to ' + l.to : ''}) was ${approve ? 'approved' : 'rejected'}`, link: 'hr-leave' });
+  await inbox.toEmployees([emp._id], { email: 'leave_decided', icon: 'plane', text: `Your ${l.type.toLowerCase()} (${l.from}${l.to !== l.from ? ' to ' + l.to : ''}) was ${approve ? 'approved' : 'rejected'}`, link: 'hr-leave' });
   ok(res, { message: approve ? (lk ? `Leave approved. ${lk.why} It is flagged for an arrears adjustment in payroll.` : 'Leave approved.') : 'Leave rejected.', status: done.status, arrears: !!lk });
 }
 exports.hrApproveLeave = (req, res) => hrDecide(req, res, true);
@@ -177,7 +177,7 @@ exports.raiseCorrection = async (req, res) => {
   const requestId = 'AC' + (await Counter.next('attcorr', 100));
   await AttendanceCorrection.create({ requestId, employee: m._id, date: b.date, type: b.type, checkIn: b.checkIn || undefined, checkOut: b.checkOut || undefined, reason, history: [{ by, action: 'Requested' }] });
   await S.audit(req, 'Attendance', `Requested an attendance correction for ${b.date}`, requestId);
-  await inbox.toApprover(m, { icon: 'clock', text: `${by} asked for an attendance correction for ${b.date}`, link: 'hr-attendance' });
+  await inbox.toApprover(m, { email: 'att_correction_request', icon: 'clock', text: `${by} asked for an attendance correction for ${b.date}`, link: 'hr-attendance' });
   ok(res, { message: m.reportingManager ? 'Sent to your reporting manager.' : 'Sent to HR.', id: requestId }, 201);
 };
 
@@ -215,7 +215,7 @@ exports.applyCorrection = async (req, res) => {
   const rev = { at: new Date(), by, checkIn: cur && cur.checkIn, checkOut: cur && cur.checkOut, status: cur && cur.status, reason: c.reason };
   await Attendance.findOneAndUpdate({ employee: c.employee, date: c.date }, { $set: { checkIn, checkOut, status: SC.lateFor(shift, checkIn) ? 'Late' : 'Present', workedMinutes: worked, earlyMinutes: early, overBreakMinutes: SC.overBreak(shift, brk), source: 'Correction' }, $push: { revisions: rev } }, { upsert: true });
   await S.audit(req, 'Attendance', `Applied ${emp.name}'s attendance correction for ${c.date}`, c.requestId);
-  await inbox.toEmployees([c.employee], { icon: 'clock', text: `Your attendance for ${c.date} was corrected`, link: 'hr-attendance' });
+  await inbox.toEmployees([c.employee], { email: 'att_correction_decided', icon: 'clock', text: `Your attendance for ${c.date} was corrected`, link: 'hr-attendance' });
   ok(res, { message: 'Correction applied to the attendance record.' });
 };
 
@@ -230,7 +230,7 @@ exports.hrRejectCorrection = async (req, res) => {
   if (!c) return (await AttendanceCorrection.exists({ requestId: String(req.params.requestId || '').toUpperCase(), status: 'Manager approved', 'managerDecision.by': req.user._id }))
     ? T.fail(res, 409, 'You took the manager\'s step on this request as delegate, so another HR or Admin user decides it.') : T.fail(res, 404, 'No open correction with that ID.');
   await S.audit(req, 'Attendance', `Rejected an attendance correction for ${c.date}`, c.requestId);
-  await inbox.toEmployees([c.employee], { icon: 'clock', text: `Your attendance correction for ${c.date} was rejected by HR`, link: 'hr-attendance' });
+  await inbox.toEmployees([c.employee], { email: 'att_correction_decided', icon: 'clock', text: `Your attendance correction for ${c.date} was rejected by HR`, link: 'hr-attendance' });
   ok(res, { message: 'Correction rejected.' });
 };
 

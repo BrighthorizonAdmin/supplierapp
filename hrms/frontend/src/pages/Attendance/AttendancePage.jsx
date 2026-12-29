@@ -7,7 +7,7 @@ import { act, submit } from '../../utils/act.js';
 import { empByName, inScope, isHR, onLeave, approvedLeaveOn, canApproveFor } from '../../utils/hr.js';
 import { TODAY } from '../../data/constants.js';
 import { daysBetween, dowOf, fmtD, fmtDY, fmtHM, fmtMY, fmt12 } from '../../utils/format.js';
-import { openModal, toast, useUiKey } from '../../utils/ui.js';
+import { openModal, toast, useUiKey, tapTip } from '../../utils/ui.js';
 import { OT_TONE, CORR_TONE, attFlags, attLocked, corrStep, holidayOn, monthDays, otDetected, exportAttendance } from '../../utils/attendance.js';
 import PageHead from '../../components/common/PageHead.jsx';
 import Card from '../../components/common/Card.jsx';
@@ -150,7 +150,7 @@ export default function AttendancePage() {
   const depRows = dep => sItems.filter(r => (r.department || '—') === dep);
   const otHrs = dep => db.ot.filter(o => o.status === 'Approved' && o.date.startsWith(ym) && (empByName(o.name) || {}).dep === dep).reduce((a, o) => a + o.hrs, 0) + ' h';
   const L = db.settings.attLock;
-  const exportIt = () => { if (exportAttendance()) toast('Downloaded attendance-report.csv'); else toast('Nothing to export'); };
+  const exportIt = () => exportAttendance().then(done => toast(done ? 'Downloaded attendance-report.csv' : 'Nothing to export')).catch(err => toast(errorText(err)));
   const noAtt = !db.attLog.some(a => inScope(a.name)); /* the file has every record in scope */
   const go = n => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1), next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; if (next > TODAY.slice(0, 7)) { toast('No attendance for future months yet'); return; } loadAttendance(next).catch(err => toast(errorText(err))); };
   const otRec = a => act(() => attendanceApi.addOvertime({ employeeId: (empByName(a.name) || {}).id, date: a.date, hours: otDetected(a), reason: `Checked out at ${fmt12(a.out)}` }), { reload: ['attendance'] });
@@ -176,11 +176,11 @@ export default function AttendancePage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-3">
         {[['Working days so far', String(days.length)], ['Average attendance', S ? (sBase ? `${(sPresent / sBase * 100).toFixed(1)}%` : '—') : counted.length ? `${(presentN / counted.length * 100).toFixed(1)}%` : '—'], ['Late check-ins', String(S ? sum('late') : all.filter(a => a.status === 'Late').length)], ['Attendance fixes pending', String(db.corrections.filter(c => ['Pending', 'Manager approved', 'Awaiting employee'].includes(c.status) && inScope(c.name)).length)]].map(([a, b]) => <div key={a} className="panel p-4"><div className="text-[12px] text-muted font-semibold">{a}</div><div className="font-display text-[21px] font-semibold mt-1 num">{b}</div></div>)}
       </div>
-      <Card title="Team grid" sub="Hover a cell to see check-in and check-out times">
+      <Card title="Team grid" sub="Hover over a cell (tap on a phone) to see check-in and check-out times">
         <div className="overflow-x-auto scroll-thin"><table className="text-[11.5px]">
           <thead><tr><th className="sticky left-0 bg-surface text-left pr-4 pb-2 font-semibold text-muted min-w-[150px]">Employee</th>{DAYS.map(iso => <th key={iso} className={`pb-2 font-semibold ${iso === TODAY ? 'text-acc' : 'text-muted'}`}><div className="text-[10px]">{dowOf(iso)[0]}</div><div className="num">{+iso.slice(8)}</div></th>)}<th className="pl-3 pb-2 text-muted font-semibold">Present</th></tr></thead>
           <tbody>{grid.length ? null : <tr><td colSpan={DAYS.length + 2} className="py-6 text-center text-muted">{S ? `Nobody to show for ${monthLabel}${depF ? ` in ${depF}` : ''}.` : `No attendance recorded for ${monthLabel}.`}</td></tr>}{grid.map(({ p, key, cells, tips, present }) => <tr key={key}><td className="sticky left-0 bg-surface pr-4 py-0.5"><div className="flex items-center gap-2"><Avatar name={p} className="w-6 h-6 text-[9px]" /><span className="font-semibold whitespace-nowrap">{p}</span></div></td>
-            {cells.map((v, i) => <td key={i} className="p-0.5"><span title={tips[i]} className={`w-7 h-7 rounded-md grid place-items-center text-[10.5px] font-bold ${CELL[v] || ''} ${DAYS[i] === TODAY ? 'ring-2 ring-acc' : ''}`}>{LABEL[v]}</span></td>)}
+            {cells.map((v, i) => <td key={i} className="p-0.5"><span title={tips[i]} onClick={tapTip(tips[i] && `${p}, ${fmtD(DAYS[i])}: ${tips[i]}`)} className={`w-7 h-7 rounded-md grid place-items-center text-[10.5px] font-bold ${CELL[v] || ''} ${DAYS[i] === TODAY ? 'ring-2 ring-acc' : ''}`}>{LABEL[v]}</span></td>)}
             <td className="pl-3 font-semibold num">{present}</td></tr>)}</tbody>
         </table></div>
         <div className="flex flex-wrap gap-3 mt-3 text-[11.5px] text-muted">

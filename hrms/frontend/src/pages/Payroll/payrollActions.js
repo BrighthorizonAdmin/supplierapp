@@ -6,6 +6,7 @@ import { act } from '../../utils/act.js';
 import { toast } from '../../utils/ui.js';
 import { saveResponse } from '../../utils/docs.js';
 import { downloadCSV } from '../../utils/csv.js';
+import { recordExport } from '../../utils/exportLog.js';
 
 // Move a run to its next step. `from` is the step the button was showing: the server refuses it if the run has moved on,
 // so a double click or a stale screen never processes a step twice. Steps 4 and 5 are Admin only (checked by the server).
@@ -18,5 +19,5 @@ const file = call => call().then(res => saveResponse(res)).then(name => toast(`$
 export const payRegister = ym => file(() => payrollApi.register(ym));
 
 export const journalRows = ym => (getDB().payruns.find(r => r.ym === ym) || {}).journal || [];
-export function payJournal(ym) { downloadCSV(`payroll-journal-${ym}.csv`, [['Account', 'Debit', 'Credit'], ...journalRows(ym)]); toast('Journal downloaded'); }
+export function payJournal(ym) { const rows = journalRows(ym); return recordExport('payroll-journal', ym, rows.length).then(() => { downloadCSV(`payroll-journal-${ym}.csv`, [['Account', 'Debit', 'Credit'], ...rows]); toast('Journal downloaded'); }).catch(err => toast(errorText(err))); }
 export { createElement };

@@ -29,4 +29,7 @@ async function withTransaction(fn) {
   } finally { await session.endSession(); }
 }
 
-module.exports = { withTransaction, transactionsSupported };
+/** The last answer of transactionsSupported() (null before the first check), for code that cannot wait. */
+const transactionsKnown = () => supported;
+
+module.exports = { withTransaction, transactionsSupported, transactionsKnown };

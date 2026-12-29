@@ -276,6 +276,12 @@ Every HRMS screen is connected. Sales CRM and Finance on the start page have no 
 - **Restore**: upload → the server checks format, version, collections and checksum and shows what would change → type
   `RESTORE` → the current data is first saved to `backend/storage/backups/` (not served, not in git), then replaced. Users,
   sessions and audit records are never touched. A pending restore expires after 30 minutes.
+- **If a restore fails part-way**: on a MongoDB replica set it runs as one transaction, so nothing changes. On a single MongoDB
+  server (no transactions) the app puts back the data from just before the restore automatically. Running production MongoDB as a
+  replica set is still recommended.
+- **Nightly backup** (Scheduled jobs, 02:00, keeps the newest 14 scheduled copies) is saved in `BACKUP_STORAGE_DIR`. Set
+  `BACKUP_COPY_DIR` to another disk, a network share or a synced cloud folder to keep a second copy off the server; nightly and
+  pre-restore backups are copied there, and a failed copy marks the job Failed so it is retried. Data & security says when it is not set.
 - **CSV import** uses the existing `/api/employees/import/preview` and `/commit`: every row is checked with the same rules as Add employee.
 - **Access review** (`access_reviews`): Admin confirms each login's role every 90 days; deactivating a login signs it out everywhere.
 - **Two-step verification**: a 6-digit email code after the password, using the existing code service. It can be turned on only

@@ -5,6 +5,7 @@ import { act, submit } from '../../utils/act.js';
 import { ST_TONE, TODAY } from '../../data/constants.js';
 import { addDays, fmtD } from '../../utils/format.js';
 import { downloadCSV } from '../../utils/csv.js';
+import { recordExport } from '../../utils/exportLog.js';
 import { loadWorklogs, liveToday } from '../../store/sync.js';
 import { errorText } from '../../api/client.js';
 import { toast } from '../../utils/ui.js';
@@ -60,7 +61,7 @@ export default function TimesheetsPage() {
   const people = [...new Set(db.teamLogs.map(w => w.name))].sort();
   const list = view === 'Mine' || !who ? all : all.filter(w => w.name === who);
   const rows = list.filter(w => f === 'All' || w.status === f);
-  const exportIt = () => { downloadCSV(`timesheets-${from}-to-${to}.csv`, [['Employee', 'Employee ID', 'Date', 'Start', 'End', 'Next day', 'Hours', 'Client', 'Project', 'Task', 'Status'], ...[...list].sort((a, b) => a.date.localeCompare(b.date) || (a.name || '').localeCompare(b.name || '') || a.start.localeCompare(b.start)).map(w => [w.name, w.empId || '', w.date, w.start, w.end, w.overnight ? 'Yes' : '', w.hours, w.client, w.project, w.task, w.status])]); toast('Downloaded the time record'); };
+  const exportIt = () => (view === 'Mine' ? Promise.resolve() : recordExport('timesheets', `${from} to ${to}`, list.length)).then(() => { downloadCSV(`timesheets-${from}-to-${to}.csv`, [['Employee', 'Employee ID', 'Date', 'Start', 'End', 'Next day', 'Hours', 'Client', 'Project', 'Task', 'Status'], ...[...list].sort((a, b) => a.date.localeCompare(b.date) || (a.name || '').localeCompare(b.name || '') || a.start.localeCompare(b.start)).map(w => [w.name, w.empId || '', w.date, w.start, w.end, w.overnight ? 'Yes' : '', w.hours, w.client, w.project, w.task, w.status])]); toast('Downloaded the time record'); }).catch(err => toast(errorText(err)));
   const reject = w => openModal(<RejectModal onReject={reason => submit(() => managerApi.rejectEntry(w.id, reason), { reload: ['worklogs'] })} />);
   return (
     <>

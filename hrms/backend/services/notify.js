@@ -2,19 +2,21 @@
  * Delivers one-time codes by email (SMTP) or SMS (Twilio).
  *
  * Each channel switches on only when its credentials are in .env:
- *   Email: SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM
+ *   Email: the official HR mailbox through services/mail (Microsoft Graph: MS_TENANT_ID, MS_CLIENT_ID, MS_CLIENT_SECRET,
+ *          MAIL_OFFICIAL_ADDRESS), or the existing SMTP settings (SMTP_HOST, SMTP_PORT, SMTP_SECURE, SMTP_USER, SMTP_PASS, MAIL_FROM)
+ *          when MAIL_FROM is the official address. Every email is recorded in email_logs.
  *   SMS:   SMS_PROVIDER=twilio, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_FROM or TWILIO_MESSAGING_SERVICE_SID
  *
  * Development fallback: when NODE_ENV is not "production" AND OTP_DEV_CONSOLE=true, a channel with no
  * credentials prints the code in the server terminal instead. It is never returned to the browser,
  * and it is always off in production.
  */
-const nodemailer = require('nodemailer');
+const mail = require('./mail');
 
 class DeliveryUnavailableError extends Error {}
 class DeliveryFailedError extends Error {}
 
-const emailConfigured = () => Boolean(process.env.SMTP_HOST && process.env.MAIL_FROM);
+const emailConfigured = () => mail.officialConfigured();
 const smsConfigured = () =>
   (process.env.SMS_PROVIDER || '').toLowerCase() === 'twilio' &&
   Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && (process.env.TWILIO_FROM || process.env.TWILIO_MESSAGING_SERVICE_SID));
@@ -29,28 +31,18 @@ const PURPOSE_TEXT = {
   mfa_test: 'to confirm that two-step verification works',
 };
 
-let transporter = null;
-function mailer() {
-  if (!transporter) {
-    transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT) || 587,
-      secure: process.env.SMTP_SECURE === 'true', // true for port 465
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
-    });
-  }
-  return transporter;
-}
-
+// The code is in the body only, never in the subject: subjects are kept in email_logs and show on lock screens.
 async function sendEmail(to, code, purpose) {
   const why = PURPOSE_TEXT[purpose] || 'to verify your request';
-  await mailer().sendMail({
-    from: process.env.MAIL_FROM,
-    to,
-    subject: `${code} is your Buvvas One verification code`,
+  const r = await mail.send({
+    event: `otp_${purpose}`,
+    to: [to],
+    subject: 'Your Buvvas One verification code',
     text: `Your Buvvas One verification code is ${code}.\n\nUse it ${why}. It expires in 5 minutes and works once.\n\nIf you did not request this, ignore this email and consider changing your password.`,
     html: `<div style="font:14px/1.5 system-ui,sans-serif;color:#222"><p>Your Buvvas One verification code is</p><p style="font-size:28px;font-weight:700;letter-spacing:6px;margin:8px 0">${code}</p><p>Use it ${why}. It expires in <b>5 minutes</b> and works once.</p><p style="color:#777;font-size:12px">If you did not request this, ignore this email and consider changing your password.</p></div>`,
+    secret: true, // sent now (up to 3 quick tries), never stored, never queued
   });
+  if (r.status !== 'accepted') throw Object.assign(new Error(r.reason || 'the official mailbox did not accept the email'), { skipped: r.status === 'skipped' });
 }
 
 async function sendSms(to, code, purpose) {
@@ -86,6 +78,10 @@ async function deliverCode({ channel, to, code, purpose }) {
     else await sendSms(to, code, purpose);
     return { dev: false };
   } catch (err) {
+    if (err.skipped && devConsole()) {
+      console.log(`\n┌─ DEV ONLY · EMAIL code (not emailed: ${err.message})\n│  to: ${to}\n│  purpose: ${purpose}\n│  code: ${code}\n└─`);
+      return { dev: true };
+    }
     console.error(`[notify] ${channel} delivery failed:`, err.message);
     throw new DeliveryFailedError(err.message);
   }
@@ -97,17 +93,21 @@ async function deliverCode({ channel, to, code, purpose }) {
  * Returns { sent, skipped, reason } and never throws for a switched-off channel.
  */
 const noticesEnabled = () => process.env.NOTIFY_EMAIL_ENABLED === 'true' && emailConfigured();
-async function sendNotice(recipients, subject, text, attachments) {
+/** meta: { event (services/mail/events.js key, default notice), composedBy: { user, name } } */
+async function sendNotice(recipients, subject, text, attachments, meta = {}) {
   const to = [...new Set((recipients || []).filter(Boolean))];
   if (!to.length) return { sent: 0, skipped: 0, reason: 'nobody to notify' };
-  if (!noticesEnabled()) return { sent: 0, skipped: to.length, reason: emailConfigured() ? 'NOTIFY_EMAIL_ENABLED is not true on this server' : 'email (SMTP) is not configured' };
-  let sent = 0;
+  if (!noticesEnabled()) return { sent: 0, skipped: to.length, reason: emailConfigured() ? 'NOTIFY_EMAIL_ENABLED is not true on this server' : 'email is not configured' };
+  let sent = 0, queued = 0, reason = '';
   for (let i = 0; i < to.length; i += 50) {
     const bcc = to.slice(i, i + 50);
-    try { await mailer().sendMail({ from: process.env.MAIL_FROM, to: process.env.MAIL_FROM, bcc, subject, text, ...(attachments ? { attachments } : {}) }); sent += bcc.length; }
-    catch (err) { console.error('[notify] notice email failed:', err.message); return { sent, skipped: to.length - sent, reason: 'the mail server refused the message' }; }
+    // the same notice to the same people within 10 minutes goes once (e.g. "email it" clicked twice)
+    const dedupeKey = meta.dedupeKey || require('crypto').createHash('sha1').update(`${meta.event || 'notice'}|${subject}|${text}`).digest('base64url');
+    const r = await mail.send({ event: meta.event || 'notice', bcc, subject, text, attachments, composedBy: meta.composedBy, dedupeKey });
+    if (r.status === 'queued') queued += r.recipients;
+    if (r.status === 'accepted' || r.status === 'queued') { sent += r.recipients; if (r.recipients < bcc.length) reason = reason || r.reason; } else reason = reason || r.reason;
   }
-  return { sent, skipped: 0, reason: '' };
+  return { sent, queued, skipped: to.length - sent, reason }; // sent includes queued (waiting for a retry)
 }
 
 module.exports = { sendNotice, noticesEnabled, deliverCode, canDeliver, emailConfigured, smsConfigured, devConsole, DeliveryUnavailableError, DeliveryFailedError };

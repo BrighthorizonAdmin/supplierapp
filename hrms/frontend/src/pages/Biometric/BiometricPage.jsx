@@ -130,7 +130,7 @@ export default function BiometricPage() {
       <Card title="Sending punches from a device" sub="For whoever sets up the device or its bridge (the exact device protocol depends on the make and model)" className="mt-3">
         <div className="text-[12.5px] flex flex-col gap-2">
           <div><b className="font-semibold">CSV import:</b> one punch per row: user number, date and time (<code>101,2026-12-14 09:05</code>) or user number, date, time (<code>101,2026-12-14,09:05</code>). A header row is skipped.</div>
-          <div><b className="font-semibold">Push:</b> <code>POST {origin}/api/biometric/push</code> with headers <code>X-Device-Serial</code> and <code>X-Device-Key</code> and the body <code>{'{"punches":[{"userId":"101","time":"2026-12-14 09:05"}]}'}</code> (at most 1000 per request). Times are the office's local time.</div>
+          <div><b className="font-semibold">Push:</b> <code className="break-all">POST {origin}/api/biometric/push</code> with headers <code>X-Device-Serial</code> and <code>X-Device-Key</code> and the body <code>{'{"punches":[{"userId":"101","time":"2026-12-14 09:05"}]}'}</code> (at most 1000 per request). Times are the office's local time.</div>
         </div>
       </Card>
     </div>

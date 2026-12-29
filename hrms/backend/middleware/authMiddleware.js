@@ -44,6 +44,7 @@ async function protect(req, res, next) {
     const idleMin = await idleMinutes(), now = Date.now(), seen = session.lastSeenAt ? session.lastSeenAt.getTime() : session.createdAt.getTime();
     if (now - seen > idleMin * 60000) {
       await Session.updateOne({ _id: session._id, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: 'inactive' } });
+      await require('../services/push').forgetSession(session._id); // signed out: this device's push notifications stop (they come back after signing in)
       return res.status(401).json({ success: false, message: `You were signed out after ${idleMin} minutes of inactivity. Please log in again.` });
     }
     if (now - seen > 60000) await Session.updateOne({ _id: session._id }, { $set: { lastSeenAt: new Date(now) } });

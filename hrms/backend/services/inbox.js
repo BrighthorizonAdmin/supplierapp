@@ -5,13 +5,28 @@ const Notification = require('../models/Notification');
 const Employee = require('../models/Employee');
 const User = require('../models/User');
 const { approverOf } = require('./approver');
+const push = require('./push');
 
-async function toUsers(userIds, { icon = 'bell', text, link = '' }, { except } = {}) {
+/**
+ * The bell, plus a push to the person's devices (services/push.js), plus an email when msg.email names an event of services/mail/events.js. category is optional: without it the screen (link) decides.
+ * The same text for the same screen and person within a minute is one event: it is not repeated.
+ * Returns how many bell notifications were added.
+ */
+async function toUsers(userIds, { icon = 'bell', text, link = '', category, email } = {}, { except } = {}) {
   try {
     const ids = [...new Set((userIds || []).filter(Boolean).map(String))].filter(id => !except || id !== String(except));
     if (!ids.length || !text) return 0;
-    await Notification.insertMany(ids.map(user => ({ user, icon, text: String(text).slice(0, 300), link })), { ordered: false });
-    return ids.length;
+    const body = String(text).slice(0, 300), cat = push.categoryOf({ category, icon, link });
+    const recent = await Notification.find({ user: { $in: ids }, text: body, link, createdAt: { $gte: new Date(Date.now() - 60000) } }, 'user').lean();
+    const seen = new Set(recent.map(n => String(n.user))), fresh = ids.filter(id => !seen.has(id));
+    if (!fresh.length) return 0;
+    const bell = await push.wantsInApp(fresh, cat);
+    const docs = bell.length ? await Notification.insertMany(bell.map(user => ({ user, icon, text: body, link })), { ordered: false }) : [];
+    // the push goes out after the response; it never delays or fails the action
+    setImmediate(() => { push.sendToUsers(fresh, { text: body, link, icon, category: cat, notifByUser: new Map(docs.map(d => [String(d.user), d._id])) }); });
+    // email copy, only for the events listed in services/mail/events.js (msg.email); a failed email never affects the bell
+    if (email) setImmediate(() => { require('./mail').notifyUsers(fresh, { email, text: body, link }); });
+    return docs.length;
   } catch (e) { console.error('[inbox]', e.message); return 0; }
 }
 /** To the logins of these employees (employee _ids). */

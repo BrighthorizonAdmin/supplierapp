@@ -235,7 +235,7 @@ exports.editTimes = async (req, res) => {
   const rev = { at: new Date(), by, checkIn: cur && cur.checkIn, checkOut: cur && cur.checkOut, status: cur && cur.status, reason, ...(override ? { lockOverride: locked } : {}) };
   await Attendance.findOneAndUpdate({ employee: emp._id, date: b.date }, { $set: { checkIn: b.checkIn, checkOut: b.checkOut, breakMinutes: brk, workedMinutes: worked, earlyMinutes: shift && mins(shift.end) > mins(shift.start) ? Math.max(0, mins(shift.end) - mins(b.checkOut)) : 0, overBreakMinutes: SC.overBreak(shift, brk), status: SC.lateFor(shift, b.checkIn) ? 'Late' : 'Present', source: 'HR entry', ...(override ? { arrears: { open: true, at: new Date(), by, reason, lock: locked } } : {}) }, $push: { revisions: rev } }, { upsert: true });
   await S.audit(req, 'Attendance', `${override ? 'LOCKED DAY OVERRIDE: ' : ''}Changed ${emp.name}'s times for ${b.date}: ${cur && cur.checkIn ? `${cur.checkIn}–${cur.checkOut || '?'}` : 'no record'} → ${b.checkIn}–${b.checkOut} (${reason})${override ? ` · ${locked} · flagged for arrears` : ''}`, emp.employeeId);
-  await inbox.toEmployees([emp._id], { icon: 'clock', text: `Your attendance for ${b.date} was changed to ${b.checkIn}–${b.checkOut}: ${reason}`, link: 'hr-attendance' }, { except: req.user._id });
+  await inbox.toEmployees([emp._id], { email: 'att_changed', icon: 'clock', text: `Your attendance for ${b.date} was changed to ${b.checkIn}–${b.checkOut}: ${reason}`, link: 'hr-attendance' }, { except: req.user._id });
   ok(res, { message: override ? `Attendance updated for ${emp.name}. The day was locked, so it is flagged for an arrears adjustment in payroll.` : `Attendance updated for ${emp.name}`, arrears: override });
 };
 
@@ -313,7 +313,7 @@ exports.addOvertime = async (req, res) => {
   try { await Overtime.create({ otId, employee: emp._id, date: b.date, hours, reason, source, raisedBy: req.user._id, raisedByName: by }); }
   catch (e) { if (e.code === 11000) return T.fail(res, 409, 'There is already overtime for that day.'); throw e; }
   await S.audit(req, 'Attendance', `${source === 'Claim' ? 'Claimed' : `Recorded for ${emp.name}`} ${hours} h overtime on ${b.date}`, otId);
-  if (source === 'Claim') await inbox.toApprover(await Employee.findById(emp._id, 'reportingManager').lean(), { icon: 'timer', text: `${by} claimed ${hours} h overtime for ${b.date}`, link: 'hr-attendance' });
+  if (source === 'Claim') await inbox.toApprover(await Employee.findById(emp._id, 'reportingManager').lean(), { email: 'overtime_request', icon: 'timer', text: `${by} claimed ${hours} h overtime for ${b.date}`, link: 'hr-attendance' });
   else await inbox.toEmployees([emp._id], { icon: 'timer', text: `${by} recorded ${hours} h overtime for you on ${b.date}`, link: 'hr-attendance' });
   ok(res, { message: source === 'Claim' ? 'Overtime claim sent for approval' : `Overtime recorded for ${emp.name}`, id: otId }, 201);
 };
@@ -365,6 +365,6 @@ exports.setMode = async (req, res) => {
   if (!done) return T.fail(res, 409, 'This day was changed just now. Reload and try again.');
   const name = m => (m === 'Field' ? 'Field / Offsite' : m === 'Office' ? 'Office' : 'Not recorded');
   await S.audit(req, 'Attendance', `Changed ${emp.name}'s attendance type for ${b.date}: ${name(from)} → ${name(b.mode)}: ${reason}`, b.date);
-  await inbox.toEmployees([emp._id], { icon: 'map-pin', text: `Your attendance on ${b.date} was changed from ${name(from)} to ${name(b.mode)}: ${reason}`, link: 'hr-attendance' }, { except: req.user._id });
+  await inbox.toEmployees([emp._id], { email: 'att_changed', icon: 'map-pin', text: `Your attendance on ${b.date} was changed from ${name(from)} to ${name(b.mode)}: ${reason}`, link: 'hr-attendance' }, { except: req.user._id });
   ok(res, { message: `${emp.name}, ${b.date}: ${name(from)} → ${name(b.mode)}`, item: dayOut(done) });
 };

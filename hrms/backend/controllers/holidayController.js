@@ -52,7 +52,7 @@ async function recountLeave(req, dates, by) {
       $push: { history: { by, action: cancel ? `Cancelled: every day is now a holiday (was ${was} day(s))` : `Recounted after a holiday change: ${was} → ${days} day(s)` } },
     });
     if (l.status === 'Approved') await require('../services/leaveLedger').follow(l.employee, l.from.slice(0, 4));
-    await inbox.toEmployees([l.employee], { icon: 'calendar', text: cancel ? `Your ${l.type.toLowerCase()} (${span}) is cancelled: every day of it is now a holiday` : `Your ${l.type.toLowerCase()} (${span}) now counts ${days} day(s) instead of ${was}: the holiday list changed`, link: 'hr-leave' });
+    await inbox.toEmployees([l.employee], { email: 'leave_cancelled', icon: 'calendar', text: cancel ? `Your ${l.type.toLowerCase()} (${span}) is cancelled: every day of it is now a holiday` : `Your ${l.type.toLowerCase()} (${span}) now counts ${days} day(s) instead of ${was}: the holiday list changed`, link: 'hr-leave' });
     if (cancel) out.cancelled++; else out.recounted++;
   }
   if (out.recounted || out.cancelled || out.review.length) await S.audit(req, 'Leave', `Holiday change: ${out.recounted} leave request(s) recounted, ${out.cancelled} cancelled${out.review.length ? `; approved leave to review: ${out.review.join(', ')}` : ''}`.slice(0, 590), 'HOLIDAY-RECOUNT');
@@ -132,7 +132,7 @@ async function notifyHoliday(req, h) {
   const mail = new Map(users.map(u => [String(u._id), u.email]));
   const to = who.map(e => e.workEmail || mail.get(String(e.user))).filter(Boolean);
   const day = new Date(h.date + 'T00:00:00Z').toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const r = await sendNotice(to, `Holiday: ${h.name} on ${day}`, `${h.name} is a${h.type === 'Optional' ? 'n optional' : ''} holiday on ${day} for ${h.department === ALL_DEPTS ? 'all' : h.department} employees in ${h.offices && h.offices.length ? `the ${h.offices.join(', ')} office${h.offices.length > 1 ? 's' : ''}` : `${h.state} offices`}.${h.description ? '\n\n' + h.description : ''}${h.type === 'Optional' ? '\n\nApply for it as "Optional holiday" leave in Buvvas One.' : ''}`);
+  const r = await sendNotice(to, `Holiday: ${h.name} on ${day}`, `${h.name} is a${h.type === 'Optional' ? 'n optional' : ''} holiday on ${day} for ${h.department === ALL_DEPTS ? 'all' : h.department} employees in ${h.offices && h.offices.length ? `the ${h.offices.join(', ')} office${h.offices.length > 1 ? 's' : ''}` : `${h.state} offices`}.${h.description ? '\n\n' + h.description : ''}${h.type === 'Optional' ? '\n\nApply for it as "Optional holiday" leave in Buvvas One.' : ''}`, undefined, { event: 'holiday' });
   if (r.sent) await Holiday.updateOne({ _id: h._id }, { $set: { lastNotifiedAt: new Date() } });
   await S.audit(req, 'Holidays', `Reminder for ${h.name} (${h.state}): ${r.sent} emailed${r.skipped ? `, ${r.skipped} not emailed (${r.reason})` : ''}`, h.holidayId);
   return { ...r, recipients: to.length };
@@ -282,10 +282,15 @@ exports.updateOffice = async (req, res) => {
       require('../models/RecruitmentJob').updateMany({ location: rx }, { $set: { location: o.name } }),
       require('../models/Onboarding').updateMany({ location: rx }, { $set: { location: o.name } }),
       Holiday.updateMany({ offices: oldName }, { $set: { 'offices.$': o.name } }),
+      // HR-126 (29 Dec): biometric devices and announcements to this office follow the rename too
+      require('../models/BiometricDevice').updateMany({ office: rx }, { $set: { office: o.name } }),
+      require('../models/Announcement').updateMany({ audience: new RegExp('^Office: ' + T.esc(oldName) + '$', 'i') }, { $set: { audience: 'Office: ' + o.name } }),
     ]);
     await S.audit(req, 'Holidays', `Renamed office ${oldName} to ${o.name} (${emps.modifiedCount} employee record(s) moved with it)`, o.name, ['name']);
   }
   await SC.syncMasters();
-  await S.audit(req, 'Holidays', `Office ${o.name}: ${changed.includes('state') ? 'now in ' + o.state : ''}${changed.includes('active') ? (o.active ? ' reopened' : ' closed') : ''}`.trim(), o.name, changed);
+  // the audit names every change (city, address, location … not only state and open/closed)
+  const what = changed.filter(k => k !== 'name').map(k => k === 'state' ? `now in ${o.state}` : k === 'active' ? (o.active ? 'reopened' : 'closed') : k === 'lat' || k === 'lng' ? 'check-in location' : k === 'radius' ? `radius ${o.radius} m` : `${k} ${o[k] || '(cleared)'}`);
+  if (what.length) await S.audit(req, 'Holidays', `Office ${o.name}: ${[...new Set(what)].join(', ')}`, o.name, changed);
   ok(res, { message: `${o.name} updated` });
 };

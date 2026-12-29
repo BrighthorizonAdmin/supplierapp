@@ -45,7 +45,7 @@ async function send(to, iv, cand, job, method, opts = {}) {
     : `Interview round ${iv.round} for ${job.title}\nWhen: ${when} (${MINUTES} minutes)\nMode: ${iv.mode}\nCandidate: ${cand.name}${opts.interviewerName ? '\nInterviewer: ' + opts.interviewerName : ''}${opts.note ? '\n' + opts.note : ''}\n\nThe calendar invite is attached.`;
   const out = { sent: 0, skipped: 0, reason: '' };
   for (const addr of [...new Set((to || []).filter(Boolean))]) {
-    const r = await sendNotice([addr], subject, text, [{ filename: 'interview.ics', content: ics, contentType: `text/calendar; charset=utf-8; method=${method}` }]);
+    const r = await sendNotice([addr], subject, text, [{ filename: 'interview.ics', content: ics, contentType: `text/calendar; charset=utf-8; method=${method}` }], { event: 'interview_invite' });
     out.sent += r.sent; out.skipped += r.skipped; out.reason = r.reason || out.reason;
   }
   return out;

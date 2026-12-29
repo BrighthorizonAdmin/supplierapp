@@ -122,7 +122,7 @@ async function emailAudience(req, a) {
   const users = await User.find({ _id: { $in: emps.map(e => e.user).filter(Boolean) }, isActive: true }, 'email').lean();
   const mail = new Map(users.map(u => [String(u._id), u.email]));
   const to = emps.map(e => e.workEmail || mail.get(String(e.user))).filter(Boolean);
-  const r = await sendNotice(to, `${a.category}: ${a.title}`, `${a.body}\n\n— ${a.authorName}, Buvvas One`);
+  const r = await sendNotice(to, `${a.category}: ${a.title}`, `${a.body}\n\n— ${a.authorName}, Buvvas One`, undefined, { event: 'announcement', composedBy: { user: req.user && req.user._id, name: a.authorName || '' } });
   await S.audit(req, 'Announcements', `Emailed "${a.title}": ${r.sent} sent${r.skipped ? `, ${r.skipped} not sent (${r.reason})` : ''}`, a.annId);
   return r.sent ? ` ${r.sent} people emailed.` : to.length ? ` Nobody was emailed: ${r.reason}. Everyone in the audience sees it in the app.` : '';
 }

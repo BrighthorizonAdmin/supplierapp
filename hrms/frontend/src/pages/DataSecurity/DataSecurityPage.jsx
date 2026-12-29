@@ -39,7 +39,7 @@ function JobsCard() {
             <Button kind="s !h-8" icon="play" onClick={() => (j.name !== 'retention' || window.confirm(SURE)) && run(j.name)}>Run now</Button>
           </div>
           {j.name === 'retention' ? <div className="text-[11.5px] x-warn mt-1">Removes personal details of people who left more than the retention period ago (Retention setting). A copy of each record is kept on the server first. It cannot be undone in the app.</div> : null}
-          {j.name === 'backup' ? <div className="text-[11.5px] text-muted mt-1">Saved in the server's backup folder (never downloadable from the web). Only scheduled copies are removed; manual and pre-restore copies are kept.</div> : null}
+          {j.name === 'backup' ? <div className="text-[11.5px] text-muted mt-1">Saved in the server's backup folder (never downloadable from the web), and copied to the second backup folder when one is set. Only scheduled copies are removed; manual and pre-restore copies are kept.</div> : null}
           <div className="text-[11.5px] text-muted mt-1">{`Next: ${j.nextRunAt ? new Date(j.nextRunAt).toLocaleString() : '—'} · Last: ${j.lastRunAt ? `${new Date(j.lastRunAt).toLocaleString()} · ${j.lastStatus}${j.lastStatus === 'Failed' ? ' · ' + j.lastError : j.lastResult ? ' · ' + j.lastResult : ''}` : 'never'}`}</div>
         </li>))}</ul>}
     </Card>
@@ -51,7 +51,7 @@ function RestoreConfirmModal({ p, onDone }) {
   const onSubmit = d => submit(() => securityApi.restoreCommit(p.restoreId, String(d.confirm || '').trim())).then(async m => { await reload(); onDone(); return m; });
   const shown = p.collections.filter(c => c.inBackup || c.now);
   return (
-    <Modal title="Restore this backup?" sub={`Made ${fmtDY(String(p.backup.createdAt).slice(0, 10))} by ${p.backup.createdBy}. The current HR data is replaced; users, sessions and the audit log are not touched. A backup of the current data is saved on the server first.`} submit="Restore" danger onSubmit={onSubmit}>
+    <Modal title="Restore this backup?" sub={`Made ${fmtDY(String(p.backup.createdAt).slice(0, 10))} by ${p.backup.createdBy}. The current HR data is replaced; users, sessions and the audit log are not touched. A backup of the current data is saved on the server first.${p.allOrNothing ? '' : ' If the restore fails part-way, that data is put back automatically.'}`} submit="Restore" danger onSubmit={onSubmit}>
       <div className="max-h-56 overflow-y-auto scroll-thin divide-y divide-line mb-3">{shown.map(c => <KvRow key={c.collection} label={c.collection}>{`${c.now} now → ${c.inBackup}`}</KvRow>)}</div>
       <FieldGrid><Field name="confirm" label="Type RESTORE to confirm" req span ph="RESTORE" /></FieldGrid>
     </Modal>
@@ -69,8 +69,8 @@ function MfaModal({ s, onDone }) {
     return securityApi.mfaTestVerify(ch.challengeId, String(d.code || '').trim()).then(r => { setPassed(true); toast(r.message); return false; });
   };
   return (
-    <Modal title="Turn on two-step verification" sub="Everyone enters a 6-digit code from their email after the password. To avoid locking people out, it can be turned on only after a test code reaches you and is checked." submit={passed ? 'Turn on now' : 'Check the code'} onSubmit={onSubmit}>
-      {!s.mfa.emailConfigured ? <p className="text-[12.5px] x-bad">Email (SMTP) is not configured on the server, so codes cannot be delivered. Two-step verification stays off until SMTP_HOST and MAIL_FROM are set.</p> : <>
+    <Modal title="Turn on two-step verification" sub="A 6-digit code from email is asked after the password: from everyone at first, then you can choose the roles. To avoid locking people out, it can be turned on only after a test code reaches you and is checked." submit={passed ? 'Turn on now' : 'Check the code'} onSubmit={onSubmit}>
+      {!s.mfa.emailConfigured ? <p className="text-[12.5px] x-bad">Codes go from the official HR mailbox, which is not set up on the server yet, so they cannot be delivered. Two-step verification stays off until Microsoft 365 (or SMTP from the official address) is configured.</p> : <>
         <p className="text-[12.5px] mb-3">1. <button type="button" className="text-acc hover:underline" disabled={busy} onClick={send}>{ch ? 'Send another test code' : 'Send me a test code'}</button>{ch ? <span className="text-muted"> · sent to {ch.destination}</span> : null}</p>
         {passed ? <p className="text-[12.5px] x-good">2. Test passed. Turn it on within 15 minutes.</p> : <FieldGrid><Field name="code" label="2. The code from the email" span ph="6 digits" /></FieldGrid>}
       </>}
@@ -119,14 +119,15 @@ export default function DataSecurityPage() {
           <p className="text-[12.5px] text-muted">A full copy of the HR data as JSON (encrypted fields stay encrypted; no passwords, sessions or sign-in codes). Keep it somewhere safe: it contains personal and salary data.</p>
           <div className="flex flex-wrap gap-2 mt-3"><Button kind="p" icon="download" onClick={backup}>Download backup</Button><label className="btn btn-s cursor-pointer"><Icon name="upload" />Restore from backup<input type="file" accept=".json,application/json" className="sr-only" onChange={pick('json', onRestoreFile)} /></label></div>
           <p className="text-[11.5px] text-muted mt-3">{`Last backup: ${s.lastBackupAt ? `${fmtDY(String(s.lastBackupAt).slice(0, 10))} by ${s.lastBackupBy}` : 'never'} · a restore saves a backup of the current data on the server first`}</p>
+          {s.backupCopy ? <p className="text-[11.5px] text-muted mt-1">Nightly and pre-restore backups are also copied to a second backup folder, off this server.</p> : <p className="text-[11.5px] x-warn mt-1">No second backup folder is set: nightly backups are kept only on this server. Ask whoever runs the server to set BACKUP_COPY_DIR.</p>}
         </Card> : null}
         <Card title="Import employees (CSV)" sub={'Columns: ' + IMP_COLS.join(', ')}>
           <div className="flex flex-wrap gap-2 mb-3"><label className="btn btn-s cursor-pointer"><Icon name="file-up" />Choose CSV<input type="file" accept=".csv,text/csv" className="sr-only" onChange={pick('csv', onImpFile)} /></label><Button icon="download" onClick={impTemplate}>Template</Button></div>
-          {!res ? <p className="text-[12.5px] text-muted">Choose a CSV file. The server checks every row with the same rules as Add employee before anything is saved.</p>
+          {!res ? <p className="text-[12.5px] text-muted">Choose a CSV file. The server checks every row with the same rules as Add employee before anything is saved. People still within their probation period (6 months; interns none) come in on Probation, the rest Active. No logins are created.</p>
             : res.error ? <div className="rounded-[10px] t-bad p-3 text-[12.5px]">{res.error}</div>
             : <>
               <div className="text-[12.5px] mb-2"><b className="font-semibold">{imp.file}</b>{` · ${okN} ready, ${res.withProblems} with problems`}</div>
-              <Table cols={['Row', 'Name', 'Department', 'Location', 'Check']}>{res.rows.map(r => <tr key={r.row}><Td className="num text-muted">{r.row}</Td><Td>{r.d.name || '—'}</Td><Td>{r.d.dep}</Td><Td>{r.d.loc}</Td><Td>{r.err.length ? <span className="x-bad text-[11.5px]">{r.err.join('; ')}</span> : <Pill tone="good">Ready</Pill>}</Td></tr>)}</Table>
+              <Table cols={['Row', 'Name', 'Department', 'Location', 'Status', 'Check']}>{res.rows.map(r => <tr key={r.row}><Td className="num text-muted">{r.row}</Td><Td>{r.d.name || '—'}</Td><Td>{r.d.dep}</Td><Td>{r.d.loc}</Td><Td className="text-[11.5px]">{r.d.st || '—'}</Td><Td>{r.err.length ? <span className="x-bad text-[11.5px]">{r.err.join('; ')}</span> : <Pill tone="good">Ready</Pill>}</Td></tr>)}</Table>
               <div className="flex gap-2 mt-3">{okN ? <Button kind="p" icon="upload" onClick={impRun}>{`Import ${okN} employees`}</Button> : null}<Button icon="x" onClick={() => setImp(null)}>Clear</Button></div>
             </>}
         </Card>
@@ -148,7 +149,7 @@ export default function DataSecurityPage() {
         </Card>
         <div className="flex flex-col gap-3">
           <Card title="Sign-in and data settings">
-            <label className="flex items-start gap-3 text-[12.5px]"><input type="checkbox" className="w-4 h-4 mt-0.5 accent-[rgb(var(--acc))]" checked={!!s.mfa.enabled} onChange={ev => mfaToggle(ev.target.checked)} /><span><b className="font-semibold">Two-step verification</b><span className="block text-muted text-[11.5px]">A 6-digit code from email is required after the password at sign-in.{s.mfa.emailConfigured ? '' : ' Email is not configured on the server, so it cannot be turned on.'}{s.mfa.emergencyOff ? ' The emergency switch SECURITY_MFA_OFF is set on the server: codes are not asked.' : ''}</span></span></label>
+            <label className="flex items-start gap-3 text-[12.5px]"><input type="checkbox" className="w-4 h-4 mt-0.5 accent-[rgb(var(--acc))]" checked={!!s.mfa.enabled} onChange={ev => mfaToggle(ev.target.checked)} /><span><b className="font-semibold">Two-step verification</b><span className="block text-muted text-[11.5px]">A 6-digit code from email is required after the password at sign-in.{s.mfa.emailConfigured ? '' : ' The official HR mailbox is not set up on the server yet, so it cannot be turned on.'}{s.mfa.emergencyOff ? ' The emergency switch SECURITY_MFA_OFF is set on the server: codes are not asked.' : ''}</span></span></label>
             {s.mfa.enabled && s.mfa.roles ? <div className="mt-2 ml-7 text-[12px]" data-mfa-roles=""><span className="block text-muted mb-1">Ask for the code from</span><div className="flex flex-wrap gap-3">{[['ADMIN', 'Admin'], ['HR', 'HR'], ['MANAGER', 'Managers'], ['EMPLOYEE', 'Employees']].map(([r, l]) => <label key={r} className="inline-flex items-center gap-1.5"><input type="checkbox" aria-label={`Two-step for ${l}`} checked={s.mfa.roles.includes(r)} onChange={ev => save({ mfaRoles: ev.target.checked ? [...s.mfa.roles, r] : s.mfa.roles.filter(x => x !== r) })} />{l}</label>)}</div></div> : null}
             <div className="grid grid-cols-2 gap-3 mt-4">
               <label className="text-[12px]"><span className="block font-medium mb-1">Keep exited employee records</span><select className="field !h-8 text-[12.5px]" value={+s.retentionYears} onChange={ev => save({ retentionYears: +ev.target.value })}>{[3, 5, 7, 8, 10].map(y => <option key={y} value={y}>{`${y} years`}</option>)}</select></label>

@@ -148,7 +148,7 @@ exports.checklist = async (req, res) => {
 /** HR-042: tells the reporting manager (and, when `toEmployee` is given, the person) about an exit. */
 async function tellExit(emp, toManager, toEmployee) {
   if (emp.reportingManager) await inbox.toEmployees([emp.reportingManager], { icon: 'door-open', text: toManager, link: 'hr-employees?tab=resigned' });
-  if (toEmployee) await inbox.toEmployees([emp._id], { icon: 'door-open', text: toEmployee, link: 'hr-exit' });
+  if (toEmployee) await inbox.toEmployees([emp._id], { email: 'exit_update', icon: 'door-open', text: toEmployee, link: 'hr-exit' });
 }
 
 exports.action = async (req, res) => {
@@ -215,7 +215,7 @@ exports.changeLwd = async (req, res) => {
   await x.save();
   await S.addHistory(req, emp, 'Exit', `Last working day changed from ${was} to ${lwd}. ${reason}`, S.localToday());
   await S.audit(req, 'Exit', `${emp.name}: last working day ${was} → ${lwd}${restored ? ' (login enabled again)' : ''}`, x.exitId);
-  await inbox.toEmployees([emp._id], { icon: 'door-open', text: `Your last working day is now ${lwd}`, link: 'hr-exit' });
+  await inbox.toEmployees([emp._id], { email: 'lwd_changed', icon: 'door-open', text: `Your last working day is now ${lwd}`, link: 'hr-exit' });
   return res.json({ success: true, message: `Last working day is now ${lwd}${restored ? '. Login enabled again.' : ''}`, exit: exitRow(x, emp) });
 };
 
@@ -239,8 +239,8 @@ exports.resign = async (req, res) => {
   const x = await EmployeeExit.create({ exitId, employee: me._id, type: 'Resignation', resignationDate: today, lastWorkingDay: b.lwd, reason: reason + (details ? ': ' + details : ''), status: 'Pending approval',
     checklist: CHECKLIST.map(t => ({ t, done: false })), hist: [`${stamp()} · Resignation submitted by ${by}, last day ${b.lwd}${short ? ` (shorter than the ${notice}-day notice)` : ''}`], createdBy: req.user._id });
   await S.audit(req, 'Exit', `Resignation submitted, last day ${b.lwd}`, exitId);
-  await inbox.toRoles(['HR'], { icon: 'door-open', text: `${me.name} resigned; proposed last day ${b.lwd}`, link: 'hr-exit' });
-  if (me.reportingManager) await inbox.toEmployees([me.reportingManager], { icon: 'door-open', text: `${me.name} resigned; proposed last day ${b.lwd}`, link: 'hr-exit' });
+  await inbox.toRoles(['HR'], { email: 'resignation', icon: 'door-open', text: `${me.name} resigned; proposed last day ${b.lwd}`, link: 'hr-exit' });
+  if (me.reportingManager) await inbox.toEmployees([me.reportingManager], { email: 'resignation', icon: 'door-open', text: `${me.name} resigned; proposed last day ${b.lwd}`, link: 'hr-exit' });
   return res.status(201).json({ success: true, message: `Resignation sent to HR${me.reportingManager ? ' and your manager' : ''}${short ? `. Your notice period is ${notice} days; an earlier last day needs approval.` : ''}`, exit: exitRow(x, me) });
 };
 
@@ -252,7 +252,7 @@ exports.withdrawMine = async (req, res) => {
   if (x.status !== 'Pending approval') return res.status(409).json({ success: false, message: 'It is already approved. Ask HR to withdraw it.' });
   x.status = 'Withdrawn'; x.hist.push(`${stamp()} · Withdrawn by ${emp.name}`); await x.save();
   await S.audit(req, 'Exit', `${emp.name} withdrew their resignation`, x.exitId);
-  await inbox.toRoles(['HR'], { icon: 'door-open', text: `${emp.name} withdrew their resignation`, link: 'hr-exit' });
+  await inbox.toRoles(['HR'], { email: 'resignation_withdrawn', icon: 'door-open', text: `${emp.name} withdrew their resignation`, link: 'hr-exit' });
   return res.json({ success: true, message: 'Resignation withdrawn', exit: exitRow(x, emp) });
 };
 

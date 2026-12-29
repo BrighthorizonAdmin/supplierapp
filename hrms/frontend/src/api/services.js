@@ -104,6 +104,8 @@ export const auditApi = {
   list: query => api.get('/audit-logs', query),
   // HR-133: CSV of every entry matching the filters (up to 50,000); the export is itself logged
   exportCsv: query => request('GET', '/audit-logs/export', undefined, { raw: true, query }),
+  // HR-133: records an export made in the browser (utils/exportLog.js)
+  exportEvent: body => api.post('/audit-logs/export-event', body),
 };
 
 /* /api/manager (MANAGER: reporting tree; ADMIN and HR: everyone) */
@@ -474,11 +476,32 @@ export const accessApi = {
   removeDevice: (id, deviceId) => api.del(`/access/users/${enc(id)}/devices/${enc(deviceId)}`),   // { screensOff: [], loginHours: { days: [], from, to } | null, devices: { trustedOnly } }
 };
 
+/* /api/mail – your Outlook account, written emails, email settings and log (backend/controllers/mailController.js) */
+export const mailApi = {
+  status: () => api.get('/mail/status'),
+  connectUrl: () => api.get('/mail/oauth/start'),
+  disconnect: () => api.del('/mail/account'),
+  recipients: () => api.get('/mail/recipients'),
+  send: body => api.post('/mail/send', body),
+  logs: query => api.get('/mail/logs', query),
+  prefs: () => api.get('/mail/prefs'),
+  setPrefs: categories => api.put('/mail/prefs', { categories }),
+};
+
 /* /api/notifications – your own */
 export const notificationsApi = {
   list: () => api.get('/notifications'),
   read: ids => api.post('/notifications/read', ids === 'all' ? { all: true } : { ids }),
   remind: (kind, ref) => api.post('/notifications/remind', { kind, ref }), // Admin, HR, Manager; the server works out who has to act
+  // push devices and preferences of the signed-in login (backend/controllers/pushController.js)
+  pushConfig: () => api.get('/notifications/push/config'),
+  pushSubscribe: subscription => api.post('/notifications/push/subscribe', { subscription }),
+  pushDevices: () => api.get('/notifications/push/devices'),
+  pushRemoveDevice: id => api.del('/notifications/push/devices/' + enc(id)),
+  pushUnsubscribe: endpointHash => api.post('/notifications/push/unsubscribe', { endpointHash }),
+  pushTest: () => api.post('/notifications/push/test', {}),
+  prefs: () => api.get('/notifications/prefs'),
+  setPrefs: body => api.put('/notifications/prefs', body),
   remindPreview: items => api.post('/notifications/remind/preview', { items }), // sends nothing: how many others each reminder would reach
 };
 

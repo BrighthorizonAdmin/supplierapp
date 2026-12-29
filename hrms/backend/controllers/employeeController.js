@@ -799,12 +799,33 @@ exports.auditLogs = async (req, res) => {
 };
 
 /** GET /api/audit-logs/export (same filters, Admin) – CSV of up to 50,000 entries; the export itself is logged. */
+/** HR-133: files made in the browser from data already on screen (TDS summary, payroll journal, timesheets, attendance).
+ *  POST /api/audit-logs/export-event { kind, period?, rows } – the page records the export before saving the file.
+ *  The wording comes from this list, never from the page; a role that cannot see that data is refused. */
+const EXPORT_KINDS = {
+  tds: { roles: ['HR', 'ADMIN'], area: 'Tax', text: (p, n) => `Exported the TDS summary${p ? ` for ${p}` : ''} (${n} employee${n === 1 ? '' : 's'})` },
+  'payroll-journal': { roles: ['HR', 'ADMIN'], area: 'Payroll', text: p => `Downloaded the payroll journal${p ? ` for ${p}` : ''}` },
+  timesheets: { roles: ['HR', 'ADMIN', 'MANAGER'], area: 'Export', text: (p, n) => `Exported timesheets${p ? ` ${p}` : ''} (${n} entr${n === 1 ? 'y' : 'ies'})` },
+  attendance: { roles: ['HR', 'ADMIN', 'MANAGER'], area: 'Export', text: (p, n) => `Exported the attendance report (${n} row${n === 1 ? '' : 's'})` },
+};
+exports.exportEvent = async (req, res) => {
+  const b = req.body || {}, k = EXPORT_KINDS[String(b.kind || '')];
+  if (!k) return S.sendErrors(res, [['kind', 'Unknown export']]);
+  if (!k.roles.includes(req.role)) return forbid(res, 'Your role cannot export this.');
+  const n = Number(b.rows), p = typeof b.period === 'string' ? b.period.trim() : '';
+  if (!Number.isInteger(n) || n < 0 || n > 1000000) return S.sendErrors(res, [['rows', 'Number of rows']]);
+  if (p && !/^[0-9A-Za-z\- ]{1,30}$/.test(p)) return S.sendErrors(res, [['period', 'Period like 2026-12 or 2025-26']]);
+  await S.audit(req, k.area, k.text(p, n), 'EXPORT');
+  return ok(res, { message: 'Recorded' });
+};
 exports.auditExport = async (req, res) => {
   const AuditLog = require('../models/AuditLog');
   const { filter, desc } = auditFilter(req.query);
-  const logs = await AuditLog.find(filter).sort({ createdAt: -1 }).limit(50000).lean();
+  const MAX = 50000, [logs, total] = await Promise.all([AuditLog.find(filter).sort({ createdAt: -1 }).limit(MAX).lean(), AuditLog.countDocuments(filter)]);
   const cell = v => { let s = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
   const rows = [['Time (UTC)', 'Who', 'Role', 'Area', 'Action', 'Target', 'Fields', 'IP'], ...logs.map(l => [new Date(l.createdAt).toISOString(), l.actorName || '', l.actorRole || '', l.area, l.action, l.target || '', (l.fields || []).join(' '), l.ip || ''])];
-  await S.audit(req, 'Export', `Exported the audit log (${logs.length} entries; ${desc})`, 'AUDIT');
-  res.set({ 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audit-log-${new Date().toISOString().slice(0, 10)}.csv"`, 'X-Content-Type-Options': 'nosniff' }).send('\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n'));
+  // HR-133: never cut short silently – the newest 50,000 only, and the page and the log say so
+  const cut = total > logs.length;
+  await S.audit(req, 'Export', `Exported the audit log (${cut ? `newest ${logs.length} of ${total}` : logs.length} entries; ${desc})`, 'AUDIT');
+  res.set({ 'X-Export-Rows': String(logs.length), 'X-Export-Total': String(total), 'Access-Control-Expose-Headers': 'X-Export-Rows, X-Export-Total', 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="audit-log-${new Date().toISOString().slice(0, 10)}.csv"`, 'X-Content-Type-Options': 'nosniff' }).send('\ufeff' + rows.map(r => r.map(cell).join(',')).join('\r\n'));
 };

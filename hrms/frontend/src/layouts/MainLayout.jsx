@@ -6,6 +6,28 @@ import { useStore, getDB } from '../store/store.js';
 import { signOut } from '../store/session.js';
 import { loadNotifications } from '../store/sync.js';
 import Icon from '../components/common/Icon.jsx';
+import { restorePush } from '../utils/push.js';
+import { navigate } from '../utils/nav.js';
+import { toast } from '../utils/ui.js';
+
+// Microsoft sends the browser back to /#/hr-me?mail=<result> after connecting an Outlook account (backend mailController.oauthCallback)
+const MAIL_RESULT = { connected: 'Your Outlook account is connected. Emails you write go from it.', cancelled: 'Outlook was not connected: the Microsoft sign-in was cancelled.', not_yours: 'Outlook was not connected: only your own work account (your HRMS login email) can be connected.', wrong_org: 'Outlook was not connected: that account belongs to another organisation.', expired: 'Outlook was not connected: the sign-in took too long. Try again.', refused: 'Outlook was not connected: Microsoft refused the sign-in.', failed: 'Outlook was not connected: Microsoft could not be reached. Try again.' };
+
+// Push notifications: reconnect this device after signing in (only if the person turned them on here and the browser allows it),
+// open the right screen when a notification is tapped, and refresh the bell when one arrives while the app is open.
+function usePush(uid) {
+  useEffect(() => { if (uid) restorePush(uid); }, [uid]);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return undefined;
+    const on = e => {
+      const d = e.data || {};
+      if (d.type === 'bv-open' && typeof d.url === 'string') { const h = new URL(d.url).hash.replace(/^#/, ''); if (h.startsWith('/')) navigate(h); loadNotifications().catch(() => {}); }
+      if (d.type === 'bv-push') loadNotifications().catch(() => {});
+    };
+    navigator.serviceWorker.addEventListener('message', on);
+    return () => navigator.serviceWorker.removeEventListener('message', on);
+  }, []);
+}
 
 // Sign out after the inactivity time set under Users & access (checked every 30 s, like the original)
 let ticks = 0, lastAct = Date.now();
@@ -26,13 +48,15 @@ function useIdleSignOut() {
 
 // Sidebar + top bar + scrolling page area, same structure as shell() in the original.
 export default function MainLayout() {
-  const { role, loading } = useStore();
+  const { role, loading, auth } = useStore();
   const loc = useLocation();
   const m = useMatches().filter(x => x.handle).pop();
   const route = (m && m.handle.nav) || loc.pathname.split('/')[1];
   const title = m && m.handle.title;
   const [menuOpen, setMenuOpen] = useState(false);
   useIdleSignOut();
+  usePush(auth.user && auth.user.id);
+  useEffect(() => { const r = new URLSearchParams(loc.search).get('mail'); if (r && MAIL_RESULT[r]) { toast(MAIL_RESULT[r]); navigate(loc.pathname, { replace: true }); } }, [loc.search]);
   useEffect(() => { setMenuOpen(false); document.body.dataset.mod = 'hr'; }, [loc.pathname]);
   useEffect(() => { const main = document.querySelector('main.overflow-y-auto'); if (main) main.scrollTop = 0; }, [loc.pathname]);
   return (

@@ -12,6 +12,7 @@ import Modal, { FieldGrid } from '../../components/common/Modal.jsx';
 import Field from '../../components/common/Field.jsx';
 import { submit } from '../../utils/act.js';
 import { downloadCSV } from '../../utils/csv.js';
+import { recordExport } from '../../utils/exportLog.js';
 import { saveResponse } from '../../utils/docs.js';
 import { taxApi } from '../../api/services.js';
 import { errorText, serverPending, PENDING_TEXT } from '../../api/client.js';
@@ -176,7 +177,7 @@ function TeamTax() {
     if (st.pending) return toast(PENDING_TEXT);
     taxApi.setWindow({ open, ...(opens ? { opensOn: opens } : {}), closesOn: closes, ...(proofOpens || proofCloses ? { proofOpensOn: proofOpens, proofClosesOn: proofCloses } : {}) }).then(r => { toast(r.message || (open ? 'Declarations opened' : 'Declarations locked')); setSt(s => ({ ...s, server: { ...s.server, window: r.window || { open, closesOn: closes } } })); }).catch(err => toast(errorText(err)));
   };
-  const exportIt = () => { downloadCSV(`tds-${FY.label}.csv`, [['Employee ID', 'Employee', 'Department', 'Yearly gross', 'Regime', 'Declared', 'Taxable', 'Tax a year', 'TDS a month', 'Proofs'], ...list.map(r => [r.id, r.name, r.dep, r.gross, r.regime === 'new' ? 'New' : 'Old', r.declared, r.taxable, r.tax, r.monthly, r.proofs])]); toast(`Downloaded tds-${FY.label}.csv`); };
+  const exportIt = () => recordExport('tds', FY.label, list.length).then(() => { downloadCSV(`tds-${FY.label}.csv`, [['Employee ID', 'Employee', 'Department', 'Yearly gross', 'Regime', 'Declared', 'Taxable', 'Tax a year', 'TDS a month', 'Proofs'], ...list.map(r => [r.id, r.name, r.dep, r.gross, r.regime === 'new' ? 'New' : 'Old', r.declared, r.taxable, r.tax, r.monthly, r.proofs])]); toast(`Downloaded tds-${FY.label}.csv`); }).catch(err => toast(errorText(err)));
   const win = srv.window;
 
   return (

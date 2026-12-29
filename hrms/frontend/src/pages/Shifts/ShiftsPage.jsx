@@ -3,7 +3,7 @@ import { useStore, getUser } from '../../store/store.js';
 import { isHR } from '../../utils/hr.js';
 import { PAL, TODAY, MON, ST_TONE } from '../../data/constants.js';
 import { addDays, dowOf, fmt12, fmtD } from '../../utils/format.js';
-import { openModal, useUiKey } from '../../utils/ui.js';
+import { openModal, useUiKey, tapTip } from '../../utils/ui.js';
 import { monthDays } from '../../utils/attendance.js';
 import { shiftsApi } from '../../api/services.js';
 import { errorText } from '../../api/client.js';
@@ -88,11 +88,11 @@ export default function ShiftsPage() {
           </Table> : <EmptyRow>{q ? 'Nobody matches the search.' : 'Nobody to show.'}</EmptyRow>)}
         </Card>
       ) : (
-        <Card title={`Monthly roster · ${monName(mo)}`} sub="Hover a day to see the shift, leave or holiday" action={period} flush>
+        <Card title={`Monthly roster · ${monName(mo)}`} sub="Hover over a day (tap on a phone) to see the shift, leave or holiday" action={period} flush>
           {body || <div className="overflow-x-auto scroll-thin px-4 pb-2"><table className="text-[11.5px]">
             <thead><tr><th className="sticky left-0 bg-surface text-left pr-4 pb-2 font-semibold text-muted min-w-[150px]">Employee</th>{days.map(iso => <th key={iso} className={`pb-2 font-semibold ${iso === TODAY ? 'text-acc' : 'text-muted'}`}><div className="text-[10px]">{dowOf(iso)[0]}</div><div className="num">{+iso.slice(8)}</div></th>)}</tr></thead>
             <tbody>{rows.map(e => <tr key={e.employeeId}><td className="sticky left-0 bg-surface pr-4 py-0.5"><div className="flex items-center gap-2"><Avatar name={e.name} className="w-6 h-6 text-[9px]" /><span className="font-semibold whitespace-nowrap">{e.name}</span></div></td>
-              {e.days.map(d => { const s = sh(d.shiftId); const [bg, txt, title] = d.kind === 'hol' ? ['rgb(var(--vio) / .16)', 'H', d.label] : d.kind === 'off' ? ['rgb(var(--ink) / .04)', '', d.label] : d.kind === 'leave' ? ['rgb(var(--warn) / .2)', 'L', d.label] : [`rgb(${PAL[s.color] || PAL.blue} / .2)`, s.name[0], `${s.name} ${s.start}–${s.end}`]; return <td key={d.date} className="p-[2px]"><span className={`w-6 h-6 rounded-[5px] grid place-items-center text-[9.5px] font-bold ${d.date === TODAY ? 'ring-2 ring-acc' : ''}`} style={{ background: bg }} title={title}>{txt}</span></td>; })}</tr>)}</tbody>
+              {e.days.map(d => { const s = sh(d.shiftId); const [bg, txt, title] = d.kind === 'hol' ? ['rgb(var(--vio) / .16)', 'H', d.label] : d.kind === 'off' ? ['rgb(var(--ink) / .04)', '', d.label] : d.kind === 'leave' ? ['rgb(var(--warn) / .2)', 'L', d.label] : [`rgb(${PAL[s.color] || PAL.blue} / .2)`, s.name[0], `${s.name} ${s.start}–${s.end}`]; return <td key={d.date} className="p-[2px]"><span className={`w-6 h-6 rounded-[5px] grid place-items-center text-[9.5px] font-bold ${d.date === TODAY ? 'ring-2 ring-acc' : ''}`} style={{ background: bg }} title={title} onClick={tapTip(title && `${e.name}, ${fmtD(d.date)}: ${title}`)}>{txt}</span></td>; })}</tr>)}</tbody>
           </table></div>}
           <div className="flex flex-wrap gap-3 px-4 pb-4 pt-1 text-[11.5px] text-muted">
             {db.shifts.map(s => <span key={s.id} className="flex items-center gap-1.5"><span className="w-5 h-5 rounded grid place-items-center text-[9.5px] font-bold" style={{ background: `rgb(${PAL[s.color] || PAL.blue} / .2)` }}>{s.name[0]}</span>{s.name}</span>)}

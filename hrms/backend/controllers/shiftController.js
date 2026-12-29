@@ -355,7 +355,7 @@ exports.approveRequest = async (req, res) => {
   }).catch(e => { if (e.status === 409) return T.fail(res, 409, e.message); throw e; });
   if (res.headersSent) return;
   await S.audit(req, 'Shifts', `Approved shift change ${r.requestId}: ${emp.name} to ${shift.name} from ${r.from}`, r.requestId);
-  await inbox.toEmployees([emp._id], { icon: 'calendar-clock', text: `Your shift changes to ${shift.name} from ${r.from}`, link: 'hr-shifts' });
+  await inbox.toEmployees([emp._id], { email: 'shift_decided', icon: 'calendar-clock', text: `Your shift changes to ${shift.name} from ${r.from}`, link: 'hr-shifts' });
   ok(res, { message: `${emp.name} moves to ${shift.name} from ${r.from}` });
 };
 
@@ -370,7 +370,7 @@ exports.rejectRequest = async (req, res) => {
   const done = await ShiftChangeRequest.findOneAndUpdate({ _id: r._id, status: 'Pending' }, { $set: { status: 'Rejected', decision: { by: req.user._id, byName: by, at: new Date(), comment: reason } }, $push: { history: { by, action: 'Rejected: ' + reason } } }, { new: true });
   if (!done) return T.fail(res, 409, `This request is already ${r.status.toLowerCase()}.`);
   await S.audit(req, 'Shifts', `Rejected shift change ${r.requestId}: ${reason}`, r.requestId);
-  await inbox.toEmployees([r.employee], { icon: 'calendar-clock', text: `Your shift change request was rejected: ${reason}`, link: 'hr-shifts' });
+  await inbox.toEmployees([r.employee], { email: 'shift_decided', icon: 'calendar-clock', text: `Your shift change request was rejected: ${reason}`, link: 'hr-shifts' });
   ok(res, { message: 'Shift change rejected' });
 };
 

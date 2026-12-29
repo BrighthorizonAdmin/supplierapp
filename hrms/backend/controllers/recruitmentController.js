@@ -20,7 +20,7 @@ const T = require('../services/teamScope');
 const S = require('../services/employeeService');
 const inbox = require('../services/inbox');
 const { isHR, selfEmployee } = require('../services/employeeAccess');
-const { saveUpload, sendStored, detectType } = require('../services/fileStore');
+const { saveUpload, sendStored, detectType, storedExists } = require('../services/fileStore');
 const { withTransaction } = require('../services/txn');
 const { STAGES, SOURCES, MODES, CHANNELS, CHECKLIST } = require('../config/recruitment');
 const Onboarding = require('../models/Onboarding');
@@ -229,7 +229,7 @@ exports.updateJob = async (req, res) => {
   if (changed.length) await S.audit(req, 'Recruitment', `Edited opening ${j.title}`, j.jobId, changed);
   if (more) {
     await S.audit(req, 'Recruitment', `Asked to raise ${j.title} from ${more.from} to ${more.to} openings: ${more.reason}`, j.jobId);
-    await inbox.toRoles(['ADMIN'], { icon: 'briefcase', text: `${by} asks to raise ${j.title} from ${more.from} to ${more.to} openings`, link: 'hr-recruit' }, { except: req.user._id });
+    await inbox.toRoles(['ADMIN'], { email: 'requisition_request', icon: 'briefcase', text: `${by} asks to raise ${j.title} from ${more.from} to ${more.to} openings`, link: 'hr-recruit' }, { except: req.user._id });
   }
   ok(res, { message: more ? `${j.title}: the increase to ${more.to} openings is waiting for Admin${changed.length ? '; other changes saved' : ''}` : `${j.title} updated` });
 };
@@ -246,7 +246,7 @@ exports.decideOpenings = async (req, res) => {
   const done = await RecruitmentJob.findOneAndUpdate({ _id: j._id, 'openingsChange.to': ch.to }, { ...(decision === 'approve' ? { $set: { openings: ch.to } } : {}), $unset: { openingsChange: 1 }, $push: { openingsHistory: entry } }, { new: true });
   if (!done) return T.fail(res, 409, 'This was decided just now.');
   await S.audit(req, 'Recruitment', `${entry.outcome} raising ${j.title} from ${ch.from} to ${ch.to} openings${entry.selfApproved ? ' – self-approved' : ''}${note ? `: ${note}` : ''}`, j.jobId);
-  if (ch.requestedBy) await inbox.toUsers([ch.requestedBy], { icon: 'briefcase', text: `Raising ${j.title} to ${ch.to} openings was ${entry.outcome.toLowerCase()}${note ? `: ${note}` : ''}`, link: 'hr-recruit' }, { except: req.user._id });
+  if (ch.requestedBy) await inbox.toUsers([ch.requestedBy], { email: 'requisition_decided', icon: 'briefcase', text: `Raising ${j.title} to ${ch.to} openings was ${entry.outcome.toLowerCase()}${note ? `: ${note}` : ''}`, link: 'hr-recruit' }, { except: req.user._id });
   ok(res, { message: `${j.title}: ${decision === 'approve' ? `${ch.to} openings` : `stays at ${ch.from} openings`}` });
 };
 
@@ -267,7 +267,7 @@ exports.createRequisition = async (req, res) => {
   const x = await ctx(req), by = await S.actorName(req), jobId = 'J' + (await Counter.next('job', 100));
   await RecruitmentJob.create({ jobId, ...v, status: 'Pending approval', requisition: { raisedBy: req.user._id, raisedByEmployee: x.me ? x.me._id : undefined, raisedByName: by, kind, justification: just, ...(replaces ? { replaces } : {}) }, createdBy: req.user._id });
   await S.audit(req, 'Recruitment', `Raised requisition ${v.title} (${v.employmentType}, ${v.openings}, ${kind}${replaces ? ` for ${replaces.name}` : ''}, band ${v.band})`, jobId);
-  await inbox.toRoles(['ADMIN'], { icon: 'briefcase', text: `Requisition to approve: ${v.title} (${v.openings}) from ${by}`, link: 'hr-recruit' }, { except: req.user._id });
+  await inbox.toRoles(['ADMIN'], { email: 'requisition_request', icon: 'briefcase', text: `Requisition to approve: ${v.title} (${v.openings}) from ${by}`, link: 'hr-recruit' }, { except: req.user._id });
   ok(res, { message: 'Requisition sent to Admin for approval', id: jobId }, 201);
 };
 
@@ -280,7 +280,7 @@ exports.approveRequisition = async (req, res) => {
   const done = await RecruitmentJob.findOneAndUpdate({ _id: j._id, status: 'Pending approval' }, { $set: { status: 'Open', postedOn: T.today(), 'post.published': false, 'post.channels': [], 'requisition.decision': { by: req.user._id, byName: by, at: new Date(), outcome: 'Approved', selfApproved: self } } }, { new: true });
   if (!done) return T.fail(res, 409, `This requisition is already ${j.status.toLowerCase()}.`);
   await S.audit(req, 'Recruitment', `Approved requisition ${j.title} (${j.openings})${self ? ' – self-approved (raised by the same Admin)' : ''}`, j.jobId);
-  await inbox.toUsers([j.requisition && j.requisition.raisedBy], { icon: 'briefcase', text: `Your requisition for ${j.title} was approved and is open for candidates`, link: 'hr-recruit' }, { except: req.user._id });
+  await inbox.toUsers([j.requisition && j.requisition.raisedBy], { email: 'requisition_decided', icon: 'briefcase', text: `Your requisition for ${j.title} was approved and is open for candidates`, link: 'hr-recruit' }, { except: req.user._id });
   ok(res, { message: `${j.title} is now open for candidates. HR publishes the job post (with its description) when it is ready.` }); // HR-096
 };
 
@@ -293,7 +293,7 @@ exports.rejectRequisition = async (req, res) => {
   const done = await RecruitmentJob.findOneAndUpdate({ _id: j._id, status: 'Pending approval' }, { $set: { status: 'Rejected', 'requisition.decision': { by: req.user._id, byName: by, at: new Date(), outcome: 'Rejected', reason } } }, { new: true });
   if (!done) return T.fail(res, 409, `This requisition is already ${j.status.toLowerCase()}.`);
   await S.audit(req, 'Recruitment', `Rejected requisition ${j.title}: ${reason}`, j.jobId);
-  await inbox.toUsers([j.requisition && j.requisition.raisedBy], { icon: 'briefcase', text: `Your requisition for ${j.title} was rejected: ${reason}`, link: 'hr-recruit' }, { except: req.user._id });
+  await inbox.toUsers([j.requisition && j.requisition.raisedBy], { email: 'requisition_decided', icon: 'briefcase', text: `Your requisition for ${j.title} was rejected: ${reason}`, link: 'hr-recruit' }, { except: req.user._id });
   ok(res, { message: 'Requisition rejected' });
 };
 
@@ -333,6 +333,7 @@ exports.getCandidate = async (req, res) => { const c = await loadCand(req, res);
 exports.resume = async (req, res) => {
   const c = await loadCand(req, res); if (!c) return;
   if (!c.resume || !c.resume.storageName) return T.fail(res, 404, 'No resume on file');
+  if (storedExists(c.resume)) await S.audit(req, 'Recruitment', `Opened the CV of ${c.name}`, c.candId); // HR-133
   return sendStored(res, c.resume, c.resume.originalName || `${c.candId}-resume`);
 };
 
@@ -530,7 +531,7 @@ exports.scheduleInterview = async (req, res) => {
   }));
   if (out.status) return T.fail(res, out.status, out.message);
   await S.audit(req, 'Recruitment', `Scheduled interview round ${out.round} for ${c.name} with ${iv.name} on ${b.date} ${b.time}`, c.candId);
-  await inbox.toEmployees([iv._id], { icon: 'calendar-plus', text: `Interview with ${c.name} on ${b.date} at ${b.time} (${b.mode}). Add it to your calendar from the candidate page.`, link: 'hr-recruit' });
+  await inbox.toEmployees([iv._id], { email: 'interview_assigned', icon: 'calendar-plus', text: `Interview with ${c.name} on ${b.date} at ${b.time} (${b.mode}). Add it to your calendar from the candidate page.`, link: 'hr-recruit' });
   const job = await RecruitmentJob.findById(c.job, 'title').lean(), mail = await invitePeople(out.doc, c, job, 'REQUEST');
   ok(res, { message: `Interview set for ${b.date}, ${b.time} with ${iv.name}${mail.sent ? '; calendar invites emailed' : ''}`, id: String(out.doc._id), invitesEmailed: mail.sent, inviteNote: mail.reason }, 201);
 };
@@ -568,10 +569,10 @@ exports.rescheduleInterview = async (req, res) => {
   await S.audit(req, 'Recruitment', `Rescheduled interview round ${iv.round} for ${c.name} to ${b.date} ${b.time} with ${who.name}: ${reason}`, c.candId);
   const job = await RecruitmentJob.findById(c.job, 'title').lean();
   if (!oldIv.equals(who._id)) {
-    await inbox.toEmployees([oldIv], { icon: 'calendar-x', text: `Interview with ${c.name} on ${before.date} at ${before.time} no longer needs you (moved to ${who.name})`, link: 'hr-recruit' });
+    await inbox.toEmployees([oldIv], { email: 'interview_changed', icon: 'calendar-x', text: `Interview with ${c.name} on ${before.date} at ${before.time} no longer needs you (moved to ${who.name})`, link: 'hr-recruit' });
     await invitePeople({ ...iv.toObject(), ...before, interviewer: oldIv, seq: out.done.seq }, c, job, 'CANCEL', { note: `Moved to another interviewer: ${reason}` }).catch(() => {});
   }
-  await inbox.toEmployees([who._id], { icon: 'calendar-plus', text: `Interview with ${c.name} ${oldIv.equals(who._id) ? 'moved to' : 'on'} ${b.date} at ${b.time} (${b.mode})`, link: 'hr-recruit' });
+  await inbox.toEmployees([who._id], { email: 'interview_changed', icon: 'calendar-plus', text: `Interview with ${c.name} ${oldIv.equals(who._id) ? 'moved to' : 'on'} ${b.date} at ${b.time} (${b.mode})`, link: 'hr-recruit' });
   const mail = await invitePeople(out.done, c, job, 'REQUEST', { note: `Changed: ${reason}` });
   ok(res, { message: `Round ${iv.round} moved to ${b.date}, ${b.time} with ${who.name}${mail.sent ? '; updated invites emailed' : ''}`, invitesEmailed: mail.sent });
 };
@@ -587,7 +588,7 @@ exports.cancelInterview = async (req, res) => {
   if (!done) return T.fail(res, 409, 'This round is already cancelled or has its feedback.');
   await Candidate.updateOne({ _id: c._id }, { $push: { history: { by, action: `Round ${iv.round} (${iv.date} ${iv.time}, ${iv.interviewerName}) cancelled: ${reason}` } } });
   await S.audit(req, 'Recruitment', `Cancelled interview round ${iv.round} for ${c.name}: ${reason}`, c.candId);
-  await inbox.toEmployees([iv.interviewer], { icon: 'calendar-x', text: `Interview with ${c.name} on ${iv.date} at ${iv.time} is cancelled: ${reason}`, link: 'hr-recruit' });
+  await inbox.toEmployees([iv.interviewer], { email: 'interview_changed', icon: 'calendar-x', text: `Interview with ${c.name} on ${iv.date} at ${iv.time} is cancelled: ${reason}`, link: 'hr-recruit' });
   const mail = await invitePeople(done, c, await RecruitmentJob.findById(c.job, 'title').lean(), 'CANCEL', { note: reason });
   ok(res, { message: `Round ${iv.round} cancelled${mail.sent ? '; cancellations emailed' : ''}` });
 };
@@ -676,7 +677,7 @@ async function cancelBookedRounds(req, c, by) {
     done.push(iv.round);
     await Candidate.updateOne({ _id: c._id }, { $push: { history: { by, action: `Round ${iv.round} (${iv.date} ${iv.time}, ${iv.interviewerName}) cancelled: ${reason}` } } });
     await S.audit(req, 'Recruitment', `Cancelled interview round ${iv.round} for ${c.name}: ${reason}`, c.candId);
-    await inbox.toEmployees([iv.interviewer], { icon: 'calendar-x', text: `Interview with ${c.name} on ${iv.date} at ${iv.time} is cancelled: an offer was made`, link: 'hr-recruit' });
+    await inbox.toEmployees([iv.interviewer], { email: 'interview_changed', icon: 'calendar-x', text: `Interview with ${c.name} on ${iv.date} at ${iv.time} is cancelled: an offer was made`, link: 'hr-recruit' });
     try { await invitePeople(upd, c, job, 'CANCEL', { note: reason }); } catch (e) { console.error('[recruitment] cancel invite', e.message); }
   }
   return done;
@@ -870,7 +871,7 @@ exports.emailOffer = async (req, res) => {
   if (letter.err) return T.fail(res, 409, letter.err);
   const text = [`Dear ${c.name.trim().split(/\s+/)[0]},`, '', `We are pleased to offer you the position of ${j.title || 'the role'} at ${company}. Your offer letter is attached.`, '',
     'Please read it and accept or decline the offer here:', url, '', `This link is valid until ${l.expires}.`, '', 'Regards,', `HR Team, ${company}`].join('\n');
-  const r = await N.sendNotice([c.email], `Your offer from ${company}${j.title ? ': ' + j.title : ''}`, text, [{ filename: letter.name, content: letter.pdf, contentType: 'application/pdf' }]);
+  const r = await N.sendNotice([c.email], `Your offer from ${company}${j.title ? ': ' + j.title : ''}`, text, [{ filename: letter.name, content: letter.pdf, contentType: 'application/pdf' }], { event: 'offer_letter' });
   const by = await S.actorName(req);
   if (!r.sent) { await S.audit(req, 'Recruitment', `Offer email to ${c.name} failed (${r.reason}); a new accept link was made`, c.candId); return T.fail(res, 502, `The offer email could not be sent (${r.reason}). A new accept link was made: copy it with New link and share it instead.`); }
   await Candidate.updateOne({ _id: c._id }, { $push: { history: { by, action: `Offer emailed to ${c.email} (link valid until ${l.expires})` } } });
@@ -920,7 +921,7 @@ exports.publicDecide = accept => async (req, res) => {
     const r = await acceptCore(c, o, who, 'Candidate link');
     if (!r.ok) return T.fail(res, r.status, r.message);
     await AuditLog.create({ actorName: who, actorRole: 'PUBLIC', area: 'Recruitment', action: `${c.name} accepted the offer through the link; onboarding ${r.obId} started`, target: c.candId, ip: req.ip }).catch(() => {});
-    await inbox.toRoles(['HR'], { icon: 'user-plus', text: `${c.name} accepted the offer (${j ? j.title : ''}), joining ${o.joiningDate}. Onboarding ${r.obId} started.`, link: 'hr-onboard' });
+    await inbox.toRoles(['HR'], { email: 'offer_response', icon: 'user-plus', text: `${c.name} accepted the offer (${j ? j.title : ''}), joining ${o.joiningDate}. Onboarding ${r.obId} started.`, link: 'hr-onboard' });
     return ok(res, { message: `Thank you, ${c.name.split(' ')[0]}. Your acceptance is recorded. HR will contact you before ${o.joiningDate}.`, item: offerPublic({ ...o.toObject(), status: 'Accepted' }, c, j, await coNameOf()) });
   }
   const reason = T.clean((req.body || {}).reason, 300);
@@ -928,7 +929,7 @@ exports.publicDecide = accept => async (req, res) => {
   if (!done) return T.fail(res, 409, 'This offer was decided just now.');
   await Candidate.updateOne({ _id: c._id, stage: 'Offer' }, { $set: { stage: 'Rejected', rejectReason: 'Declined the offer' + (reason ? ': ' + reason : '') }, $push: { history: { by: who, action: 'Declined the offer through the link' + (reason ? ': ' + reason : ''), from: 'Offer', to: 'Rejected' } } });
   await AuditLog.create({ actorName: who, actorRole: 'PUBLIC', area: 'Recruitment', action: `${c.name} declined the offer through the link`, target: c.candId, ip: req.ip }).catch(() => {});
-  await inbox.toRoles(['HR'], { icon: 'user-x', text: `${c.name} declined the offer (${j ? j.title : ''})${reason ? ': ' + reason : ''}`, link: 'hr-recruit' });
+  await inbox.toRoles(['HR'], { email: 'offer_response', icon: 'user-x', text: `${c.name} declined the offer (${j ? j.title : ''})${reason ? ': ' + reason : ''}`, link: 'hr-recruit' });
   ok(res, { message: 'Thank you for letting us know. Your answer is recorded.', item: offerPublic(done, c, j, await coNameOf()) });
 };
 

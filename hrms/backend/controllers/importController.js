@@ -10,6 +10,18 @@ const COLS = ['Name', 'Designation', 'Department', 'Reports to', 'Location', 'Jo
 const REQUIRED = ['Name', 'Designation', 'Department', 'Location', 'Joined'];
 const MAX_ROWS = 1000;
 
+// HR-131 (decided 29 Dec): the same terms per employment type as onboarding (no probation for interns)
+const TERMS = { Intern: { probMonths: 0, notice: 7 }, 'Part-time': { probMonths: 6, notice: 15 } };
+const pad = n => String(n).padStart(2, '0');
+/** iso + n months, kept on the last day of a shorter month (31 Aug + 6 = 28/29 Feb) */
+function addMonths(iso, n) { const [y, m, d] = iso.split('-').map(Number), t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(Math.min(d, last))}`; }
+/** HR-131 (decided 29 Dec): Probation while within the probation period from the joining date, Active after it; interns are never on probation. */
+function statusFor(doj, type, today) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(doj || '')) return '';
+  const months = (TERMS[type] || {}).probMonths ?? 6;
+  return months === 0 || addMonths(doj, months) <= today ? 'Active' : 'Probation';
+}
+
 function parseCSV(text) {
   const rows = []; let row = [], cur = '', q = false;
   text = text.replace(/^﻿/, '');
@@ -34,10 +46,11 @@ async function checkRows(rows, idx) {
   const emails = new Set(existing.map(e => e.workEmail).filter(Boolean));
   const phones = new Set(existing.map(e => e.phoneKey).filter(Boolean));
   const fileNames = rows.map(r => (r[idx('Name')] || '').trim().toLowerCase());
-  const seenName = new Set(), seenEmail = new Set(), seenPhone = new Set();
+  const seenName = new Set(), seenEmail = new Set(), seenPhone = new Set(), today = S.localToday();
   return rows.map((r, i) => {
     const g = c => (idx(c) >= 0 ? F.clean(r[idx(c)], 120) : '');
-    const data = { name: g('Name'), des: g('Designation'), dep: g('Department'), mgr: g('Reports to') || '—', loc: g('Location'), doj: g('Joined'), email: g('Email').toLowerCase(), phone: g('Phone'), type: g('Employment type') || 'Full-time', grade: g('Grade') || 'E1' };
+    const data = { name: g('Name'), des: g('Designation'), dep: g('Department'), mgr: g('Reports to') || '—', loc: g('Location'), doj: g('Joined'), email: g('Email').toLowerCase(), phone: g('Phone'), type: g('Employment type') || 'Full-time', grade: g('Grade') || 'E2' };
+    data.st = statusFor(data.doj, data.type, today); // shown in the preview
     const p = [];
     const v = F.validateEmployee(data, { masters, isCreate: true });
     for (const [, m] of v.errors) p.push(m.replace(/ is required$/, ' is empty'));
@@ -101,16 +114,18 @@ exports.commit = async (req, res) => {
       const ids = await Employee.find({}, 'employeeId').lean();
       const max = ids.reduce((a, e) => Math.max(a, Number(String(e.employeeId).slice(3)) || 0), 1000);
       const employeeId = 'BV-' + String(await Counter.next('employeeId', max)).padStart(4, '0');
-      const v = F.validateEmployee(d, { masters: await S.getMasters(), isCreate: true });
-      const emp = new Employee({ employeeId, status: d.doj > today ? 'Probation' : 'Active', createdBy: req.user._id, updatedBy: req.user._id });
+      const t = TERMS[d.type] || {};
+      const v = F.validateEmployee({ ...d, ...(t.probMonths !== undefined ? { probMonths: t.probMonths, notice: t.notice } : {}) }, { masters: await S.getMasters(), isCreate: true });
+      const emp = new Employee({ employeeId, status: statusFor(d.doj, d.type, today) || 'Probation', createdBy: req.user._id, updatedBy: req.user._id });
       emp.set(v.set);
-      if (!emp.workEmail) emp.workEmail = d.name.toLowerCase().replace(/[^a-z]+/g, '.').replace(/^\.|\.$/g, '') + '@yourcompany.in';
+      // no made-up address: without an Email column value the work email stays empty, as in Add employee
       emp.reportingManager = mgr.id;
-      const u = await User.findOne({ email: emp.workEmail }, '_id');
+      // an existing login with the same work email is linked, as in Add employee; import never creates logins (decided 29 Dec)
+      const u = emp.workEmail ? await User.findOne({ email: emp.workEmail }, '_id') : null;
       if (u && !(await Employee.exists({ user: u._id }))) emp.user = u._id;
       await emp.save();
       await S.addHistory(req, emp, 'Joined', `${emp.designation} · ${emp.department} · ${emp.office} (imported)`, d.doj);
-      created.push({ row: x.row, id: employeeId, name: emp.name });
+      created.push({ row: x.row, id: employeeId, name: emp.name, status: emp.status, login: !!emp.user });
     } catch (err) {
       const dk = S.duplicateKeyError(err);
       failed.push({ row: x.row, name: d.name, errors: [dk ? dk[1] : err.message] });
@@ -120,7 +135,8 @@ exports.commit = async (req, res) => {
   batch.result = { created: created.length, failed: failed.length };
   await batch.save();
   await S.audit(req, 'Data', `Imported ${created.length} employees from ${batch.fileName}${failed.length ? ` (${failed.length} rows skipped)` : ''}`, String(batch._id));
-  return res.json({ success: true, message: `${created.length} employee${created.length === 1 ? '' : 's'} imported${failed.length ? `, ${failed.length} skipped` : ''}`, created, failed });
+  const noLogin = created.filter(x => !x.login).length;
+  return res.json({ success: true, message: `${created.length} employee${created.length === 1 ? '' : 's'} imported${failed.length ? `, ${failed.length} skipped` : ''}${noLogin ? `. No logins were created: an Admin can invite them from Users & access` : ''}`, created, failed });
 };
 
 exports.COLS = COLS;

@@ -42,7 +42,7 @@ exports.createTask = async (req, res) => {
   // assignedBy is always the signed-in user's own record, never a value from the request
   const t = await Task.create({ taskId, title: v.title, description: v.description || '', priority: v.priority, due: v.due, assignedTo: e._id, assignedBy: m._id, history: [{ by, action: `Assigned to ${e.name}` }] });
   await S.audit(req, 'Tasks', `Assigned "${v.title}" to ${e.name}`, taskId);
-  await inbox.toEmployees([e._id], { icon: 'list-checks', text: `New task: ${v.title}`, link: 'hr-tasks' });
+  await inbox.toEmployees([e._id], { email: 'task_new', icon: 'list-checks', text: `New task: ${v.title}`, link: 'hr-tasks' });
   const dir = await T.directory([t.assignedTo, t.assignedBy]);
   ok(res, { message: `Task assigned to ${e.name}.`, task: taskRow(t, dir, T.today()) }, 201);
 };
@@ -107,7 +107,7 @@ exports.updateTask = async (req, res) => {
   await S.audit(req, 'Tasks', `Updated task "${t.title}"`, t.taskId, changed);
   // HR-111: the people concerned are told – a new assignee gets the task, the previous one is told it moved, the assignee hears of a new due date or priority
   if (v.assignedTo && !v.assignedTo.equals(before.assignedTo)) {
-    await inbox.toEmployees([t.assignedTo], { icon: 'list-checks', text: `New task: ${t.title} (due ${t.due})`, link: 'hr-tasks' });
+    await inbox.toEmployees([t.assignedTo], { email: 'task_new', icon: 'list-checks', text: `New task: ${t.title} (due ${t.due})`, link: 'hr-tasks' });
     await inbox.toEmployees([before.assignedTo], { icon: 'list-checks', text: `Task "${before.title}" was moved to someone else`, link: 'hr-tasks' });
   } else {
     const what = [v.due !== undefined && v.due !== before.due ? `due date ${before.due} → ${t.due}` : '', v.priority !== undefined && v.priority !== before.priority ? `priority ${before.priority} → ${t.priority}` : '', v.title !== undefined && v.title !== before.title ? 'title' : ''].filter(Boolean);

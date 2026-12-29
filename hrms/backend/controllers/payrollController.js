@@ -260,7 +260,7 @@ exports.advance = async (req, res) => {
     });
     if (!done) return T.fail(res, 409, `${r.month} payroll has already moved on.`);
     await S.audit(req, 'Payroll', `${r.month}: HR review done; ${entries.length} payslips frozen (net ${inr(totals.net)})`, 'PAY-' + r.month);
-    await inbox.toRoles(['ADMIN'], { icon: 'wallet', text: `${r.month} payroll is waiting for Finance approval`, link: 'hr-payroll' }, { except: req.user._id });
+    await inbox.toRoles(['ADMIN'], { email: 'payroll_approval', icon: 'wallet', text: `${r.month} payroll is waiting for Finance approval`, link: 'hr-payroll' }, { except: req.user._id });
     return ok(res, { message: `HR review done: ${entries.length} employees, net ${inr(totals.net)}. Waiting for Finance (Admin) approval.` });
   }
   const set = { step: r.step + 1 };
@@ -277,7 +277,7 @@ exports.advance = async (req, res) => {
     await require('./claimController').markPaidWithPayroll(r.month, paidTo, await S.actorName(req));
   }
   await S.audit(req, 'Payroll', `${r.month}: ${STEPS[r.step][1].toLowerCase()}`, 'PAY-' + r.month);
-  if (r.step === 4) await inbox.toEmployees(await PayrollEntry.distinct('employee', { run: r._id }), { icon: 'wallet', text: `Your payslip for ${r.month} is ready`, link: 'hr-me' });
+  if (r.step === 4) await inbox.toEmployees(await PayrollEntry.distinct('employee', { run: r._id }), { email: 'payslip_ready', icon: 'wallet', text: `Your payslip for ${r.month} is ready`, link: 'hr-me' });
   ok(res, { message: `${r.month}: ${STEPS[r.step][1].toLowerCase()}${r.step === 4 ? '. Payslips are released to employees.' : ''}` });
 };
 
@@ -300,7 +300,7 @@ exports.hold = async (req, res) => {
   const done = await PayrollRun.findOneAndUpdate({ _id: r._id, step: { $lt: 5 }, holds: { $not: { $elemMatch: { employee: emp._id, releasedAt: null } } } }, { $push: { holds: { employee: emp._id, reason, by, at: new Date() } } }, { new: true });
   if (!done) return T.fail(res, 409, 'The payroll moved on or the salary was held just now. Refresh.');
   await S.audit(req, 'Payroll', `${r.month}: held the salary of ${emp.name}: ${reason}`, 'PAY-' + r.month);
-  await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your ${r.month} salary is on hold. HR will contact you.`, link: 'hr-me' });
+  await inbox.toEmployees([emp._id], { email: 'salary_hold', icon: 'wallet', text: `Your ${r.month} salary is on hold. HR will contact you.`, link: 'hr-me' });
   ok(res, { message: `${emp.name}'s salary is on hold${r.step >= 4 ? '. If a salary file was already made, Admin cancels it and a new one is made.' : ''}` }, 201);
 };
 
@@ -318,7 +318,7 @@ exports.release = async (req, res) => {
   if (!done) return T.fail(res, 409, `${emp.name}'s salary is not on hold.`);
   if (after) await require('./claimController').markPaidWithPayroll(r.month, [emp._id], by); // HR-089: paid with the released salary
   await S.audit(req, 'Payroll', `${r.month}: released the held salary of ${emp.name}${after ? ' (after payment: goes into a new salary file)' : ''}: ${reason}`, 'PAY-' + r.month);
-  await inbox.toEmployees([emp._id], { icon: 'wallet', text: `Your ${r.month} salary has been released`, link: 'hr-me' });
+  await inbox.toEmployees([emp._id], { email: 'salary_released', icon: 'wallet', text: `Your ${r.month} salary has been released`, link: 'hr-me' });
   ok(res, { message: `${emp.name}'s salary released${after ? '. Make a new salary file to pay it.' : ' and will be paid with this month.'}` });
 };
 

@@ -222,7 +222,7 @@ async function send(req, kind, ref = '') {
   for (const [user, n] of others) {
     const text = r.text(n).slice(0, 300);
     if (await Notification.exists({ user, text, createdAt: { $gte: since } })) continue;
-    sent += await inbox.toUsers([user], { icon: r.icon, text, link: r.link });
+    sent += await inbox.toUsers([user], { email: 'reminder', icon: r.icon, text, link: r.link });
   }
   if (sent) await S.audit(req, 'Reminder', `Sent a ${kind} reminder to ${plural(sent, 'person').replace('persons', 'people')}`, ref || kind);
   return { people: people.length, others: others.length, sent };

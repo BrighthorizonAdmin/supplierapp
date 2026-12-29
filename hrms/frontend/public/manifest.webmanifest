@@ -1,0 +1,15 @@
+{
+  "name": "Buvvas HRMS",
+  "short_name": "Buvvas HRMS",
+  "description": "Attendance, leave, payroll and HR notifications",
+  "start_url": "/#/hr-me",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111113",
+  "theme_color": "#3e62d4",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

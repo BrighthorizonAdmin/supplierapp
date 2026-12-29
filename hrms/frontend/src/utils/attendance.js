@@ -4,6 +4,7 @@ import { empByName, shiftOf, inScope, inMyTeam, isHR, noManager, stateOfEmp } fr
 import { TODAY } from '../data/constants.js';
 import { addDays, fmtD, fmt12, fmtHM, nowHM, pad2, toMin } from './format.js';
 import { downloadCSV } from './csv.js';
+import { recordExport } from './exportLog.js';
 
 // every date of a month ('2026-12' → ['2026-12-01', …])
 export const monthDays = ym => { const n = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(); return Array.from({ length: n }, (_, i) => `${ym}-${pad2(i + 1)}`); };
@@ -66,5 +67,6 @@ export const otDetected = a => { if (isOffDay(a.date, a.name)) { const h = Math.
 // Punching and changing times happen on the server: POST /api/attendance/punch and PUT /api/attendance/records.
 
 const attCSV = list => [['Employee', 'Date', 'Check-in', 'Check-out', 'Break (min)', 'Worked (min)', 'Late (min)', 'Early departure (min)', 'Over break (min)'], ...list.map(a => { const f = attFlags(a); return [a.name, a.date, a.in, a.out, a.brk || 0, f.worked, f.late, f.early, f.overBreak]; })];
-export const exportAttendance = () => downloadCSV('attendance-report.csv', attCSV(getDB().attLog.filter(a => inScope(a.name)).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name))));
+// HR-133: recorded in the audit log first; resolves to false when there is nothing to export
+export const exportAttendance = () => { const list = getDB().attLog.filter(a => inScope(a.name)); if (!list.length) return Promise.resolve(false); return recordExport('attendance', '', list.length).then(() => { downloadCSV('attendance-report.csv', attCSV(list.sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)))); return true; }); };
 export const exportMyAttendance = () => downloadCSV('my-attendance.csv', attCSV(getDB().attLog.filter(a => a.name === getUser().name).sort((a, b) => a.date.localeCompare(b.date))));

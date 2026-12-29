@@ -5,7 +5,7 @@ import { useStore, getDB } from '../../store/store.js';
 import { isHR } from '../../utils/hr.js';
 import { ST_TONE, TODAY } from '../../data/constants.js';
 import { dowOf, fmt12, fmtD } from '../../utils/format.js';
-import { openModal, toast, useUiKey } from '../../utils/ui.js';
+import { openModal, toast, useUiKey, touchScreen } from '../../utils/ui.js';
 import { REC_STAGES, REC_TONE, jobOf, recJobs, nextIv, lk, ivIcon, reqAct, candMove, candAccept, candDecline, offerLetter } from '../../utils/recruit.js';
 import PageHead from '../../components/common/PageHead.jsx';
 import Card from '../../components/common/Card.jsx';
@@ -91,13 +91,13 @@ export default function RecruitmentPage() {
         ['Interviews scheduled', st.interviewsScheduled ?? 0, `${st.awaitingFeedback ?? 0} awaiting feedback`, st.awaitingFeedback ? 'warn' : ''],
         isHR() ? ['Offers out', st.offersOut ?? 0, `${st.hiredThisMonth ?? 0} hired this month`] : ['Hired this month', st.hiredThisMonth ?? 0, 'For your openings']
       ]} />
-      <nav className="flex gap-1 mb-3 border-b border-line" aria-label="Recruitment views">
+      <nav className="tabs-x flex gap-1 mb-3 border-b border-line" aria-label="Recruitment views">
         {[['pipeline', 'Pipeline'], ['candidates', 'Candidates', all.length], ...(isHR() ? [['offers', 'Offers', offers.filter(c => c.offer.status === 'Sent').length], ['posts', 'Job posts', open.length]] : [])].map(([k, label, n]) => (
           <button key={k} type="button" onClick={() => setSp(k === 'pipeline' ? {} : { tab: k }, { replace: true })} className={`px-3 py-2 text-[13px] font-medium whitespace-nowrap border-b-2 -mb-px ${tab === k ? 'border-acc text-ink' : 'border-transparent text-muted hover:text-ink'}`}>{label}{n !== undefined ? <span className="text-[11px] text-muted"> {n}</span> : null}</button>
         ))}
       </nav>
       {tab === 'candidates' ? <CandidatesTab list={all} jobs={jobs} /> : tab === 'offers' ? <OffersTab offers={offers} ready={all.filter(c => c.stage === 'Interview')} /> : tab === 'posts' ? <JobPostsTab jobs={jobs} /> : <>
-      <Card title="Candidate pipeline" sub={isHR() ? 'Drag a card to another column to move the candidate' : undefined} flush>
+      <Card title="Candidate pipeline" sub={isHR() ? (touchScreen() ? 'Tap a card to open the candidate and move them with its buttons' : 'Drag a card to another column to move the candidate') : undefined} flush>
         <div className="px-4 pb-3"><Seg uiKey="rec-job" options={[['All openings', 'All'], ...jobs.map(j => [j.title.split(' ·')[0].split(' (')[0], j.id])]} value={jf} onChange={setJob} /></div>
         <div className="px-4 pb-4">
           <div className="flex gap-3 overflow-x-auto scroll-thin pb-2">

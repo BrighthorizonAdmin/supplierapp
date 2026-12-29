@@ -8,6 +8,9 @@ let toastT;
 
 export function openModal(element) { ui.modal = element; emit(); }
 export function closeModal() { if (ui.modal) { ui.modal = null; emit(); } }
+/** Touch screens have no hover: a tap shows the same text as the hover tooltip. Does nothing with a mouse. */
+export const touchScreen = () => typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
+export const tapTip = text => () => { if (text && touchScreen()) toast(text); };
 export function toast(msg) { ui.toast = { msg, id: Date.now() }; emit(); clearTimeout(toastT); toastT = setTimeout(() => { ui.toast = null; emit(); }, 2800); }
 export function useUI() { useSyncExternalStore(l => { ls.add(l); return () => ls.delete(l); }, () => ui.v); return ui; }
 

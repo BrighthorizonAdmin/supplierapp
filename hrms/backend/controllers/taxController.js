@@ -234,7 +234,7 @@ exports.issueForm16 = async (req, res) => {
   }
   if (done.length) {
     await S.audit(req, 'Tax', `${fy}: issued ${f16Title(y.act)} to ${done.length} employee(s) (rules version ${y.version})`, 'TAX-' + fy);
-    await inbox.toEmployees(done.map(e => e._id), { icon: 'receipt-indian-rupee', text: `Your ${f16Title(y.act)} for ${fy} is ready to download.`, link: 'hr-tax' });
+    await inbox.toEmployees(done.map(e => e._id), { email: 'form16_ready', icon: 'receipt-indian-rupee', text: `Your ${f16Title(y.act)} for ${fy} is ready to download.`, link: 'hr-tax' });
   }
   ok(res, { message: `${f16Title(y.act)} issued to ${done.length} employee(s)${skipped.length ? `; ${skipped.length} skipped` : ''}`, issued: done.map(e => e.employeeId), skipped });
 };
@@ -336,7 +336,7 @@ exports.reviewProof = async (req, res) => {
   const by = await S.actorName(req);
   p.status = b.status; p.review = { by, byId: req.user._id, at: new Date(), note }; d.proofs.set(key, p); await d.save();
   await S.audit(req, 'Tax', `${fy}: ${b.status.toLowerCase()} the ${key} tax proof of ${emp.name}${note ? ': ' + note : ''}`, emp.employeeId);
-  await inbox.toEmployees([emp._id], { icon: 'receipt-indian-rupee', text: `Your ${key} tax proof for ${fy} was ${b.status.toLowerCase()}${note ? ': ' + note : ''}`, link: 'hr-tax' });
+  await inbox.toEmployees([emp._id], { email: 'taxproof_decided', icon: 'receipt-indian-rupee', text: `Your ${key} tax proof for ${fy} was ${b.status.toLowerCase()}${note ? ': ' + note : ''}`, link: 'hr-tax' });
   ok(res, { message: `Proof ${b.status.toLowerCase()}` });
 };
 
@@ -370,7 +370,7 @@ exports.setWindow = async (req, res) => {
   const by = await S.actorName(req), w = { open: b.open, opensOn: b.opensOn || '', closesOn: b.closesOn || '', proofOpensOn: b.proofOpensOn || '', proofClosesOn: b.proofClosesOn || '', by, at: new Date() };
   await TaxYear.updateOne({ _id: y._id }, { $set: { window: w }, $push: { windowHistory: w } });
   await S.audit(req, 'Tax', `${fy}: ${b.open ? `opened tax declarations${w.opensOn ? ' from ' + w.opensOn : ''}${w.closesOn ? ' until ' + w.closesOn : ''}` : 'locked tax declarations'}${w.proofClosesOn ? `; proofs ${w.proofOpensOn ? 'from ' + w.proofOpensOn + ' ' : ''}until ${w.proofClosesOn}` : ''}`, 'TAX-' + fy);
-  if (b.open && !(y.window && y.window.open)) await inbox.toEmployees((await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, '_id').lean()).map(e => e._id), { icon: 'receipt-indian-rupee', text: `Tax declarations for ${fy} are open${w.closesOn ? ' until ' + w.closesOn : ''}. Choose your regime and declare investments.`, link: 'hr-tax' });
+  if (b.open && !(y.window && y.window.open)) await inbox.toEmployees((await Employee.find({ isActive: true, status: { $ne: 'Exited' } }, '_id').lean()).map(e => e._id), { email: 'tax_window', icon: 'receipt-indian-rupee', text: `Tax declarations for ${fy} are open${w.closesOn ? ' until ' + w.closesOn : ''}. Choose your regime and declare investments.`, link: 'hr-tax' });
   ok(res, { message: b.open ? `Declarations open${w.closesOn ? ' until ' + w.closesOn : ''}` : 'Declarations locked', window: winOut(await TaxYear.findById(y._id)) });
 };
 

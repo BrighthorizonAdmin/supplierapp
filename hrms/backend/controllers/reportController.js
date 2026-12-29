@@ -45,9 +45,11 @@ async function runOne(s) {
     const off = await offList(), { users } = await recipientUsers(s.recipients), to = users.filter(u => mayReceive(u.role, s.report, off));
     if (!to.length) result = 'Not sent: no active login that may receive this report';
     else {
-      const rows = await R.build(s.report, { admin: to.every(u => u.role === 'ADMIN') });
-      const r = await sendNotice(to.map(u => u.email), `${R.NAMES[s.report]} report`, `The ${R.NAMES[s.report]} report from Buvvas One is attached (${rows.length - 1} rows).`, [{ filename: `${s.report}-report.csv`, content: R.csv(rows) }]);
-      result = r.sent ? `Sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}${r.skipped ? `; ${r.skipped} not sent: ${r.reason}` : ''}` : `Not sent: ${r.reason}`;
+      // built for the least-privileged person on the list, as on the Reports page (pay columns only when everyone is HR or Admin)
+      const rows = await R.build(s.report, { admin: to.every(u => u.role === 'ADMIN'), hr: to.every(u => ['ADMIN', 'HR'].includes(u.role)) });
+      const r = await sendNotice(to.map(u => u.email), `${R.NAMES[s.report]} report`, `The ${R.NAMES[s.report]} report from Buvvas One is attached (${rows.length - 1} rows).`, [{ filename: `${s.report}-report.csv`, content: R.csv(rows), contentType: 'text/csv; charset=utf-8' }], { event: 'scheduled_report' });
+      const accepted = r.sent - (r.queued || 0);
+      result = r.sent ? `${accepted ? `Sent to ${accepted} ${accepted === 1 ? 'person' : 'people'}` : ''}${accepted && r.queued ? '; ' : ''}${r.queued ? `${r.queued} waiting to retry (Microsoft asked to try later)` : ''}${r.skipped ? `; ${r.skipped} not sent: ${r.reason}` : ''}` : `Not sent: ${r.reason}`;
     }
   } catch (e) { console.error('[reports]', e); result = 'Failed: the report could not be built'; }
   await ReportSchedule.updateOne({ _id: s._id }, { $set: { lastRunAt: new Date(), lastResult: result } });

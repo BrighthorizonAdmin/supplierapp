@@ -242,7 +242,7 @@ exports.startCycle = async (req, res) => {
   }
   await ReviewCycle.create({ name, people: emps.length, by: req.user._id, byName: by });
   await S.audit(req, 'Performance', `Started review cycle ${name} for ${emps.length} people`, name);
-  await inbox.toEmployees(emps.map(e => e._id), { icon: 'target', text: `Review cycle ${name} started. Please complete your self-assessment.`, link: 'hr-perf' });
+  await inbox.toEmployees(emps.map(e => e._id), { email: 'review_cycle', icon: 'target', text: `Review cycle ${name} started. Please complete your self-assessment.`, link: 'hr-perf' });
   ok(res, { message: `${name} started for ${emps.length} people${noReviewer.length ? `. ${noReviewer.length} ${noReviewer.length === 1 ? 'has' : 'have'} no manager to review them: HR reviews them unless you assign a reviewer` : ''}`, created: made, noReviewer }, 201);
 };
 
@@ -277,7 +277,7 @@ exports.saveSelfReview = async (req, res) => {
   if (!done) return T.fail(res, 409, 'Your self-assessment for this cycle is already submitted.');
   await S.audit(req, 'Performance', `Submitted a self-assessment for ${cycle}`, r.reviewId);
   const appr = await approverOf(m);
-  if (appr) await inbox.toUsers([appr], { icon: 'clipboard-check', text: `${by} submitted the ${cycle} self-assessment. Your review is next.`, link: 'hr-perf' });
+  if (appr) await inbox.toUsers([appr], { email: 'selfassess_submitted', icon: 'clipboard-check', text: `${by} submitted the ${cycle} self-assessment. Your review is next.`, link: 'hr-perf' });
   else await inbox.toRoles(['HR'], { icon: 'clipboard-check', text: `${by} submitted the ${cycle} self-assessment (no reporting manager: HR reviews).`, link: 'hr-perf' });
   ok(res, { message: 'Submitted to your manager.' });
 };
@@ -308,7 +308,7 @@ exports.saveReview = async (req, res) => {
     { $set: { managerRating: rating, managerText: text, status: 'Completed', reviewedBy: m._id, reviewedAt: new Date() }, $push: { history: { by, action: `Reviewed (${rating}/5); completed` } } }, { new: true });
   if (!done) return T.fail(res, 409, 'This review was completed just now.');
   await S.audit(req, 'Performance', `Reviewed ${e.name} for ${cycle} (rating ${rating}/5)`, r.reviewId);
-  await inbox.toEmployees([e._id], { icon: 'clipboard-check', text: `Your ${cycle} review is complete (rating ${rating}/5).`, link: 'hr-perf' });
+  await inbox.toEmployees([e._id], { email: 'review_complete', icon: 'clipboard-check', text: `Your ${cycle} review is complete (rating ${rating}/5).`, link: 'hr-perf' });
   ok(res, { message: 'Review saved.', review: reviewRow(done, await reviewDir([done])) });
 };
 
@@ -329,7 +329,7 @@ exports.assignReviewer = async (req, res) => {
   const emp = await Employee.findById(r.employee, 'name').lean(), by = await S.actorName(req);
   r.reviewer = rv._id; r.history.push({ by, action: `Reviewer set to ${rv.name}` }); await r.save();
   await S.audit(req, 'Performance', `Assigned ${rv.name} to review ${emp ? emp.name : ''} for ${r.cycle}`, r.reviewId);
-  await inbox.toUsers([rv.user], { icon: 'clipboard-check', text: `You review ${emp ? emp.name : 'a colleague'} for ${r.cycle}.`, link: 'hr-perf' });
+  await inbox.toUsers([rv.user], { email: 'review_assigned', icon: 'clipboard-check', text: `You review ${emp ? emp.name : 'a colleague'} for ${r.cycle}.`, link: 'hr-perf' });
   ok(res, { message: `${rv.name} now reviews ${emp ? emp.name : 'this person'}` });
 };
 
@@ -393,7 +393,7 @@ exports.addPlan = async (req, res) => {
   const pipId = 'PIP' + (await Counter.next('pip', 100)), by = await S.actorName(req);
   await ImprovementPlan.create({ pipId, employee: emp._id, reason, actions, start: b.start, end: b.end, createdBy: req.user._id, createdByName: by });
   await S.audit(req, 'Performance', `Started an improvement plan for ${emp.name}`, pipId);
-  await inbox.toEmployees([emp._id], { icon: 'target', text: `An improvement plan was started with you (review on ${b.end})`, link: 'hr-perf' });
+  await inbox.toEmployees([emp._id], { email: 'pip_started', icon: 'target', text: `An improvement plan was started with you (review on ${b.end})`, link: 'hr-perf' });
   ok(res, { message: `Plan started for ${emp.name}`, id: pipId }, 201);
 };
 
@@ -432,7 +432,7 @@ exports.outcome = async (req, res) => {
   if (b.outcome === 'Extended') p.end = T.addDays(p.end, 30); else p.status = b.outcome;
   await p.save();
   await S.audit(req, 'Performance', `Improvement plan ${p.pipId}: ${b.outcome}`, p.pipId);
-  await inbox.toEmployees([p.employee], { icon: 'target', text: `Your improvement plan: ${b.outcome.toLowerCase()}${b.outcome === 'Extended' ? ` to ${p.end}` : ''}`, link: 'hr-perf' });
+  await inbox.toEmployees([p.employee], { email: 'pip_outcome', icon: 'target', text: `Your improvement plan: ${b.outcome.toLowerCase()}${b.outcome === 'Extended' ? ` to ${p.end}` : ''}`, link: 'hr-perf' });
   ok(res, { message: `Plan ${b.outcome.toLowerCase()}` });
 };
 
@@ -457,7 +457,7 @@ exports.addDev = async (req, res) => {
   await S.audit(req, 'Performance', `Development action for ${emp.name}: ${action}`, devId);
   // HR-039: when someone else adds it, the person is told (as for an improvement plan)
   const me = await selfEmployee(req);
-  if (!(me && me._id.equals(emp._id))) await inbox.toEmployees([emp._id], { icon: 'graduation-cap', text: `${by} added a development action for you: ${action} (due ${b.due})`, link: 'hr-perf' });
+  if (!(me && me._id.equals(emp._id))) await inbox.toEmployees([emp._id], { email: 'dev_action', icon: 'graduation-cap', text: `${by} added a development action for you: ${action} (due ${b.due})`, link: 'hr-perf' });
   ok(res, { message: 'Development action added', id: devId }, 201);
 };
 

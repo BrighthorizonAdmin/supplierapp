@@ -10,8 +10,10 @@ async function mfaRequired(user) {
   if (process.env.SECURITY_MFA_OFF === 'true') return false;
   const m = (await getSecurity()).mfa;
   if (!m.enabled) return false;
-  // HR-129: Admin may force it only for chosen roles; no roles chosen = everyone
-  return !(m.roles && m.roles.length) || !user || m.roles.includes(user.role);
+  // HR-129: Admin may force it only for chosen roles; no roles chosen = everyone. A person with several roles (allowedRoles)
+  // is asked for the code if ANY role they can switch to needs it: one sign-in gives every role.
+  if (!(m.roles && m.roles.length) || !user) return true;
+  return [user.role, ...(user.allowedRoles || [])].some(r => m.roles.includes(r));
 }
 
 module.exports = { getSecurity, mfaRequired };

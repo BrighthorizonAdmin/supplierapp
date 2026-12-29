@@ -219,7 +219,7 @@ async function decideCorrection(req, res, approve) {
   if (!done) return T.fail(res, 409, `This request is already ${c.status.toLowerCase()}.`);
   const emp = await Employee.findById(c.employee, 'name employeeId').lean();
   await S.audit(req, 'Attendance', `${approve ? 'Approved' : 'Rejected'} ${emp.name}'s attendance correction for ${c.date}${as}`, c.requestId);
-  await inbox.toEmployees([emp._id], { icon: 'clock', text: `Your attendance correction for ${c.date} was ${approve ? 'approved by your manager; HR applies it next' : 'rejected by your manager'}`, link: 'hr-attendance' });
+  await inbox.toEmployees([emp._id], { email: 'att_correction_decided', icon: 'clock', text: `Your attendance correction for ${c.date} was ${approve ? 'approved by your manager; HR applies it next' : 'rejected by your manager'}`, link: 'hr-attendance' });
   if (approve) await inbox.toRoles(['HR'], { icon: 'clock', text: `${emp.name}'s attendance correction for ${c.date} is ready to apply`, link: 'hr-attendance' });
   ok(res, { message: approve ? 'Approved. HR will apply it to the attendance record.' : 'Request rejected.', status: done.status });
 }
@@ -239,7 +239,7 @@ exports.requestRegularisation = async (req, res) => {
   const by = await S.actorName(req), requestId = 'AC' + (await Counter.next('attcorr', 100));
   await AttendanceCorrection.create({ requestId, employee: e._id, date, type: 'Regularisation', reason, raisedBy: 'MANAGER', status: 'Awaiting employee', history: [{ by, action: 'Manager asked the employee to regularise' }] });
   await S.audit(req, 'Attendance', `Asked ${e.name} to regularise ${date}`, requestId);
-  await inbox.toEmployees([e._id], { icon: 'clock', text: `Your manager asked you to correct your attendance for ${date}`, link: 'hr-attendance' });
+  await inbox.toEmployees([e._id], { email: 'att_fix_asked', icon: 'clock', text: `Your manager asked you to correct your attendance for ${date}`, link: 'hr-attendance' });
   res.status(201).json({ success: true, message: `${e.name} has been asked to regularise ${date}.`, id: requestId });
 };
 
@@ -321,7 +321,7 @@ async function decideLeave(req, res, approve) {
   if (!done) return T.fail(res, 409, `This request is already ${l.status.toLowerCase()}.`);
   const emp = await Employee.findById(l.employee, 'name').lean();
   await S.audit(req, 'Leave', `${approve ? 'Approved (step 1 of 2)' : 'Rejected'} ${l.type} for ${emp.name}, ${l.from} to ${l.to}${as}`, l.requestId);
-  await inbox.toEmployees([emp._id], { icon: 'plane', text: `Your ${l.type.toLowerCase()} (${l.from}${l.to !== l.from ? ' to ' + l.to : ''}) was ${approve ? 'approved by your manager; HR gives the final approval' : 'rejected by your manager'}`, link: 'hr-leave' });
+  await inbox.toEmployees([emp._id], { email: 'leave_decided', icon: 'plane', text: `Your ${l.type.toLowerCase()} (${l.from}${l.to !== l.from ? ' to ' + l.to : ''}) was ${approve ? 'approved by your manager; HR gives the final approval' : 'rejected by your manager'}`, link: 'hr-leave' });
   if (approve) await inbox.toRoles(['HR'], { icon: 'plane', text: `${emp.name}'s ${l.type.toLowerCase()} is waiting for the final approval`, link: 'hr-leave' });
   ok(res, { message: approve ? 'Approved. It now goes to HR for the final approval.' : 'Leave rejected.', status: done.status });
 }

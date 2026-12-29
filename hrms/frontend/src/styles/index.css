@@ -14,9 +14,31 @@
 }
 
 /* HRM-008 (phones): a grid or flex cell never grows wider than the screen because of a table or a long row inside it;
-   tables scroll inside their own box, and a long row of segment buttons scrolls instead of widening the page */
-.grid > *, .flex-1 { min-width: 0; }
+   tables scroll inside their own box, and a long row of segment buttons scrolls instead of widening the page.
+   A cell that sets its own minimum width (min-w-[…]) keeps it. */
+.grid > *:not([class*="min-w-"]), .flex-1:not([class*="min-w-"]) { min-width: 0; }
 .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .seg button { flex-shrink: 0; white-space: nowrap; }
 /* buttons that start or end the day are big enough to tap on a phone */
 @media (max-width: 640px) { [data-punch] { height: 44px; padding-left: 1.1rem; padding-right: 1.1rem; } }
+
+/* Phones (under 768 px). Desktop and tablet sizes are unchanged. */
+@media (max-width: 767px) {
+  /* field text at 16 px: iPhone Safari zooms the page in on any smaller field */
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]), select, textarea { font-size: 16px !important; }
+  /* touch targets: min-height only, so fixed small sizes elsewhere grow without changing their layout rules */
+  .btn { min-height: 44px; }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+  .field { min-height: 44px; }
+  .field[data-role-select] { min-height: 38px; } /* the top bar is 48 px tall */
+  .seg button { min-height: 36px; }
+  .nav-item { min-height: 44px; }
+  .more-link { min-height: 36px; }
+  .tabs-x > button { min-height: 44px; }
+  /* tab rows scroll inside themselves instead of widening the page */
+  .tabs-x { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .tabs-x::-webkit-scrollbar { display: none; }
+  .tabs-x > * { flex-shrink: 0; }
+  /* small secondary text a little larger on phones */
+  .text-\[10\.5px\], .text-\[11px\], .text-\[11\.5px\] { font-size: 12px !important; }
+}

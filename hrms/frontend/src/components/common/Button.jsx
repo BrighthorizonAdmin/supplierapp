@@ -10,5 +10,5 @@ export function IconButton({ icon, label, ...rest }) {
 }
 // "Details >" style link
 export function MoreLink({ to, children }) {
-  return <Link to={'/' + to} className="text-[12px] font-medium text-acc hover:underline inline-flex items-center gap-0.5">{children}<Icon name="chevron-right" className="w-3 h-3" /></Link>;
+  return <Link to={'/' + to} className="more-link text-[12px] font-medium text-acc hover:underline inline-flex items-center gap-0.5">{children}<Icon name="chevron-right" className="w-3 h-3" /></Link>;
 }

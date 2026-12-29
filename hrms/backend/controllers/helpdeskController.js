@@ -133,7 +133,7 @@ exports.comment = async (req, res) => {
   const by = await S.actorName(req);
   await HelpdeskTicket.updateOne({ _id: t._id }, { $push: { thread: { by: req.user._id, name: by, at: new Date(), text } } });
   // the other side of the conversation hears about it
-  await inbox.toUsers(isRaiser(t, req) ? [t.assignee] : [t.raisedBy], { icon: 'message-square', text: `${by} commented on ${t.ticketId}: ${t.subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
+  await inbox.toUsers(isRaiser(t, req) ? [t.assignee] : [t.raisedBy], { email: 'ticket_reply', icon: 'message-square', text: `${by} commented on ${t.ticketId}: ${t.subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
   ok(res, { message: 'Comment added' });
 };
 
@@ -160,7 +160,7 @@ exports.assign = async (req, res) => {
   const by = await S.actorName(req);
   await HelpdeskTicket.updateOne({ _id: t._id }, { $set: { assignee: u._id, assigneeName: u.name }, $push: { history: { by, action: `Assigned to ${u.name}${t.assigneeName ? ' (was ' + t.assigneeName + ')' : ''}` } } });
   await S.audit(req, 'Helpdesk', `${t.ticketId} assigned to ${u.name}`, t.ticketId);
-  await inbox.toUsers([u._id], { icon: 'life-buoy', text: `${t.ticketId} was assigned to you: ${t.subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
+  await inbox.toUsers([u._id], { email: 'ticket_assigned', icon: 'life-buoy', text: `${t.ticketId} was assigned to you: ${t.subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
   ok(res, { message: `Assigned to ${u.name}` });
 };
 
@@ -205,6 +205,6 @@ exports.setStatus = async (req, res) => {
   const done = await HelpdeskTicket.findOneAndUpdate({ _id: t._id, status: t.status }, { $set: set, $push: push }, { new: true });
   if (!done) return T.fail(res, 409, 'Someone else changed this request just now. Refresh to see it.');
   await S.audit(req, 'Helpdesk', `${t.ticketId} moved to ${to}`, t.ticketId);
-  await inbox.toUsers([t.raisedBy, t.assignee], { icon: 'life-buoy', text: `${t.ticketId} is now ${to.toLowerCase()}: ${t.subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
+  await inbox.toUsers([t.raisedBy, t.assignee], { email: 'ticket_status', icon: 'life-buoy', text: `${t.ticketId} is now ${to.toLowerCase()}: ${t.subject}`, link: 'hr-helpdesk' }, { except: req.user._id });
   ok(res, { message: `${t.ticketId} is now ${to.toLowerCase()}` });
 };

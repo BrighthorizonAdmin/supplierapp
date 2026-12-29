@@ -74,7 +74,11 @@ const docSingle = docUpload.single('file');
 const proofSingle = docUpload.single('proof');
 const csvSingle = csvUpload.single('file');
 
+/** HR-133: is this stored file on disk? (an "Opened …" audit entry is written only when the file is really sent) */
+const storedExists = meta => { const full = path.join(DIR, path.basename((meta && meta.storageName) || '')); return !!(meta && meta.storageName) && full.startsWith(DIR) && fs.existsSync(full); };
+
 module.exports = {
+  storedExists,
   DIR, MAX_DOC_BYTES, saveUpload, sendStored, fmtSize, detectType,
   uploadDoc: handleUpload(docSingle), uploadProof: handleUpload(proofSingle, 'proof'), uploadCsv: handleUpload(csvSingle),
 };

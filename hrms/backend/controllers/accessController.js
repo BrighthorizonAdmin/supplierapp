@@ -81,7 +81,7 @@ exports.invite = async (req, res) => {
   try { u = await User.create({ name, email, role, password: crypto.randomBytes(24).toString('base64url') + 'Aa1!', invitedAt: new Date(), invitedBy: req.user._id }); }
   catch (e) { if (e.code === 11000) return T.fail(res, 409, 'A login with this email already exists.'); throw e; }
   if (emp) await Employee.updateOne({ _id: emp._id, user: { $exists: false } }, { $set: { user: u._id } });
-  const mail = await sendNotice([email], 'Your Buvvas One account', `Hello ${name},\n\nAn account has been created for you in Buvvas One (${role}).\nTo set your password, open the sign-in page, choose "Forgot password" and enter this email address.\n\n— Admin`);
+  const mail = await sendNotice([email], 'Your Buvvas One account', `Hello ${name},\n\nAn account has been created for you in Buvvas One (${role}).\nTo set your password, open the sign-in page, choose "Forgot password" and enter this email address.\n\n— Admin`, undefined, { event: 'account_invite' });
   await S.audit(req, 'Access', `Invited ${name} <${email}> as ${role}${emp ? ` (linked to ${emp.employeeId})` : ''}`, email);
   ok(res, { message: `${name} invited as ${role}. ${mail.sent ? 'An invite email was sent.' : `No email was sent (${mail.reason}): tell them to use "Forgot password" on the sign-in page.`}`, id: String(u._id) }, 201);
 };
@@ -207,7 +207,9 @@ exports.revoke = async (req, res) => {
 
 /** POST /api/access/sessions/revoke-others – every session except the one making this request */
 exports.revokeOthers = async (req, res) => {
-  const r = await Session.updateMany({ _id: { $ne: req.session._id }, revokedAt: null, expiresAt: { $gt: new Date() } }, { $set: { revokedAt: new Date(), revokedReason: 'signed out by Admin (all other sessions)' } });
+  const open = await Session.find({ _id: { $ne: req.session._id }, revokedAt: null, expiresAt: { $gt: new Date() } }, '_id').lean();
+  const r = await Session.updateMany({ _id: { $in: open.map(s => s._id) }, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: 'signed out by Admin (all other sessions)' } });
+  for (const s of open) await require('../services/push').forgetSession(s._id); // their devices' push notifications stop too
   await S.audit(req, 'Access', `Signed out all other sessions (${r.modifiedCount})`, 'SESSIONS');
   ok(res, { message: `${r.modifiedCount} session${r.modifiedCount === 1 ? '' : 's'} signed out`, count: r.modifiedCount });
 };
@@ -287,29 +289,31 @@ exports.setRestrictions = async (req, res) => {
   const u = await loadTarget(req, res); if (!u) return;
   if (u.role === 'ADMIN') return T.fail(res, 409, 'Admin accounts are never limited.');
   const b = req.body || {}, errs = [], set = {}, changed = [];
+  // the screen sends all three settings on every save: only what really changes is saved, reported and audited
+  const cur = restrictionsOut(u), same = (a, c) => JSON.stringify(a) === JSON.stringify(c);
   if (b.screensOff !== undefined) {
     const allowed = screensFor(u.role);
     if (!Array.isArray(b.screensOff) || b.screensOff.length > 30 || !b.screensOff.every(x => typeof x === 'string')) errs.push(['screensOff', 'A list of screen ids']);
     else {
       const bad = b.screensOff.filter(x => !allowed.includes(x));
       if (bad.length) errs.push(['screensOff', `Not a screen this ${u.role.toLowerCase()} can open: ${bad.join(', ')}`]);
-      else { set['restrictions.screensOff'] = [...new Set(b.screensOff)]; changed.push(`screens off: ${set['restrictions.screensOff'].map(x => SCREENS[x].label).join(', ') || 'none'}`); }
+      else if (!same([...new Set(b.screensOff)].sort(), cur.screensOff.slice().sort())) { set['restrictions.screensOff'] = [...new Set(b.screensOff)]; changed.push(`screens off: ${set['restrictions.screensOff'].map(x => SCREENS[x].label).join(', ') || 'none'}`); }
     }
   }
   if (b.loginHours !== undefined) {
     const h = b.loginHours;
-    if (h === null) { set['restrictions.loginHours'] = null; changed.push('login hours: any time'); }
+    if (h === null) { if (cur.loginHours) { set['restrictions.loginHours'] = null; changed.push('login hours: any time'); } }
     else if (typeof h !== 'object' || !Array.isArray(h.days) || !h.days.length || !h.days.every(d => DOW.includes(d))) errs.push(['loginHours.days', 'Days: Mon to Sun, at least one']);
     else if (!HM.test(String(h.from)) || !HM.test(String(h.to))) errs.push(['loginHours.from', 'Times like 08:00']);
     else if (h.from >= h.to) errs.push(['loginHours.to', 'The end time must be after the start time']);
     else {
       const days = DOW.slice(1).concat('Sun').filter(d => h.days.includes(d));
-      set['restrictions.loginHours'] = { days, from: h.from, to: h.to }; changed.push(`login hours: ${days.join(', ')} ${h.from}–${h.to}`);
+      if (!same({ days, from: h.from, to: h.to }, cur.loginHours)) set['restrictions.loginHours'] = { days, from: h.from, to: h.to }, changed.push(`login hours: ${days.join(', ')} ${h.from}–${h.to}`);
     }
   }
   if (b.devices !== undefined) {
     if (!b.devices || typeof b.devices.trustedOnly !== 'boolean') errs.push(['devices.trustedOnly', 'true or false']);
-    else { set['restrictions.devices.trustedOnly'] = b.devices.trustedOnly; changed.push(`approved devices only: ${b.devices.trustedOnly ? 'on' : 'off'}`); }
+    else if (b.devices.trustedOnly !== cur.devices.trustedOnly) { set['restrictions.devices.trustedOnly'] = b.devices.trustedOnly; changed.push(`approved devices only: ${b.devices.trustedOnly ? 'on' : 'off'}`); }
   }
   if (errs.length) return T.bad(res, errs);
   if (!changed.length) return ok(res, { message: 'Nothing changed', item: restrictionsOut(u) });
@@ -336,7 +340,10 @@ exports.removeDevice = async (req, res) => {
   const id = String(req.params.deviceId || ''), d = ((u.restrictions && u.restrictions.devices && u.restrictions.devices.known) || []).find(x => x.id === id);
   if (!d) return T.fail(res, 404, 'Device not found');
   const done = await User.findByIdAndUpdate(u._id, { $pull: { 'restrictions.devices.known': { id } } }, { new: true });
+  const open = await Session.find({ user: u._id, deviceId: id, revokedAt: null }, '_id').lean();
   await Session.updateMany({ user: u._id, deviceId: id, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: 'device removed by Admin' } });
+  // like every other sign-out: the device's push notifications stop too
+  for (const s of open) await require('../services/push').forgetSession(s._id);
   await S.audit(req, 'Access', `Removed a device for ${u.name}: ${d.label}`, u.email);
   ok(res, { message: `${d.label} removed. ${done.restrictions.devices.trustedOnly ? 'It needs approval to sign in again.' : ''}`.trim(), item: restrictionsOut(done) });
 };

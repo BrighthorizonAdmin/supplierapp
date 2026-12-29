@@ -18,7 +18,7 @@ const S = require('../services/employeeService');
 const inbox = require('../services/inbox');
 const { isHR, selfEmployee, reportsUnder } = require('../services/employeeAccess');
 const { getPolicy, baseFor, clearPolicyCache, yearEndText } = require('../services/leavePolicy');
-const { saveUpload, sendStored, detectType } = require('../services/fileStore');
+const { saveUpload, sendStored, detectType, storedExists } = require('../services/fileStore');
 const { balanceFor } = require('./managerTimeController');
 const SC = require('../services/schedule');
 
@@ -227,7 +227,7 @@ exports.record = async (req, res) => {
   if (r.status) return T.fail(res, r.status, r.message);
   await require('../services/leaveLedger').follow(emp._id, from.slice(0, 4));
   await S.audit(req, 'Leave', `${lk ? 'LOCKED DAYS: ' : ''}Recorded ${r.days} day(s) of ${type} for ${emp.name}, ${from} to ${to} (${reason})${lk ? ` · ${lk.why} · flagged for arrears` : ''}`, r.requestId);
-  await inbox.toEmployees([emp._id], { icon: 'plane', text: `HR recorded ${r.days} day(s) of ${type.toLowerCase()} for you (${from}${to !== from ? ' to ' + to : ''}): ${reason}`, link: 'hr-leave' });
+  await inbox.toEmployees([emp._id], { email: 'leave_recorded', icon: 'plane', text: `HR recorded ${r.days} day(s) of ${type.toLowerCase()} for you (${from}${to !== from ? ' to ' + to : ''}): ${reason}`, link: 'hr-leave' });
   ok(res, { message: lk ? `Leave recorded for ${emp.name}. The days are locked for payroll, so it is flagged for an arrears adjustment.` : `Leave recorded for ${emp.name}.`, id: r.requestId, days: r.days, arrears: !!lk }, 201);
 };
 
@@ -242,6 +242,8 @@ exports.attachment = async (req, res) => {
   const { l, me } = await loadLeave(req, res); if (!l) return;
   if (!(await canSeeLeave(req, l, me))) return T.fail(res, 404, 'Leave request not found');
   if (!l.attachment || !l.attachment.storageName) return T.fail(res, 404, 'No document attached');
+  // HR-133: the attached document (often a medical certificate) opened by anyone but the employee is logged
+  if (!(me && l.employee.equals(me._id)) && storedExists(l.attachment)) { const e = await Employee.findById(l.employee, 'name').lean(); await S.audit(req, 'Leave', `Opened the document attached to leave ${l.requestId}${e ? ` (${e.name})` : ''}`, l.requestId); }
   return sendStored(res, l.attachment, l.attachment.originalName || `${l.requestId}-document`);
 };
 
@@ -276,7 +278,7 @@ exports.hrCancel = async (req, res) => {
   if (!done) return T.fail(res, 409, 'Someone else changed this request just now.');
   const emp = await Employee.findById(l.employee, 'name').lean();
   await S.audit(req, 'Leave', `${lk ? 'LOCKED DAYS: ' : ''}Cancelled ${emp.name}'s ${l.status.toLowerCase()} ${l.type}, ${l.from} to ${l.to}: ${reason}${lk ? ` · ${lk.why} · flagged for arrears` : ''}`, l.requestId);
-  await inbox.toEmployees([l.employee], { icon: 'plane', text: `Your ${l.type.toLowerCase()} (${l.from}${l.to !== l.from ? ' to ' + l.to : ''}) was cancelled by HR: ${reason}`, link: 'hr-leave' });
+  await inbox.toEmployees([l.employee], { email: 'leave_cancelled', icon: 'plane', text: `Your ${l.type.toLowerCase()} (${l.from}${l.to !== l.from ? ' to ' + l.to : ''}) was cancelled by HR: ${reason}`, link: 'hr-leave' });
   if (l.status === 'Approved') await require('../services/leaveLedger').follow(l.employee, l.from.slice(0, 4));
   ok(res, { message: lk ? 'Leave cancelled; the balance is back. The days are locked for payroll, so it is flagged for an arrears adjustment.' : 'Leave cancelled; the balance is back', arrears: !!lk });
 };
@@ -324,7 +326,7 @@ exports.addDelegation = async (req, res) => {
   const id = 'DG' + (await Counter.next('delegation', 100));
   await LeaveDelegation.create({ delegationId: id, from: me._id, to: to._id, start: b.start, end: b.end, note: T.clean(b.note, 200), createdBy: req.user._id });
   await S.audit(req, 'Leave', `Delegated approvals to ${to.name} (${b.start} – ${b.end})`, id);
-  await inbox.toUsers([to.user], { icon: 'user-check', text: `${me.name} asked you to approve their team's requests from ${b.start} to ${b.end}`, link: 'hr-leave' });
+  await inbox.toUsers([to.user], { email: 'delegation_request', icon: 'user-check', text: `${me.name} asked you to approve their team's requests from ${b.start} to ${b.end}`, link: 'hr-leave' });
   ok(res, { message: `Approvals delegated to ${to.name}`, id }, 201);
 };
 

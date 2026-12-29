@@ -63,7 +63,7 @@ async function escalations(params) {
   const notify = async (users, text, link) => {
     for (const u of users.filter(Boolean)) {
       if (await Notification.exists({ user: u, text, createdAt: { $gte: since } })) continue;
-      sent += await inbox.toUsers([u], { icon: 'alarm-clock', text, link });
+      sent += await inbox.toUsers([u], { email: 'reminder', icon: 'alarm-clock', text, link });
     }
   };
   const roleUsers = async role => (await User.find({ role, isActive: true }, '_id').lean()).map(u => u._id);
@@ -223,7 +223,7 @@ async function runClaimed(doc, trigger, by = '') {
       if (attempt < MAX_ATTEMPTS) Object.assign(set, { attempts: attempt, nextRunAt: new Date(Date.now() + 5 * 60000 * 2 ** (attempt - 1)) });
       else {
         Object.assign(set, { attempts: 0, nextRunAt: nextAt(doc.time || j.time) });
-        await inbox.toRoles(['ADMIN'], { icon: 'triangle-alert', text: `Scheduled job "${j.label}" failed ${MAX_ATTEMPTS} times: ${error.slice(0, 120)}`, link: 'hr-security' }).catch(() => {});
+        await inbox.toRoles(['ADMIN'], { email: 'job_failed', icon: 'triangle-alert', text: `Scheduled job "${j.label}" failed ${MAX_ATTEMPTS} times: ${error.slice(0, 120)}`, link: 'hr-security' }).catch(() => {});
       }
     }
     await ScheduledJob.updateOne({ _id: doc._id }, { $set: set });
@@ -236,6 +236,8 @@ async function tick() {
     const doc = await claim(name);
     if (doc) await runClaimed(doc, 'Schedule');
   }
+  // emails waiting for a retry (services/mail: at most 3 tries, 1 / 5 / 15 minutes apart)
+  try { await require('./mail').retryDue(); } catch (e) { console.error('[mail] retry', e.message); }
 }
 
 let timer = null;

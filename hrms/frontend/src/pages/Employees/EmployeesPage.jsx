@@ -91,7 +91,7 @@ export default function EmployeesPage() {
         <Button icon="download" data-export="employees" disabled={!d.total} title={d.total ? undefined : 'Nothing to export'} onClick={exportCsv}>Export</Button>
         {isHR() ? <Link to="/hr-employees/new" className="btn btn-p"><Icon name="user-plus" />Add employee</Link> : null}
       </PageHead>
-      {canUseTemplates() ? <nav className="flex gap-1 mb-3 border-b border-line" aria-label="Employee views">
+      {canUseTemplates() ? <nav className="tabs-x flex gap-1 mb-3 border-b border-line" aria-label="Employee views">
         {[['list', 'Employees', fc.total], ['resigned', 'Resigned', resigned], ['documents', 'Documents', db.docs.filter(d => d.emp !== 'All' && inScope(d.emp) && (isHR() || !d.restricted)).length]].map(([k, label, c]) => (
           <button key={k} type="button" onClick={() => setTab(k)} className={`px-3 py-2 text-[13px] font-medium whitespace-nowrap border-b-2 -mb-px ${tab === k ? 'border-acc text-ink' : 'border-transparent text-muted hover:text-ink'}`}>{label} <span className="text-[11px] text-muted">{c}</span></button>
         ))}

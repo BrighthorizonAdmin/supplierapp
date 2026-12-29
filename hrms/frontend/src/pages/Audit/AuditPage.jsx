@@ -33,11 +33,11 @@ export default function AuditPage() {
   }, [f]);
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
   const [busy, setBusy] = useState(false);
-  // HR-133: the server builds the CSV of every matching entry (not only the 500 shown) and logs the export
+  // HR-133: the server builds the CSV of the matching entries (up to the newest 50,000, not only the 500 shown) and logs the export
   const exportIt = () => {
     setBusy(true);
     auditApi.exportCsv({ area: f.area || undefined, q: f.q || undefined, from: f.from || undefined, to: f.to || undefined })
-      .then(res => saveResponse(res)).then(name => toast(`${name} downloaded`)).catch(err => toast(errorText(err))).finally(() => setBusy(false));
+      .then(res => { const rows = +res.headers.get('X-Export-Rows') || 0, total = +res.headers.get('X-Export-Total') || 0; return saveResponse(res).then(name => toast(total > rows ? `${name} downloaded: the newest ${rows.toLocaleString('en-IN')} of ${total.toLocaleString('en-IN')} entries. Narrow the dates for the rest.` : `${name} downloaded`)); }).catch(err => toast(errorText(err))).finally(() => setBusy(false));
   };
   const sel = 'h-8 px-2.5 rounded-[8px] border border-line bg-surface text-[12.5px]';
   return (
@@ -51,7 +51,7 @@ export default function AuditPage() {
           <label className="text-[11.5px] text-muted">Area<select aria-label="Area" className={`${sel} block mt-0.5`} value={f.area} onChange={e => set('area', e.target.value)}><option value="">All areas</option>{d.areas.map(a => <option key={a}>{a}</option>)}</select></label>
           <label className="text-[11.5px] text-muted">From<input type="date" aria-label="From" className={`${sel} block mt-0.5`} value={f.from} max={f.to || TODAY} onChange={e => set('from', e.target.value)} /></label>
           <label className="text-[11.5px] text-muted">To<input type="date" aria-label="To" className={`${sel} block mt-0.5`} value={f.to} min={f.from} max={TODAY} onChange={e => set('to', e.target.value)} /></label>
-          <span className="text-[12px] text-muted ml-auto" role="status">{d.loading ? 'Loading…' : `${d.logs.length} entr${d.logs.length === 1 ? 'y' : 'ies'}${d.total > d.logs.length ? ` (newest ${d.logs.length} of ${d.total}; Export CSV has all)` : ''}`}</span>
+          <span className="text-[12px] text-muted ml-auto" role="status">{d.loading ? 'Loading…' : `${d.logs.length} entr${d.logs.length === 1 ? 'y' : 'ies'}${d.total > d.logs.length ? ` (newest ${d.logs.length} of ${d.total}; Export CSV has up to 50,000)` : ''}`}</span>
         </div>
         {d.error ? <EmptyRow><span className="x-bad">{d.error}</span></EmptyRow>
           : d.logs.length ? <Table cols={['When', 'Who', 'Area', 'What happened', 'Record']}>

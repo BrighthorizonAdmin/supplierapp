@@ -9,6 +9,7 @@ import { canOpen, canApproveFor, isHR } from '../../utils/hr.js';
 import { toast } from '../../utils/ui.js';
 import { signOut } from '../../store/session.js';
 import { reload } from '../../store/sync.js';
+import { searchEmployee } from '../modals/EmployeeProfileModal.jsx';
 
 // Left sidebar of the HRMS workspace, same markup as shell() in the original.
 export default function Sidebar({ route, open }) {
@@ -37,6 +38,9 @@ export default function Sidebar({ route, open }) {
           <Link to="/select" onClick={() => setMenu(false)} className="flex items-center gap-2 px-2 py-1.5 rounded-[8px] text-[12.5px] hover:bg-acc hover:text-accfg"><Icon name="layout-grid" className="w-3.5 h-3.5" />All workspaces</Link>
         </div>
       </div>
+      {/* phones: the top bar has no room for the employee search, so it is here */}
+      <label className="md:hidden relative block px-2.5 pt-3"><span className="sr-only">Search employees</span><span className="absolute left-5 top-1/2 translate-y-[2px] text-muted"><Icon name="search" className="w-3.5 h-3.5" /></span>
+        <input data-menu-search="" type="search" enterKeyHint="search" className="field pl-8" placeholder="Search employees" onKeyDown={e => { if (e.key === 'Enter') searchEmployee(db.emp, e.target.value); }} /></label>
       <nav className="flex-1 overflow-y-auto scroll-thin px-2.5 py-4 flex flex-col gap-4">
         {sections.map(sec => (
           <div key={sec.s} className="flex flex-col gap-px" style={{ '--c': PAL[SECC[sec.s] || 'gray'] }}>

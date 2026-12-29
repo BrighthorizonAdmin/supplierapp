@@ -50,7 +50,8 @@ function sidFromToken(token) {
   try { return jwt.verify(token, process.env.JWT_SECRET, { ignoreExpiration: true }).sid || null; } catch (e) { return null; }
 }
 
-const revokeSession = (sid, reason) => Session.updateOne({ _id: sid, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: reason } });
-const revokeAllForUser = (userId, reason) => Session.updateMany({ user: userId, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: reason } });
+// an ended session also stops push notifications to the device it turned them on for (services/push.js)
+const revokeSession = async (sid, reason) => { const r = await Session.updateOne({ _id: sid, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: reason } }); await require('./push').forgetSession(sid); return r; };
+const revokeAllForUser = async (userId, reason) => { const r = await Session.updateMany({ user: userId, revokedAt: null }, { $set: { revokedAt: new Date(), revokedReason: reason } }); await require('./push').forgetUser(userId); return r; };
 
 module.exports = { COOKIE_NAME, cookieOptions, startSession, clearAuthCookie, sidFromToken, revokeSession, revokeAllForUser };

@@ -97,10 +97,10 @@ export default function PoliciesPage() {
           return (
             <li key={p.id} className="flex flex-wrap items-center gap-3 py-3" data-policy={p.id}>
               <Tile icon="book-open" color="indigo" />
-              <div className="flex-1 min-w-[220px]">
+              <div className="flex-1 min-w-[180px]">
                 <div className="text-[13px] font-semibold">{p.title} <span className="text-[11px] font-normal text-muted">v{p.ver || 1} · {fmtDY(p.date)}{p.by ? ` · ${p.by}` : ''}</span></div>
                 {p.lastNote ? <div className="text-[11.5px] text-muted mt-0.5">What changed: {p.lastNote}</div> : null}
-                {hr ? <button type="button" className="mt-1.5 flex items-center gap-2 text-left" onClick={() => openModal(<AckListModal p={p} acks={acks} not={notOf(p)} />)}><div className="w-40"><Progress pct={acks.length + notOf(p).length ? Math.round(acks.length / (acks.length + notOf(p).length) * 100) : 0} /></div><span className="text-[11.5px] text-muted underline-offset-2 hover:underline" data-ack-count={p.id}>{acks.length} of {acks.length + notOf(p).length} acknowledged</span></button> : null}
+                {hr ? <button type="button" className="mt-1.5 flex items-center gap-2 text-left max-w-full" onClick={() => openModal(<AckListModal p={p} acks={acks} not={notOf(p)} />)}><div className="w-40"><Progress pct={acks.length + notOf(p).length ? Math.round(acks.length / (acks.length + notOf(p).length) * 100) : 0} /></div><span className="text-[11.5px] text-muted underline-offset-2 hover:underline" data-ack-count={p.id}>{acks.length} of {acks.length + notOf(p).length} acknowledged</span></button> : null}
               </div>
               <Button icon="download" onClick={() => download(p)}>Download</Button>
               {mine ? <Pill tone="good" icon="check">Signed</Pill> : p.opened ? <Button kind="p" icon="pen-line" onClick={() => ack(p)}>Sign</Button> : <span title="Open (download) the policy first, then sign it" data-sign-locked><Button kind="p" icon="pen-line" disabled>Sign</Button></span>}

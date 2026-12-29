@@ -89,7 +89,7 @@ exports.create = async (req, res) => {
   const policyId = 'POL' + (await Counter.next('policy', 100));
   await PolicyDocument.create({ policyId, title, current: f, versions: [f] });
   await S.audit(req, 'Documents', `Published policy "${title}" v1`, policyId);
-  await inbox.toEmployees((await Employee.find(ACTIVE, '_id').lean()).map(e => e._id), { icon: 'book-open', text: `New company policy: ${title}. Please read and acknowledge it.`, link: 'hr-policies' }, { except: req.user._id });
+  await inbox.toEmployees((await Employee.find(ACTIVE, '_id').lean()).map(e => e._id), { email: 'policy_new', icon: 'book-open', text: `New company policy: ${title}. Please read and acknowledge it.`, link: 'hr-policies' }, { except: req.user._id });
   ok(res, { message: `${title} published to everyone`, id: policyId }, 201);
 };
 
@@ -101,7 +101,7 @@ exports.newVersion = async (req, res) => {
   const by = await S.actorName(req), v = p.current.version + 1, f = { ...saveUpload(req.file), version: v, uploadedAt: new Date(), uploadedBy: req.user._id, uploadedByName: by, note: T.clean((req.body || {}).note, 200) };
   p.current = f; p.versions.push(f); await p.save();
   await S.audit(req, 'Documents', `Published v${v} of "${p.title}"${f.note ? ': ' + f.note : ''}`, p.policyId);
-  await inbox.toEmployees((await Employee.find(ACTIVE, '_id').lean()).map(e => e._id), { icon: 'book-open', text: `New version of ${p.title}. Please read and acknowledge it.`, link: 'hr-policies' }, { except: req.user._id });
+  await inbox.toEmployees((await Employee.find(ACTIVE, '_id').lean()).map(e => e._id), { email: 'policy_version', icon: 'book-open', text: `New version of ${p.title}. Please read and acknowledge it.`, link: 'hr-policies' }, { except: req.user._id });
   ok(res, { message: `Version ${v} published` });
 };
 
@@ -130,7 +130,7 @@ exports.remind = async (req, res) => {
   const p = await load(req, res); if (!p) return;
   const acked = new Set((await PolicyAck.find({ policy: p._id, version: p.current.version }, 'employee').lean()).map(a => String(a.employee)));
   const todo = (await Employee.find(ACTIVE, '_id').lean()).map(e => e._id).filter(id => !acked.has(String(id)));
-  const n = await inbox.toEmployees(todo, { icon: 'book-open', text: `Reminder: please read and acknowledge ${p.title}`, link: 'hr-policies' });
+  const n = await inbox.toEmployees(todo, { email: 'policy_reminder', icon: 'book-open', text: `Reminder: please read and acknowledge ${p.title}`, link: 'hr-policies' });
   await S.audit(req, 'Documents', `Reminded ${todo.length} people to acknowledge "${p.title}"`, p.policyId);
   ok(res, { message: todo.length ? `Reminder sent to ${todo.length} people (${n} with a login)` : 'Everyone has acknowledged it' });
 };
@@ -148,7 +148,7 @@ exports.remindExpiry = async (req, res) => {
   const d = await EmployeeDocument.findOne({ docId: String(req.params.docId || '').toUpperCase(), isDeleted: false });
   if (!d) return T.fail(res, 404, 'Document not found');
   const emp = await Employee.findById(d.employee, 'name').lean();
-  const n = await inbox.toEmployees([d.employee], { icon: 'file-clock', text: `${d.title} ${d.expiryDate ? `expires on ${d.expiryDate}` : 'needs renewing'}. Please upload the new one.`, link: 'hr-docs' });
+  const n = await inbox.toEmployees([d.employee], { email: 'document_expiry', icon: 'file-clock', text: `${d.title} ${d.expiryDate ? `expires on ${d.expiryDate}` : 'needs renewing'}. Please upload the new one.`, link: 'hr-docs' });
   await S.audit(req, 'Documents', `Sent an expiry reminder for ${d.title} (${emp ? emp.name : ''})`, d.docId);
   ok(res, { message: n ? `Reminder sent to ${emp.name}` : `${emp ? emp.name : 'They'} have no login, so no reminder could be sent` });
 };

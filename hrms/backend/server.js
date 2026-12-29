@@ -90,6 +90,7 @@ app.use('/api/payroll', payrollRoutes.payroll);
 app.use('/api/security', securityRoutes.security);
 app.use('/api/access', accessRoutes.access);
 app.use('/api/notifications', notificationRoutes.notifications);
+app.use('/api/mail', require('./routes/mailRoutes').mail); // Outlook accounts, written emails, email settings and log
 app.use('/api/public', require('./routes/publicRoutes').pub); // careers page (no sign-in)
 app.use('/api/tax', require('./routes/taxRoutes').tax); // income tax declarations, proofs, rules (HR-084)
 app.use('/api', (req, res) => res.status(404).json({ success: false, message: 'Route not found' }));

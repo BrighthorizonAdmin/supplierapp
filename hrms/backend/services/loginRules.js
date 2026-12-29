@@ -53,7 +53,7 @@ async function checkSignIn(req, res, user) {
   if (r.devices && r.devices.trustedOnly && !(known && known.allowed)) {
     if (!known) {
       await User.updateOne({ _id: user._id }, { $push: { 'restrictions.devices.known': { $each: [{ id, label: label(req), firstSeen: now, lastSeen: now, allowed: false }], $slice: -MAX_DEVICES } } });
-      await inbox.toRoles(['ADMIN'], { icon: 'shield-alert', text: `${user.name} tried to sign in from a new device (${label(req)}). Allow it in Users & access.`, link: 'admin-access' }).catch(() => {});
+      await inbox.toRoles(['ADMIN'], { email: 'new_device_alert', icon: 'shield-alert', text: `${user.name} tried to sign in from a new device (${label(req)}). Allow it in Users & access.`, link: 'admin-access' }).catch(() => {});
     } else await User.updateOne({ _id: user._id, 'restrictions.devices.known.id': id }, { $set: { 'restrictions.devices.known.$.lastSeen': now } });
     await refuse(req, user, `device not approved (${label(req)})`);
     return 'This account can sign in only from approved devices. Your Admin has been asked to allow this one.';

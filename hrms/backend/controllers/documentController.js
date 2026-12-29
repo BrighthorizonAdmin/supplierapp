@@ -4,7 +4,7 @@ const Counter = require('../models/Counter');
 const { accessLevel } = require('../services/employeeAccess');
 const S = require('../services/employeeService');
 const F = require('../services/employeeFields');
-const { saveUpload, sendStored } = require('../services/fileStore');
+const { saveUpload, sendStored, storedExists } = require('../services/fileStore');
 const { docRow } = require('./employeeController');
 
 const CATEGORIES = ['Offer & appointment', 'Identity & address', 'Agreements & certificates', 'Payslips & tax'];
@@ -96,7 +96,7 @@ exports.download = async (req, res) => {
     file = doc.versions.find(x => String(x.version) === String(req.params.v));
     if (!file) return res.status(404).json({ success: false, message: 'Version not found' });
   }
-  if (doc.restricted && a.lv !== 'self') await S.audit(req, 'Documents', `Opened restricted document: ${doc.title} (${emp.name})${req.params.v !== undefined ? `, older version ${file.version}` : ''}`, doc.docId); // HR-031: the version is named
+  if (doc.restricted && a.lv !== 'self' && storedExists(file)) await S.audit(req, 'Documents', `Opened restricted document: ${doc.title} (${emp.name})${req.params.v !== undefined ? `, older version ${file.version}` : ''}`, doc.docId); // HR-031: the version is named
   return sendStored(res, file, file.originalName || doc.title);
 };
 

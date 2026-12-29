@@ -107,6 +107,7 @@ policies.delete('/:policyId', HR, a(P.remove));
 const auditLogs = express.Router();
 auditLogs.get('/', protect, authorize('ADMIN'), sanitize, a(E.auditLogs));
 auditLogs.get('/export', protect, authorize('ADMIN'), sanitize, a(E.auditExport));
+auditLogs.post('/export-event', protect, sanitize, a(E.exportEvent)); // HR-133: exports made in the browser (any role; checked per kind)
 
 /* /api/document-requests (HR-032) – HR, Admin: all; others: their own */
 const DR = require('../controllers/docRequestController');

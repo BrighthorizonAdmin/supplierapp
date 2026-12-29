@@ -9,7 +9,7 @@ import { canOpen } from '../../utils/hr.js';
 import { openModal, toast } from '../../utils/ui.js';
 import NotificationsModal from '../modals/NotificationsModal.jsx';
 import QuickCreateModal from '../modals/QuickCreateModal.jsx';
-import { openEmployee } from '../modals/EmployeeProfileModal.jsx';
+import { searchEmployee } from '../modals/EmployeeProfileModal.jsx';
 
 // Top bar: back, breadcrumb, search, "View as" role switch, theme, notifications, New.
 export default function Navbar({ route, title, onMenu }) {
@@ -24,10 +24,7 @@ export default function Navbar({ route, title, onMenu }) {
   const switchRole = r => { if (r === role) return; switchServerRole(r).then(u => { toast(`Now using the ${ROLE_AS[r].label} role as ${u.name}`); if (!canOpen(route)) nav('/hr-me'); }).catch(err => toast(errorText(err))); };
   const onSearch = e => {
     if (e.key !== 'Enter') return;
-    const q = e.target.value.trim().toLowerCase(); if (!q) return;
-    const em = db.emp.find(z => (z.name + z.id + z.des).toLowerCase().includes(q));
-    if (em) { openEmployee(em.id); return; }
-    toast(`No employee matches “${e.target.value}”`);
+    searchEmployee(db.emp, e.target.value);
   };
   return (
     <header className="h-12 shrink-0 glass shadow-[0_.5px_0_var(--hair)] px-3 sm:px-5 flex items-center gap-2.5 z-20">
@@ -46,6 +43,11 @@ export default function Navbar({ route, title, onMenu }) {
         <div className="seg hidden md:inline-flex" role="group" aria-label="View as role">
           {Object.entries(ROLE_AS).filter(([k]) => roles.includes(k)).map(([k, r]) => <button key={k} type="button" data-role-as={k} className={k === role ? 'on' : ''} title={`Use the ${r.label} role`} onClick={() => switchRole(k)}>{r.label}</button>)}
         </div>
+        {/* phones: the same switch as a dropdown (the buttons above need 768 px) */}
+        <label className="md:hidden shrink-0" title="View as role"><span className="sr-only">View as role</span>
+          <select data-role-select="" className="field !h-8 !w-auto pr-7 text-[12.5px] font-medium" value={role} onChange={e => switchRole(e.target.value)}>
+            {Object.entries(ROLE_AS).filter(([k]) => roles.includes(k)).map(([k, r]) => <option key={k} value={k}>{r.label}</option>)}
+          </select></label>
       </> : null}
       <button className="icon-btn" data-theme-toggle="" aria-label={`Switch to ${dark ? 'light' : 'dark'} theme`} title={`Switch to ${dark ? 'light' : 'dark'} theme`} onClick={toggleTheme}><Icon name={dark ? 'sun' : 'moon'} /></button>
       <button className="icon-btn relative" aria-label="Notifications" data-modal="notifications" onClick={() => openModal(<NotificationsModal />)}><Icon name="bell" />{unread ? <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-bad text-white text-[9px] font-bold grid place-items-center ring-2 ring-surface">{unread}</span> : null}</button>

@@ -137,6 +137,13 @@ export default function EmployeeProfileModal({ id }) {
 }
 
 // open someone's profile: the full page for Admin, HR and managers (their own team), otherwise the popup
+/** Employee search (top bar, and the menu on phones): Enter opens the first employee whose name, ID or designation matches. */
+export function searchEmployee(emps, raw) {
+  const q = String(raw || '').trim().toLowerCase(); if (!q) return;
+  const em = emps.find(z => (z.name + z.id + z.des).toLowerCase().includes(q));
+  if (em) { openEmployee(em.id); return; }
+  toast(`No employee matches “${raw}”`);
+}
 export function openEmployee(id) {
   const e = getDB().emp.find(x => x.id === id);
   if (e && canOpen('hr-employees') && inScope(e.name)) { closeModal(); navigate(`/hr-employees/${id}`); }
