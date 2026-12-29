@@ -8,3 +8,4 @@ uploads/products/*
 !uploads/documents/.gitkeep
 !uploads/products/.gitkeep
 .DS_Store
+.env.local

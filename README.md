@@ -8,7 +8,6 @@ The project is in [`hrms/`](hrms/):
 | `hrms/frontend` | React (Vite) app, http://localhost:5173 |
 | `hrms/docs` | Role permissions, manager module, MongoDB notes |
 | `hrms/postman` | API test collections and sample files |
-| `hrms/backup` | The earlier HTML frontend, kept for reference (not used) |
 
 Start each one in its own terminal:
 
