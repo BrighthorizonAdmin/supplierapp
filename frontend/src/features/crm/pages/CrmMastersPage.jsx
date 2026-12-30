@@ -160,9 +160,11 @@ const CrmMastersPage = () => {
       toast(on ? `${u.name} is active again and can log in` : `${u.name} made inactive. They cannot log in now`);
     } catch (e) { fail(e); } finally { setBusyId(''); }
   };
+  // the switch: anyone with at least one CRM role (a 'user' role etc. next to it is fine), never super admin / admin
+  const toggleable = (u) => { const r = [].concat(u.role || []); return isSA && !!crmRoles && r.some((x) => crmRoles.includes(x)) && !r.some((x) => x === 'super-admin' || x === 'admin'); };
   const activeTd = (u) => {
     const off = u.isActive === false;
-    if (!editable(u)) return <td>{off ? <Pill t="Inactive" /> : <Pill t="Confirmed" tone="good" />}</td>;
+    if (!toggleable(u)) return <td>{off ? <Pill t="Inactive" /> : <Pill t="Confirmed" tone="good" />}</td>;
     const self = String(u._id) === String(myId);
     return (
       <td><label className="row sm" style={{ gap: 6, cursor: self || busyId ? 'default' : 'pointer' }} title={self ? 'You cannot make yourself inactive' : off ? 'Inactive: cannot log in, not in the lead dropdowns. Switch on to make active' : 'Active: can log in and shows in the lead dropdowns. Switch off to make inactive'}>
