@@ -3,7 +3,9 @@ import { iso, TODAY, MON3, fdate } from '../ui/kit';
 
 export const LST = ['Raw', 'Details Found', 'Interested', 'Suspension'];
 export const LSTONE = { Raw: '', 'Details Found': 'info', Interested: 'good', Suspension: 'warn' };
-export const NSRC = { IndiaMART: ['warn', 'shopping-bag'], 'Meta Ads': ['info', 'megaphone'], 'Inbound Enquiry': ['good', 'phone-incoming'], 'Excel Upload': ['', 'file-spreadsheet'], Event: ['vio', 'calendar-days'], Website: ['', 'globe'] };
+export const NSRC = { IndiaMART: ['warn', 'shopping-bag'], 'Meta Ads': ['info', 'megaphone'], 'Inbound Enquiry': ['good', 'phone-incoming'], 'Excel Upload': ['', 'file-spreadsheet'], Event: ['vio', 'calendar-days'], Website: ['', 'globe'], WhatsApp: ['good', 'message-circle'], Manual: ['', 'pencil'] };
+// a lead with no source was typed in by hand (New lead form)
+export const MANUAL_SRC = 'Manual';
 export const PRI = ['', 'Low', 'Medium', 'High'];
 export const NCOLS = { product: 'Requirement', received: 'Received on', next: 'Next activity', name: 'Lead', referred: 'Lead Referred By', assigned: 'Assigned on', closed: 'Closed on', contact: 'Contact name', email: 'Email', phone: 'Mobile 1', city: 'City', country: 'Country', sp: 'Salesperson', team: 'Sales Team', source: 'Source', campaign: 'Campaign', stage: 'Stage', priority: 'Priority', prob: 'Probability', created: 'Created on' };
 
@@ -25,7 +27,7 @@ export const ldt = (d) => { if (!d) return ''; const x = new Date(d); if (Number
 export const DTL = { cr: ['Creation', (n) => n.createdAt], as: ['Assigned', (n) => n.assignedAt], cl: ['Closed', nclosedAt] };
 
 export const nval = (n, k) => ({
-  name: n.name, contact: n.contactName, email: n.email, phone: n.phone, city: ncity(n), country: 'India', sp: nsp(n), team: nteam(n), source: n.source,
+  name: n.name, contact: n.contactName, email: n.email, phone: n.phone, city: ncity(n), country: 'India', sp: nsp(n), team: nteam(n), source: n.source || MANUAL_SRC,
   campaign: n.campaign, medium: n.medium, stage: n.stage, priority: PRI[n.priority] || '', prob: n.probability, created: ncreated(n), company: ncompany(n),
   product: n.product, received: n.receivedAt || n.createdAt || '', next: (nacts(n).map((a) => a.d).sort()[0]) || '',
   dealType: n.dealType, industry: n.industry, territory: n.territory, lostReason: n.lostReason, closed: nclosed(n), code: n.leadCode,

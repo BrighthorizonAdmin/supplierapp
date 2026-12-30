@@ -38,6 +38,7 @@ export const crmApi = {
   removeCity: (name) => api.delete(`/crm/masters-city/${encodeURIComponent(name)}`).then(d),
   setPeople: (list, ids) => api.put(`/crm/masters-people/${list}`, { ids }).then(d),
   peopleRoles: () => api.get('/crm/masters-people-roles').then(d),
+  inactivePeople: () => api.get('/crm/masters-people-inactive').then(d),
   updatePerson: (id, body) => api.put(`/crm/masters-people-user/${id}`, body).then(d),
   createPerson: (list, body) => api.post(`/crm/masters-people/${list}/user`, body).then(d),
 

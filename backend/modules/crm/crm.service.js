@@ -232,6 +232,13 @@ const crmOnlyRoles = async () => {
   const crmP = (x) => typeof x === 'string' && (x.startsWith('crm:') || x.startsWith('crm.')) && x !== 'crm:*';
   return roles.filter((r) => (r.permissions || []).length && r.permissions.every(crmP)).map((r) => ({ name: r.name, description: r.description || '' }));
 };
+// Masters → Salesperson: people made inactive (CRM roles only), listed there so they can be made active again.
+// The dropdown list (listUsers) still leaves every inactive user out.
+const listInactivePeople = async () => {
+  const allowed = (await crmOnlyRoles()).map((r) => r.name);
+  const users = await User.find({ isActive: false }).select('name email role lastLogin isActive').sort({ name: 1 }).lean();
+  return users.filter((u) => { const r = [].concat(u.role || []); return r.length && r.every((x) => allowed.includes(x)); }).map((u) => ({ ...u, crm: true }));
+};
 const createPerson = async (list, data, me) => {
   if (!PEOPLE_KEYS.includes(list)) throw new AppError('Unknown list', 400);
   const name = String(data.name || '').trim().replace(/\s+/g, ' ');
@@ -273,6 +280,7 @@ const updatePerson = async (id, data, me) => {
   if (data.isActive !== undefined) {
     if (String(user._id) === String(me.id) && data.isActive === false) throw new AppError('You cannot deactivate yourself', 400);
     user.isActive = !!data.isActive;
+    require('../../middlewares/auth.middleware').forgetActive(user._id); // an inactive user is logged out on their next request
   }
   // the password is set and changed only by the person themselves (first login, then Change password)
   if (data.password) throw new AppError('The salesperson sets and changes their own password. Ask them to use Change password, or Forgot password on the login page.', 400);
@@ -935,7 +943,7 @@ const _h = { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QU
 module.exports = {
   _h, nextLeadCode, mergeSelected,
   _pro: { pickProspect, prospectDup, nameKey, phoneKey }, renameMaster,
-  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, saveState, removeCity, getCityInfo, setPeople, crmOnlyRoles, createPerson, updatePerson,
+  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, saveState, removeCity, getCityInfo, setPeople, crmOnlyRoles, createPerson, updatePerson, listInactivePeople,
   listProspects, createProspect, updateProspect, checkProspect, mergeProspects,
   getLeads, freshLeads, getLeadById, createLead, updateLead, addTimeline, saveActivity, completeActivity,
   markLost, restoreLead, setArchived, duplicateLead, getSimilar, mergeLeads, importLeads,
