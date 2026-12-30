@@ -8,7 +8,7 @@ const Ctx = createContext(null);
 export const useCrm = () => useContext(Ctx);
 
 // UI state that the mockup keeps between screens (S.nl / S.od): filters, grouping, view, page...
-export const NL0 = { q: '', f: [], g: '', fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
+export const NL0 = { q: '', f: [], g: '', ga: false, fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
   // list columns (requirement doc: Lead, Email, City, Country, Salesperson, Sales Team; more can be shown)
   order: ['name', 'referred', 'email', 'city', 'country', 'sp', 'team', 'created', 'assigned', 'closed', 'product', 'source', 'stage', 'next', 'received', 'contact', 'phone', 'campaign', 'priority', 'prob'],
   vis: { name: 1, referred: 1, email: 1, city: 1, country: 1, sp: 1, team: 1, created: 1, assigned: 1 }, cf: {}, cfOn: true, cust: [], rng: {}, ff: {} };
@@ -70,19 +70,25 @@ export const CrmStore = ({ children }) => {
   const people = useCallback((list, ...keep) => {
     const pl = masters.people || {};
     let ids = (pl[list] || []).map(String);
-    // Presales Person 1 & 2 also offer everyone in the Salesperson list (only when Presales has its own ticks; none ticked = everyone anyway)
-    if (list === 'presales' && ids.length) ids = [...new Set([...ids, ...(pl.salesperson || []).map(String)])];
+    // Presales Person 1 & 2 also offer everyone in the Salesperson list. No ticks in either list = everyone with CRM access
+    if (list === 'presales' && ids.length) { const sp = (pl.salesperson || []).map(String); ids = sp.length ? [...new Set([...ids, ...sp])] : []; }
     const k = keep.map(idOf).filter(Boolean);
     return users.filter((u) => (u.crm !== false && (!ids.length || ids.includes(String(u._id)))) || k.includes(String(u._id)));
   }, [masters, users]);
+  // Presales dropdowns: everyone except the salesperson assigned on the record and the person in the other presales box.
+  // Someone already saved in this box stays listed, so an older record never looks empty
+  const presalesFor = useCallback((rec, own, other) => {
+    const cur = idOf(rec[own]); const out = [idOf(rec.salesperson), idOf(rec[other])];
+    return people('presales', rec[own]).filter((u) => String(u._id) === cur || !out.includes(String(u._id)));
+  }, [people]);
   const activePros = useCallback((...keep) => { const k = keep.map(idOf).filter(Boolean); return prospects.filter((p) => (p.active !== false && !p.mergedInto) || k.includes(String(p._id))); }, [prospects]);
 
   const value = useMemo(() => ({
     leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp,
-    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters, people, activePros,
+    masters, M: (k) => masters.lists[k] || [], reloadMasters, setMasters, people, presalesFor, activePros,
     users, setUsers, prospects, setProspects, reloadProspects,
     nl, setNl, patchNl: (p) => setNl((s) => ({ ...s, ...p })),
-  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, people, activePros, users, prospects, reloadProspects, nl]);
+  }), [leads, leadsLoaded, reloadLeads, putLead, opps, oppsLoaded, reloadOpps, putOpp, masters, reloadMasters, people, presalesFor, activePros, users, prospects, reloadProspects, nl]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 };

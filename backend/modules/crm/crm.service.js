@@ -11,6 +11,7 @@ const User = require('../auth/model/User.model');
 const { DEFAULT_MASTERS, DEFAULT_CITIES } = require('./crm.defaults');
 const { checkMail, sendMail } = require('./crm.mail');
 const { AppError } = require('../../middlewares/error.middleware');
+const { staysPlanned, plannedLine, noteHtml } = require('./crm.activity');
 const { generateCode, isDupCode } = require('./crmCode');
 const { leadVisible, leadFilter, canAssign, crmRoleSet, hasCrm } = require('./crm.access');
 const auto = require('./crm.automation');
@@ -377,12 +378,12 @@ const pickProspect = (data, cur) => {
   if ('partner' in out) out.partner = !!out.partner;
   if (Array.isArray(out.productLines)) out.productLines = out.productLines.map(String);
   ['name', 'phone', 'landline', 'email', 'city', 'state'].forEach((k) => { if (typeof out[k] === 'string') out[k] = out[k].trim(); });
-  checkPhone('Mobile', out.phone); checkPhone('Landline', out.landline); checkEmail('Email', out.email);
+  checkPhone('Mobile 1', out.phone); checkPhone('Mobile 2', out.landline); checkEmail('Email', out.email);
   if (typeof out.gstin === 'string') { out.gstin = out.gstin.trim().toUpperCase(); if (!cur || out.gstin !== String(cur.gstin || '').trim().toUpperCase()) checkGst('Tax ID (GSTIN)', out.gstin); } // an old GSTIN that is not being changed never blocks other edits
   if (Array.isArray(out.contacts)) {
     out.contacts = out.contacts.filter((c) => c && String(c.name || '').trim()).slice(0, 100).map((c) => {
       const n = String(c.name).trim();
-      checkEmail(`Contact ${n} · Email`, c.email); checkPhone(`Contact ${n} · Phone`, c.phone); checkPhone(`Contact ${n} · Mobile`, c.mobile);
+      checkEmail(`Contact ${n} · Email`, c.email); checkPhone(`Contact ${n} · Mobile 1`, c.phone); checkPhone(`Contact ${n} · Mobile 2`, c.mobile);
       return { ...c, name: n, isDefault: !!c.isDefault };
     });
     // only one default contact
@@ -491,15 +492,19 @@ const mergeProspects = async ({ keep, ids }, userId) => {
   return { kept: await CrmProspect.findById(k._id).populate(...PRO_POP).lean(), merged: rest.map((r) => r.code) };
 };
 
+// Mobile 1 / Mobile 2: on a prospect they are stored as phone / landline, on a lead, opportunity and contact as phone / mobile.
+// second number: the first one in the list that is not the same as Mobile 1
+const otherNo = (one, ...list) => list.find((x) => x && phoneKey(x) !== phoneKey(one)) || '';
 // what a prospect puts in a lead's Contact section: an individual itself, or the company's default contact (else its first contact)
 const contactOf = async (pid) => {
   if (!pid || !isId(pid)) return null;
   const p = await CrmProspect.findById(pid).populate('company', 'street street2 city pin state country website').lean();
   if (!p) return null;
-  if (p.type === 'Individual') return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, mobile: '', ...(p.city || !p.company ? { street: p.street, street2: p.street2, city: p.city, pin: p.pin, state: p.state, country: p.country } : { street: p.company.street, street2: p.company.street2, city: p.company.city, pin: p.company.pin, state: p.company.state, country: p.company.country }), website: p.website || p.company?.website };
+  if (p.type === 'Individual') return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, mobile: otherNo(p.phone || p.landline, p.landline), ...(p.city || !p.company ? { street: p.street, street2: p.street2, city: p.city, pin: p.pin, state: p.state, country: p.country } : { street: p.company.street, street2: p.company.street2, city: p.company.city, pin: p.company.pin, state: p.company.state, country: p.company.country }), website: p.website || p.company?.website };
   const cs = (p.contacts || []).filter((c) => !c.kind || c.kind === 'Contact');
   const c = cs.find((x) => x.isDefault) || cs[0] || {};
-  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, street: p.street, street2: p.street2, city: p.city, pin: p.pin, state: p.state, country: p.country, website: p.website };
+  const one = c.phone || p.phone || p.landline;
+  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: one, mobile: otherNo(one, c.mobile, p.phone, p.landline), street: p.street, street2: p.street2, city: p.city, pin: p.pin, state: p.state, country: p.country, website: p.website };
 };
 // First prospect on a lead: only the empty fields fill (typed / IndiaMART / WhatsApp details stay).
 // Prospect changed to another one: the new prospect's details replace what is on the lead. A full contact (name with a phone or
@@ -527,7 +532,7 @@ const fillFromProspect = async (pid, current, set, oldPid) => {
 const LEAD_FIELDS = {
   name: 'Lead Name', stage: 'Stage', probability: 'Probability',
   prospect: 'Prospect', intRef: 'Internal Reference', website: 'Website', language: 'Language', street: 'Street', street2: 'Street 2', city: 'City', pin: 'ZIP', state: 'State', country: 'Country',
-  contactName: 'Contact Name', title: 'Title', email: 'Email', jobPosition: 'Job Position', phone: 'Phone', mobile: 'Mobile',
+  contactName: 'Contact Name', title: 'Title', email: 'Email', jobPosition: 'Job Position', phone: 'Mobile 1', mobile: 'Mobile 2',
   salesperson: 'Salesperson', presales1: 'Presales Person 1', presales2: 'Presales Person 2', salesTeam: 'Sales Team',
   dealType: 'Type of Deal', product: 'Deal Product or Service', brand: 'Brand', referredBy: 'Lead Referred By', partner: 'Partner',
   priority: 'Priority', tags: 'Tags', nature: 'Nature of Business', industry: 'Industry', verticals: 'Vertical',
@@ -759,11 +764,12 @@ const saveActivity = async (id, data, user, activityId) => {
   const summary = String(data.summary || '').trim() || String(data.type).trim();
   if (activityId) { const a = lead.activities.id(activityId); if (a) a.deleteOne(); }
   markStarted(lead, user);
-  if ((data.mode || 'plan') === 'plan') {
-    lead.activities.push({ type: String(data.type).trim(), due, assignedTo, summary, createdBy: user.id });
+  const note = String(data.note || '').trim();
+  if (staysPlanned(data.mode, due)) {
+    lead.activities.push({ type: String(data.type).trim(), due, assignedTo, summary, note, createdBy: user.id });
+    if (data.mode === 'next') lead.timeline.push({ kind: 'change', text: plannedLine(String(data.type).trim(), due, summary, note), ...by(user) });
   } else {
-    const note = String(data.note || '').trim();
-    lead.timeline.push({ kind: 'change', text: `<b>${esc(data.type)}</b> done${summary !== data.type ? `: ${esc(summary)}` : ''}${note ? `<br>${esc(note)}` : ''}`, ...by(user) });
+    lead.timeline.push({ kind: 'change', text: `<b>${esc(data.type)}</b> done${summary !== data.type ? `: ${esc(summary)}` : ''}${noteHtml(note)}`, ...by(user) });
   }
   await lead.save();
   return getLeadById(id);
@@ -773,7 +779,7 @@ const completeActivity = async (id, activityId, user) => {
   const lead = await findLead(id, user);
   const a = lead.activities.id(activityId);
   if (!a) throw new AppError('Activity not found', 404);
-  lead.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}`, ...by(user) });
+  lead.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}${noteHtml(a.note)}`, ...by(user) });
   a.done = true; a.doneAt = new Date();
   await lead.save();
   return getLeadById(id);
@@ -904,7 +910,7 @@ const importLeads = async (rows, user) => {
     if (coName) {
       prospect = byKey.get(nameKey(coName));
       if (!prospect) {
-        const body = { type: 'Company', name: coName, city: r.city || '', state: r.state || '', phone: r.phone || r.mobile || '', email: em, contacts: r.contact ? [{ kind: 'Contact', name: r.contact, email: em, phone: r.phone || '', mobile: r.mobile || '', isDefault: true }] : [] };
+        const body = { type: 'Company', name: coName, city: r.city || '', state: r.state || '', phone: r.phone || r.mobile || '', landline: otherNo(r.phone || r.mobile, r.mobile), email: em, contacts: r.contact ? [{ kind: 'Contact', name: r.contact, email: em, phone: r.phone || '', mobile: r.mobile || '', isDefault: true }] : [] };
         try { prospect = (await createProspect(body, user.id))._id; prospectsMade++; } catch (e) {
           // same phone / email as another prospect: link that one instead of making a duplicate
           const { dup } = await prospectDup(body); prospect = dup ? dup._id : '';

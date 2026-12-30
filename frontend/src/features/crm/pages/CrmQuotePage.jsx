@@ -84,7 +84,7 @@ const CrmQuotePage = () => {
   const overLimit = (d) => (Number(d) || 0) > limit && (Number(d) || 0) > (q.approvedDisc || 0) && !q.canApprove;
   const ap = q.approval || {};
   const apPending = ap.status === 'Pending';
-  const canDecide = ap.kind === 'cancel' ? q.canCancel : q.canApprove; // cancelling a Sales Order: super admin only
+  const canDecide = ap.kind === 'cancel' ? q.canCancel : q.canApprove; // cancelling a Sales Order: super admin or CRM admin
   const liveInv = (q.invoices || []).filter((i) => i.status !== 'Cancelled');
   const activeInv = liveInv[0];
   const balance = q.balance ?? t.total;
@@ -494,12 +494,12 @@ const CrmQuotePage = () => {
         const so = q.stage === 'Sales Order';
         const go = async () => {
           if (so && !why.trim()) { toast('Write the reason'); document.getElementById('od-cwhy')?.focus(); return; }
-          const d = await run(() => crmApi.cancelQuote(q._id, { reason: why.trim() }), so ? (q.canCancel ? 'Sales Order cancelled' : 'Cancellation request sent to the super admin') : 'Quotation cancelled');
+          const d = await run(() => crmApi.cancelQuote(q._id, { reason: why.trim() }), so ? (q.canCancel ? 'Sales Order cancelled' : 'Cancellation request sent to the super admin and CRM admin') : 'Quotation cancelled');
           if (d) setDlg(null);
         };
         return (
           <Dlg title={so ? (q.canCancel ? 'Cancel Sales Order' : 'Request cancellation') : 'Cancel quotation'} size="sm" onClose={() => setDlg(null)} foot={<><OB t={so ? (q.canCancel ? 'Cancel Sales Order' : 'Send request') : 'Cancel quotation'} cls="p" onClick={go} /><OB t="Keep it" onClick={() => setDlg(null)} /></>}>
-            <p style={{ margin: '0 0 8px' }}>{so && !q.canCancel ? <>Only the super admin can cancel a confirmed Sales Order. Your request for <b>{q.number}</b> ({money(q.total)}) is sent to them with the reason below.</> : so ? <>Cancel confirmed Sales Order <b>{q.number}</b> ({money(q.total)})? The opportunity goes back to its earlier stage. You can set the quotation back to draft later.</> : <>Cancel <b>{q.number}</b>? You can set it back to draft later.</>}</p>
+            <p style={{ margin: '0 0 8px' }}>{so && !q.canCancel ? <>Only the super admin or a CRM admin can cancel a confirmed Sales Order. Your request for <b>{q.number}</b> ({money(q.total)}) is sent to them with the reason below.</> : so ? <>Cancel confirmed Sales Order <b>{q.number}</b> ({money(q.total)})? The opportunity goes back to its earlier stage. You can set the quotation back to draft later.</> : <>Cancel <b>{q.number}</b>? You can set it back to draft later.</>}</p>
             <Ofr label={so ? 'Reason *' : 'Reason'} id="cwhy"><textarea className="oin" id="od-cwhy" rows={3} value={why} onChange={(e) => setWhy(e.target.value)} placeholder={so ? 'Required: why the order is cancelled' : 'Optional'} /></Ofr>
           </Dlg>
         );

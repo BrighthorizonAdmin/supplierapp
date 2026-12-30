@@ -12,8 +12,9 @@ const CrmOpportunity = require('./model/CrmOpportunity.model');
 const CrmProspect = require('./model/CrmProspect.model');
 const CrmMaster = require('./model/CrmMaster.model');
 const User = require('../auth/model/User.model');
+const { staysPlanned, noteHtml } = require('./crm.activity');
 const { AppError } = require('../../middlewares/error.middleware');
-const { mine, isManager, crmRoleSet, hasCrm, canAssign, oppVisible, oppFilter } = require('./crm.access');
+const { mine, isManager, crmRoleSet, hasCrm, canAssign, oppVisible, oppFilter, ADMIN_ROLES } = require('./crm.access');
 const { generateCode } = require('./crmCode');
 const { _h } = require('./crm.service');
 const auto = require('./crm.automation');
@@ -73,7 +74,7 @@ const setRules = async (body, u) => {
 const managerIds = async (saOnly) => {
   const Role = require('../roles/role.model');
   const roles = saOnly ? [] : await Role.find({ permissions: { $in: ['*', 'crm:*', 'crm:all', 'crm:team'] } }).select('name').lean();
-  const users = await User.find({ role: { $in: ['super-admin', ...roles.map((r) => r.name)] }, isActive: { $ne: false } }).select('_id').lean();
+  const users = await User.find({ role: { $in: [...(saOnly ? ADMIN_ROLES : ['super-admin']), ...roles.map((r) => r.name)] }, isActive: { $ne: false } }).select('_id').lean();
   return users.map((x) => String(x._id));
 };
 const tellManagers = async (q, u, title, message, saOnly) => {
@@ -228,7 +229,7 @@ const putActivity = (doc, data, u, activityId) => {
   const summary = str(data.summary) || type;
   const note = str(data.note);
   if (activityId) { const a = doc.activities.id(activityId); if (a) a.deleteOne(); }
-  if ((data.mode || 'plan') === 'plan') {
+  if (staysPlanned(data.mode, due)) {
     doc.activities.push({ type, due, assignedTo, summary, note, createdBy: u.id });
     doc.timeline.push({ kind: 'sys', text: `Activity <b>${esc(type)}</b> scheduled for ${esc(due.toISOString().slice(0, 10))}${summary !== type ? `: ${esc(summary)}` : ''}`, ...by(u) });
   } else {
@@ -240,7 +241,7 @@ const doneActivity = (doc, activityId, u) => {
   if (!a) throw new AppError('Activity not found', 404);
   if (a.done) return;
   a.done = true; a.doneAt = new Date();
-  doc.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}`, ...by(u) });
+  doc.timeline.push({ kind: 'change', text: `<b>${esc(a.type)}</b> done${a.summary && a.summary !== a.type ? `: ${esc(a.summary)}` : ''}${noteHtml(a.note)}`, ...by(u) });
 };
 const setFollower = async (doc, userId, add, u) => {
   if (!isId(rid(userId))) throw new AppError('Choose the person to add', 400);
@@ -426,7 +427,7 @@ const listQuotes = async (u, query = {}) => {
   return rows.map((q) => ({ ...q, activities: pendingActs(q.activities), invoices: inv.filter((i) => String(i.quotation) === String(q._id)) }));
 };
 
-// a confirmed Sales Order is cancelled / reopened only by the super admin; everyone else sends a cancellation request
+// a confirmed Sales Order is cancelled / reopened only by the super admin or a CRM admin; everyone else sends a cancellation request
 const canCancelQ = (u) => !!u && !!u.sa;
 const findQ = async (id, u) => {
   const q = isId(id) ? await CrmQuotation.findById(id) : null;
@@ -620,7 +621,7 @@ const setStage = async (id, stage, u, remark) => {
   if (q.stage === 'Cancelled') throw new AppError('This quotation is cancelled. Set it back to draft first.', 400);
   if (q.stage === 'Quotation Sent' && ['Draft', 'Quotation'].includes(stage)) return reviseQuote(id, u, stage);
   if (q.stage === 'Sales Order') {
-    if (!canCancelQ(u)) throw new AppError('Only the super admin can reopen a confirmed Sales Order. Send a cancellation request instead.', 403);
+    if (!canCancelQ(u)) throw new AppError('Only the super admin or a CRM admin can reopen a confirmed Sales Order. Send a cancellation request instead.', 403);
     const inv = await CrmInvoice.exists({ quotation: q._id, status: { $ne: 'Cancelled' } });
     if (inv) throw new AppError('This Sales Order has an invoice. Cancel the invoice first.', 400);
   }
@@ -651,7 +652,7 @@ const setStage = async (id, stage, u, remark) => {
   return getQuote(id, u);
 };
 
-// Cancel. A confirmed Sales Order is cancelled only by the super admin; a salesperson's cancel becomes a request with a reason.
+// Cancel. A confirmed Sales Order is cancelled only by the super admin or a CRM admin; a salesperson's cancel becomes a request with a reason.
 const doCancel = async (q, u, note) => {
   const inv = await CrmInvoice.exists({ quotation: q._id, status: { $ne: 'Cancelled' } });
   if (inv) throw new AppError('This Sales Order has an invoice. Cancel the invoice first.', 400);
@@ -670,10 +671,10 @@ const cancelQuote = async (id, u, body = {}) => {
   if (q.stage === 'Sales Order') {
     if (!reason) throw new AppError('Write why the confirmed order is cancelled', 400);
     if (!canCancelQ(u)) {
-      if (q.approval && q.approval.kind === 'cancel' && q.approval.status === 'Pending') throw new AppError('Cancellation is already requested. The super admin has to approve it.', 400);
+      if (q.approval && q.approval.kind === 'cancel' && q.approval.status === 'Pending') throw new AppError('Cancellation is already requested. The super admin or a CRM admin has to approve it.', 400);
       if (await CrmInvoice.exists({ quotation: q._id, status: { $ne: 'Cancelled' } })) throw new AppError('This Sales Order has an invoice. Cancel the invoice first.', 400);
       q.approval = { kind: 'cancel', status: 'Pending', reason, by: u.id, byName: u.name || '', at: new Date() };
-      q.timeline.push({ kind: 'sys', text: `<b>Cancellation requested</b> · waiting for the super admin<br>Reason: ${esc(reason)}`, ...by(u) });
+      q.timeline.push({ kind: 'sys', text: `<b>Cancellation requested</b> · waiting for the super admin or a CRM admin<br>Reason: ${esc(reason)}`, ...by(u) });
       await q.save();
       await tellManagers(q, u, `Cancellation request: ${q.number}`, `${u.name || 'A salesperson'} asked to cancel Sales Order ${q.number} · "${q.customerName}": ${reason}`, true);
       return getQuote(id, u);
@@ -689,13 +690,13 @@ const decideApproval = async (id, { approve, note }, u) => {
   const q = await findQ(id, u);
   const ap = q.approval || {};
   if (ap.status !== 'Pending') throw new AppError('Nothing is waiting for approval on this quotation', 400);
-  if (ap.kind === 'cancel' && !canCancelQ(u)) throw new AppError('Only the super admin can approve or reject a cancellation', 403);
+  if (ap.kind === 'cancel' && !canCancelQ(u)) throw new AppError('Only the super admin or a CRM admin can approve or reject a cancellation', 403);
   const n = str(note).slice(0, 500);
   const why = ap.reason || '';
   const what = ap.kind === 'cancel' ? 'cancellation of the Sales Order' : `${num(ap.maxDisc)}% discount`;
   q.approval.status = approve ? 'Approved' : 'Rejected';
   q.approval.decidedBy = u.id; q.approval.decidedByName = u.name || ''; q.approval.decidedAt = new Date(); q.approval.note = n;
-  q.timeline.push({ kind: 'change', text: `${ap.kind === 'cancel' ? 'Super admin' : 'Manager'} <b>${esc(u.name || '')}</b> <b>${approve ? 'approved' : 'rejected'}</b> the ${esc(what)}${n ? `<br>${esc(n)}` : ''}`, ...by(u) });
+  q.timeline.push({ kind: 'change', text: `${ap.kind === 'cancel' ? 'Admin' : 'Manager'} <b>${esc(u.name || '')}</b> <b>${approve ? 'approved' : 'rejected'}</b> the ${esc(what)}${n ? `<br>${esc(n)}` : ''}`, ...by(u) });
   if (approve && ap.kind === 'discount') q.approvedDisc = Math.max(num(q.approvedDisc), num(ap.maxDisc));
   if (approve && ap.kind === 'cancel') await doCancel(q, u, `Cancelled after approval · ${why}`);
   else await q.save();

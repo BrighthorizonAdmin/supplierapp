@@ -1,7 +1,7 @@
 const express = require('express');
 const c = require('./crm.controller');
 const { authenticate } = require('../../middlewares/auth.middleware');
-const { need, enter, who } = require('./crm.access');
+const { need, enter, who, isCrmAdmin } = require('./crm.access');
 const { AppError } = require('../../middlewares/error.middleware');
 
 /**
@@ -22,14 +22,15 @@ const QR = need('quotes'); const QW = need('quotes', 'write');
 const IR = need('invoices'); const IW = need('invoices', 'write');
 const PW = need('products', 'write');
 const MW = need('masters', 'write');
-// creating / editing salespeople and other CRM users: super admin only
-const SA = (req, res, next) => ([].concat((req.user && req.user.role) || []).includes('super-admin') ? next()
-  : next(new AppError('Only the super admin can create or edit salespeople', 403)));
+// creating / editing salespeople and other CRM users: super admin and CRM admin
+const SA = (req, res, next) => (isCrmAdmin(req.user) ? next()
+  : next(new AppError('Only the super admin or a CRM admin can create or edit salespeople', 403)));
 const IMP = need('leads', 'import');
 const ARC = need('leads', 'archive');
 
 router.get('/users', R, c.listUsers);
 router.get('/insights', R, c.insights);
+router.get('/activity-list', LR, c.activityList); // Leads → Group By → Activity (own / team / everyone, by access)
 
 router.get('/masters', R, c.getMasters);
 router.put('/masters/salesperson-team/:userId', MW, c.setSalespersonTeam);
@@ -61,7 +62,7 @@ router.post('/prospects-import', W, geoUpload, (req, res, next) => prosImp.impor
 router.put('/masters-people/:list', MW, c.setPeople);
 router.get('/masters-people-roles', SA, c.peopleRoles);
 router.put('/masters-people-user/:id', SA, c.updatePerson);
-router.post('/masters-people/:list/user', SA, c.createPerson); // create the login user right here (super admin only)
+router.post('/masters-people/:list/user', SA, c.createPerson); // create the login user right here (super admin / CRM admin)
 router.put('/masters/:category', MW, c.updateMaster);
 router.post('/masters/:category/rename', MW, c.renameMaster); // edit one value; records using it follow
 router.get('/assignment', R, c.getAssign);

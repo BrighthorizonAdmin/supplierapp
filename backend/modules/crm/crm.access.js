@@ -25,6 +25,11 @@ const { AppError } = require('../../middlewares/error.middleware');
 const SP_TEAMS = 'Salesperson Teams';
 const AREAS = ['leads', 'opps', 'quotes', 'invoices', 'products', 'masters', 'reports'];
 
+// CRM admin powers (cancel / reopen a Sales Order, approve cancellations, create and edit salespeople): the super admin and the
+// crm-admin role. Only inside the CRM: users and roles of the whole app stay with User / Role Management.
+const ADMIN_ROLES = ['super-admin', 'crm-admin'];
+const isCrmAdmin = (user) => [].concat((user && user.role) || []).some((r) => ADMIN_ROLES.includes(r));
+
 const crmPerms = (user) => {
   const roles = [].concat((user && user.role) || []);
   const p = (user && user.permissions) || [];
@@ -95,7 +100,7 @@ const who = async (req) => {
   const u = req.user || {};
   const scope = scopeOf(u);
   const ids = scope === 'team' ? await teamIds(u) : [String(u.id)];
-  return { id: u.id, name: u.name, sa: [].concat(u.role || []).includes('super-admin'), all: scope === 'all', scope, ids, leadScope: scope !== 'all' };
+  return { id: u.id, name: u.name, sa: isCrmAdmin(u), all: scope === 'all', scope, ids, leadScope: scope !== 'all' };
 };
 
 // is this owner id one of "mine"?
@@ -134,10 +139,10 @@ const crmRoleSet = async () => {
 };
 const hasCrm = (user, set) => [].concat((user && user.role) || []).some((r) => set.has(r));
 
-// managers approve discounts above the limit (cancelling a confirmed Sales Order is for the super admin, see `sa` in who()): all-records or team scope
+// managers approve discounts above the limit (cancelling a confirmed Sales Order is for the super admin and CRM admin, see `sa` in who()): all-records or team scope
 const isManager = (u) => !!u && (u.all || u.scope === 'all' || u.scope === 'team');
 
-module.exports = { can, need, enter, who, scopeOf, mine, rid, leadVisible, leadFilter, oppVisible, oppFilter, canAssign, AREAS, crmRoleSet, hasCrm, isManager };
+module.exports = { can, need, enter, who, scopeOf, mine, rid, leadVisible, leadFilter, oppVisible, oppFilter, canAssign, AREAS, crmRoleSet, hasCrm, isManager, isCrmAdmin, ADMIN_ROLES };
 
 /**
  * Three ready-made CRM roles, added once if a role with that name does not exist yet.

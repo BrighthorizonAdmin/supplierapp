@@ -8,6 +8,7 @@ const CrmProspect = require('./model/CrmProspect.model');
 const User = require('../auth/model/User.model');
 const { checkMail, sendMail } = require('./crm.mail');
 const { AppError } = require('../../middlewares/error.middleware');
+const { staysPlanned, plannedLine, noteHtml } = require('./crm.activity');
 const { generateCode } = require('./crmCode');
 const { _h } = require('./crm.service');
 const { oppVisible: canSee, canAssign, leadVisible, leadFilter } = require('./crm.access');
@@ -244,8 +245,11 @@ const saveActivity = async (id, data, user, activityId) => {
   const assignedTo = data.assignedTo && isId(data.assignedTo) ? data.assignedTo : (o.salesperson || user.id);
   const summary = String(data.summary || '').trim() || String(data.type).trim();
   if (activityId) { const a = o.activities.id(activityId); if (a) a.deleteOne(); }
-  if ((data.mode || 'plan') === 'plan') o.activities.push({ type: String(data.type).trim(), due, assignedTo, summary, createdBy: user.id });
-  else { const note = String(data.note || '').trim(); o.timeline.push({ kind: 'change', text: `Completed <b>${esc(data.type)}</b> · ${esc(summary)}${note ? `<br>${esc(note)}` : ''}`, ...by(user) }); }
+  const note = String(data.note || '').trim();
+  if (staysPlanned(data.mode, due)) {
+    o.activities.push({ type: String(data.type).trim(), due, assignedTo, summary, note, createdBy: user.id });
+    if (data.mode === 'next') o.timeline.push({ kind: 'change', text: plannedLine(String(data.type).trim(), due, summary, note), ...by(user) });
+  } else { o.timeline.push({ kind: 'change', text: `Completed <b>${esc(data.type)}</b> · ${esc(summary)}${noteHtml(note)}`, ...by(user) }); }
   await o.save();
   return getOpp(id, user);
 };
@@ -253,7 +257,7 @@ const completeActivity = async (id, activityId, user) => {
   const o = await findFor(id, user);
   const a = o.activities.id(activityId);
   if (!a) throw new AppError('Activity not found', 404);
-  o.timeline.push({ kind: 'change', text: `Completed <b>${esc(a.type)}</b> · ${esc(a.summary || a.type)}`, ...by(user) });
+  o.timeline.push({ kind: 'change', text: `Completed <b>${esc(a.type)}</b> · ${esc(a.summary || a.type)}${noteHtml(a.note)}`, ...by(user) });
   a.done = true; a.doneAt = new Date();
   await o.save();
   return getOpp(id, user);
@@ -353,7 +357,7 @@ const dupCheck = async (q) => { const r = await dupScan(q); return r.dup ? r.dup
 const createOpp = async (data, user) => {
   const name = String(data.name || '').trim(); const phone = String(data.phone || '').trim();
   if (!name || !phone) throw new AppError('Enter the business name and phone first', 400);
-  checkPhone('Phone', phone);
+  checkPhone('Mobile', phone);
   const { dup } = await dupScan({ name, phone });
   if (dup) throw new AppError(`This lead already exists (${dup.oppCode} · ${dup.name}) and is owned by ${dup.owner}`, 409);
   const o = await CrmOpportunity.create({

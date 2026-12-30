@@ -16,7 +16,9 @@ export const crmCan = (perms, role) => {
   };
   const scope = full || p.includes('crm:all') ? 'all' : p.includes('crm:team') ? 'team' : 'own';
   // changing the Salesperson on leads, opportunities and quotations: team leads and admins only (same rule as the server)
-  return { can, scope, granular, canAssign: scope !== 'own' };
+  // the super admin and the crm-admin role: cancel Sales Orders, approve cancellations, create salespeople (same rule as the server)
+  const isAdmin = [].concat(role || []).some((r) => r === 'super-admin' || r === 'crm-admin');
+  return { can, scope, granular, canAssign: scope !== 'own', isAdmin };
 };
 
 export const useCrmAccess = () => {

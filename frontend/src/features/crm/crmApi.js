@@ -5,6 +5,7 @@ const d = (r) => r.data.data;
 
 export const crmApi = {
   users: () => api.get('/crm/users').then(d),
+  activityList: (days) => api.get(`/crm/activity-list?days=${days}`).then(d),
   insights: () => api.get('/crm/insights').then(d),
 
   masters: () => api.get('/crm/masters').then(d),

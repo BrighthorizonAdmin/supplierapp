@@ -4,14 +4,14 @@ import PhoneCC from '../ui/PhoneCC';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Av, Btn, Card, Seg, Note, Bar, Html, fdate, ftime, fdt, notStartedMin, iso, TODAY, useToast, usePop } from '../ui/kit';
-import { SchedDlg, LostDlg, InterestedFirstDlg, ConvertDlg, MailDlg, SmsDlg, ProspectDlg, TPLM } from '../ui/LeadDialogs';
+import { SchedDlg, schedMsg, LostDlg, InterestedFirstDlg, ConvertDlg, MailDlg, SmsDlg, ProspectDlg, TPLM } from '../ui/LeadDialogs';
 import { SearchMoreDlg } from '../ui/SearchMore';
 import CityInput from '../ui/CityInput';
 import { mailLink, openOut } from '../ui/outbox';
 import { Lin, Lsel, Lm2o, Lrow, SourceField, AutoSel, Lsec, Lchips, Feed, Comm, CallEnd, NotesArea, AICON, LFM, fmtS } from '../ui/LeadParts';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
-import { crmApi, errMsg, isQuietError, phoneOk, emailOk, phoneChars, PHONE_HINT, EMAIL_HINT } from '../crmApi';
+import { crmApi, errMsg, isQuietError, phoneOk, emailOk, PHONE_HINT, EMAIL_HINT } from '../crmApi';
 import { useCrmAccess } from '../crmAccess';
 import { LST, PRI, odList } from '../store/leadModel';
 
@@ -20,15 +20,17 @@ const LEAD_DRAFT = 'crm.leadDraft'; // a new lead being typed survives a page re
 const CONTACT_KEYS = ['contactName', 'title', 'jobPosition', 'email', 'phone', 'mobile']; // the Contact card
 const ADDR_KEYS = ['street', 'street2', 'city', 'pin', 'state', 'country'];
 const addrOf = (x) => Object.fromEntries(ADDR_KEYS.map((k) => [k, (x && x[k]) || '']));
-const chkPhone = (x) => (phoneOk(x) ? '' : PHONE_HINT);
 const chkEmail = (x) => (emailOk(x) ? '' : EMAIL_HINT);
+// Mobile 1 / Mobile 2: stored as phone / landline on a prospect, phone / mobile on a lead. The second number is never a repeat of the first
+const otherNo = (one, ...list) => { const k = (x) => String(x || '').replace(/\D/g, '').slice(-10); return list.find((x) => x && k(x) !== k(one)) || ''; };
 // what a prospect puts in the lead's Contact section (same rule as the server): an individual itself, else the company's default contact (else the first)
 export const contactFromProspect = (p, prospects) => {
   if (!p) return {};
-  if (p.type === 'Individual') { const co = prospects.find((x) => x._id === idOf(p.company)) || {}; return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, mobile: '', ...addrOf(p.city || !co._id ? p : co), website: p.website || co.website }; }
+  if (p.type === 'Individual') { const co = prospects.find((x) => x._id === idOf(p.company)) || {}; return { contactName: p.name, title: p.title, jobPosition: p.job, email: p.email, phone: p.phone || p.landline, mobile: otherNo(p.phone || p.landline, p.landline), ...addrOf(p.city || !co._id ? p : co), website: p.website || co.website }; }
   const cs = (p.contacts || []).filter((c) => !c.kind || c.kind === 'Contact');
   const c = cs.find((x) => x.isDefault) || cs[0] || {};
-  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: c.phone || p.phone || p.landline, mobile: c.mobile, ...addrOf(p), website: p.website };
+  const one = c.phone || p.phone || p.landline;
+  return { contactName: c.name, title: c.title, jobPosition: c.job, email: c.email || p.email, phone: one, mobile: otherNo(one, c.mobile, p.phone, p.landline), ...addrOf(p), website: p.website };
 };
 // City on the lead: the whole City master in the dropdown; picking a city saves it with its state, typing a new one saves on leaving the box
 const LeadCity = ({ v, onSave, disabled }) => {
@@ -51,7 +53,7 @@ const CrmLeadPage = () => {
   const canWrite = acc.can('leads', 'write');
   const authUser = useSelector((s) => s.auth.user);
   const meName = authUser?.name || '';
-  const { leads, nl, putLead, reloadLeads, putOpp, M, users, prospects, setProspects, masters, people, activePros } = useCrm();
+  const { leads, nl, putLead, reloadLeads, putOpp, M, users, prospects, setProspects, masters, people, presalesFor, activePros } = useCrm();
   const [lead, setLead] = useState(null);
   const [tab, setTab] = useState('notes');
   const [cm, setCm] = useState('Call');
@@ -124,8 +126,8 @@ const CrmLeadPage = () => {
   const nMsg = acts.filter((x) => ['mail', 'sms', 'wa'].includes(x.kind)).length;
   const uo = (list) => list.map((u) => [u._id, u.name]);
   const spOpts = uo(people('salesperson', n.salesperson));
-  const pre1Opts = uo(people('presales', n.presales1).filter((u) => u._id !== idOf(n.presales2)));
-  const pre2Opts = uo(people('presales', n.presales2).filter((u) => u._id !== idOf(n.presales1)));
+  const pre1Opts = uo(presalesFor(n, 'presales1', 'presales2'));
+  const pre2Opts = uo(presalesFor(n, 'presales2', 'presales1'));
   const genOpts = uo(people('generatedBy', n.generatedBy));
   const proOpts = activePros(n.prospect).map((p) => [p._id, p.name + (p.gstin ? ` – ${p.gstin}` : '') + (p.active === false ? ' (inactive)' : '')]);
   const T = TODAY();
@@ -158,7 +160,7 @@ const CrmLeadPage = () => {
   };
   // the prospect window opened from a lead starts with the lead's details
   const prefill = {
-    name: n.name || '', phone: n.mobile || n.phone || '', landline: n.mobile && n.phone ? n.phone : '', email: n.email || '', website: n.website || '', city: n.city || '', state: n.state || '',
+    name: n.name || '', phone: n.phone || n.mobile || '', landline: otherNo(n.phone || n.mobile, n.mobile), email: n.email || '', website: n.website || '', city: n.city || '', state: n.state || '',
     contacts: n.contactName ? [{ kind: 'Contact', name: n.contactName, title: n.title || '', job: n.jobPosition || '', email: n.email || '', phone: n.phone || '', mobile: n.mobile || '', isDefault: true }] : [],
   };
   const onSp = (v) => {
@@ -180,7 +182,7 @@ const CrmLeadPage = () => {
       const body = { ...n };
       ['prospect', 'referredBy', 'partner', 'salesperson', 'presales1', 'presales2', 'generatedBy'].forEach((k) => { body[k] = idOf(body[k]); });
       ['timeline', 'activities', 'draft', 'previewCode', 'restored'].forEach((k) => delete body[k]);
-      if (!phoneOk(body.phone) || !phoneOk(body.mobile)) { toast(`Phone / Mobile: ${PHONE_HINT}`); return null; }
+      if (!phoneOk(body.phone) || !phoneOk(body.mobile)) { toast(`Mobile 1 / Mobile 2: ${PHONE_HINT}`); return null; }
       if (!emailOk(body.email)) { toast(`Email: ${EMAIL_HINT}`); return null; }
       let l = await crmApi.createLead(body);
       dropDraft();
@@ -293,11 +295,11 @@ const CrmLeadPage = () => {
         </Lrow>
         <Lrow label="Email" id="email"><Lin id="email" type="email" v={n.email} disabled={dis} check={chkEmail} onBad={(m) => toast(`Email: ${m}`)} onSave={(v) => save({ email: v.trim() })} /></Lrow>
         <Lrow label="Job Position" id="job"><Lin id="job" v={n.jobPosition} disabled={dis} onSave={(v) => save({ jobPosition: v })} /></Lrow>
-        <Lrow label="Phone" id="phone">
-          <Lin id="phone" type="tel" inputMode="tel" cls="num" v={n.phone} disabled={dis} filter={phoneChars} check={chkPhone} onBad={(m) => toast(`Phone: ${m}`)} onSave={(v) => save({ phone: v.trim() })} />
+        <Lrow label="Mobile 1" id="phone">
+          <PhoneCC id="od-phone" cls="lf-in num" value={n.phone} disabled={dis} onSave={(v) => { if (!phoneOk(v)) { toast(`Mobile 1: ${PHONE_HINT}`); return; } save({ phone: v }); }} />
           {n.phone && !n.draft && <><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={startCall} aria-label="Call"><I n="phone" /></button><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={() => setDlg({ k: 'sms' })} aria-label="Send SMS"><I n="message-square" /></button></>}
         </Lrow>
-        <Lrow label="Mobile" id="mobile"><PhoneCC id="od-mobile" cls="lf-in num" value={n.mobile} disabled={dis} onSave={(v) => { if (!phoneOk(v)) { toast(`Mobile: ${PHONE_HINT}`); return; } save({ mobile: v }); }} /></Lrow>
+        <Lrow label="Mobile 2" id="mobile"><PhoneCC id="od-mobile" cls="lf-in num" value={n.mobile} disabled={dis} onSave={(v) => { if (!phoneOk(v)) { toast(`Mobile 2: ${PHONE_HINT}`); return; } save({ mobile: v }); }} /></Lrow>
       </Lsec>
       <Lsec ic="users" t="Sales" c="--c-svc">
         <Lrow label="Salesperson" id="sp"><Lm2o id="sp" v={idOf(n.salesperson)} opts={spOpts} disabled={dis || !acc.canAssign} onSave={onSp} onMore={() => setDlg({ k: 'more', f: 'salesperson' })} /></Lrow>
@@ -389,7 +391,7 @@ const CrmLeadPage = () => {
         {plan.length ? plan.map((a) => (
           <div key={a._id} className="row" style={{ padding: '6px 0', alignItems: 'flex-start' }}>
             <span className="av" style={{ '--x': 1 }}><I n={AICON[a.type] || 'calendar'} /></span>
-            <div className="sp" style={{ minWidth: 0 }}><b>{a.type}</b> · {a.summary}<div className="sm" style={{ color: a.d < T ? 'var(--bad)' : a.d === T ? 'var(--warn)' : 'var(--muted)' }}>{a.d < T ? 'Overdue · ' : ''}{a.d === T ? 'Today' : fdate(a.d)} · {a.assignedTo?.name || ''}</div></div>
+            <div className="sp" style={{ minWidth: 0 }}><b>{a.type}</b> · {a.summary}<div className="sm" style={{ color: a.d < T ? 'var(--bad)' : a.d === T ? 'var(--warn)' : 'var(--muted)' }}>{a.d < T ? 'Overdue · ' : ''}{a.d === T ? 'Today' : fdate(a.d)} · {a.assignedTo?.name || ''}</div>{a.note && <div className="sm" style={{ whiteSpace: 'pre-line', marginTop: 2, overflowWrap: 'anywhere' }}>{a.note}</div>}</div>
             {canWrite && <><button type="button" className="ib" style={{ width: 24, height: 24 }} aria-label="Edit" title="Edit" onClick={() => setDlg({ k: 'sched', edit: a })}><I n="pencil" /></button>
               <button type="button" className="ib" style={{ width: 24, height: 24 }} aria-label="Mark done" title="Mark done" onClick={() => run(() => crmApi.doneActivity(n._id, a._id), `${a.type} marked as done`)}><I n="check" /></button></>}
           </div>
@@ -413,9 +415,9 @@ const CrmLeadPage = () => {
         </div></div>
       )}
 
-      {dlg?.k === 'sched' && <SchedDlg lead={n} type={dlg.type} edit={dlg.edit} onClose={() => setDlg(null)} onSave={async (b, mode) => {
-        const l = await run(() => (dlg.edit ? crmApi.editActivity(n._id, dlg.edit._id, b) : crmApi.addActivity(n._id, b)), mode === 'plan' ? `${b.type} scheduled for ${fdate(iso(b.due))}` : `${b.type} marked as done`);
-        if (l) setDlg(mode === 'next' ? { k: 'sched' } : null);
+      {dlg?.k === 'sched' && <SchedDlg key={dlg.key || 0} lead={n} type={dlg.type} edit={dlg.edit} onClose={() => setDlg(null)} onSave={async (b, mode) => {
+        const l = await run(() => (dlg.edit ? crmApi.editActivity(n._id, dlg.edit._id, b) : crmApi.addActivity(n._id, b)), schedMsg(b, mode));
+        if (l) setDlg(mode === 'next' ? { k: 'sched', key: Date.now() } : null);
       }} />}
       {dlg?.k === 'lost' && <LostDlg toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.markLost(n._id, b), 'Lead marked as lost')) setDlg(null); }} />}
       {dlg?.k === 'interested' && <InterestedFirstDlg stage={n.stage} onClose={() => setDlg(null)} onMove={() => { onStage('Interested'); setDlg({ k: 'convert' }); }} />}
@@ -431,7 +433,7 @@ const CrmLeadPage = () => {
         if (dlg.p) { try { const p = await crmApi.updateProspect(dlg.p._id, body); const list = prospects.map((x) => (x._id === p._id ? p : x)); setProspects(list); setDlg(null); const synced = syncContact(p, dlg.p, list); toast(`${p.name} saved in the Prospect master${synced ? '. Contact updated on this lead' : ''}`); return true; } catch (e) { fail(e); return false; } }
         try { const p = await crmApi.createProspect(body); const list = [...prospects, p]; setProspects((l) => [...l, p]); setDlg(null); if (dlg.target === 'referred') save({ referredBy: p._id }); else if (dlg.target === 'partner') save({ partner: p._id }); else onProspect(p._id, list); toast(`${p.name} saved in the Prospect master and selected on the lead`); return true; } catch (e) { fail(e); return false; }
       }} />}
-      {dlg?.k === 'more' && <SearchMoreDlg field={dlg.f} onClose={() => setDlg(null)} onPick={(v) => { setDlg(null); if (dlg.f === 'prospect') onProspect(v); else if (dlg.f === 'salesperson') onSp(v); else save({ [dlg.f]: v }); }} />}
+      {dlg?.k === 'more' && <SearchMoreDlg field={dlg.f} rec={n} onClose={() => setDlg(null)} onPick={(v) => { setDlg(null); if (dlg.f === 'prospect') onProspect(v); else if (dlg.f === 'salesperson') onSp(v); else save({ [dlg.f]: v }); }} />}
     </div>
   );
 };

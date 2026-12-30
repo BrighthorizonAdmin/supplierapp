@@ -36,7 +36,7 @@ const CrmOppsPage = () => {
     const rid = (v) => String((v && v._id) || v || '');
     // My Activities: mine (salesperson or presales), an activity assigned to me, tagged on it, or handed over to me
     if (myAct && myId) l = l.filter((o) => [o.salesperson, o.presales1, o.presales2].some((x) => rid(x) === String(myId)) || (o.activities || []).some((a) => rid(a.assignedTo) === String(myId)) || (o.followers || []).some((x) => rid(x) === String(myId)) || rid(o.handover?.to) === String(myId));
-    if (q) { const qq = q.toLowerCase(); l = l.filter((o) => [o.name, o.contactName, o.email, o.phone, o.salesperson?.name, o.city, o.oppCode].join(' ').toLowerCase().includes(qq)); }
+    if (q) { const qq = q.toLowerCase(); l = l.filter((o) => [o.name, o.contactName, o.email, o.phone, o.mobile, o.salesperson?.name, o.city, o.oppCode].join(' ').toLowerCase().includes(qq)); }
     return cf.apply(l, (o, k) => ({ sp: o.salesperson?.name || 'Unassigned', name: o.name, contact: o.contactName, email: o.locked ? '' : o.email, rev: o.expectedRevenue || 0, stage: o.stage, upd: o.lastUpdate || '', by: o.lastBy || 'System' }[k]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opps, f, q, myAct, myId, cf.f]);
@@ -85,8 +85,8 @@ const CrmOppsPage = () => {
   );
   const exportSel = () => {
     const pick = list.filter((o) => selIds.includes(o._id));
-    const H = ['Opportunity', 'ID', 'Salesperson', 'Contact Name', 'Email', 'Phone', 'Expected Revenue', 'Stage'];
-    const csv = [H, ...pick.map((o) => [o.name, o.oppCode, o.salesperson?.name || '', o.contactName, o.email, o.phone, o.expectedRevenue || 0, o.stage])].map((r) => r.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const H = ['Opportunity', 'ID', 'Salesperson', 'Contact Name', 'Email', 'Mobile 1', 'Mobile 2', 'Expected Revenue', 'Stage'];
+    const csv = [H, ...pick.map((o) => [o.name, o.oppCode, o.salesperson?.name || '', o.contactName, o.email, o.phone, o.mobile, o.expectedRevenue || 0, o.stage])].map((r) => r.map((x) => `"${String(x ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = 'opportunities.csv'; document.body.appendChild(a); a.click(); a.remove();
     toast('Selected opportunities exported');
   };

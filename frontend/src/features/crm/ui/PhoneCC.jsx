@@ -21,7 +21,7 @@ const PhoneCC = ({ id, value, onChange, onSave, cls = 'oin', disabled, style, ba
   useEffect(() => { const [a, b] = splitCC(value); setCc(a); setNum(b); }, [value]);
   const out = (c, n) => joinCC(c, n);
   const fire = (c, n) => { const v = out(c, n); if (onChange) onChange(v); return v; };
-  const commit = (c, n) => { const v = out(c, n); if (onSave && v !== String(value || '').trim() && !(v === '' && !value)) onSave(v); };
+  const commit = (c, n) => { if (c === cc0 && n === n0) return; const v = out(c, n); if (onSave && v !== String(value || '').trim() && !(v === '' && !value)) onSave(v); };
   return (
     <span className="row" style={{ gap: 4, width: '100%', ...style }}>
       <span className={cls} style={{ position: 'relative', width: 66, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, paddingRight: 4, opacity: disabled ? 0.6 : 1 }} title={(CC.find(([c]) => c === cc) || [])[1]}>

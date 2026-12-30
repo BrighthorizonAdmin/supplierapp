@@ -57,9 +57,9 @@ export const ActsCell = ({ acts = [], onOpen }) => {
 // rec: the quotation / invoice; onSave(body) schedules; onDone(aid) marks done. Opens straight on Schedule Activity when nothing is planned.
 export const ActsDlg = ({ rec, canWrite, onClose, onSave, onDone }) => {
   const acts = (rec.activities || []).filter((a) => !a.done);
-  const [sched, setSched] = useState(!acts.length);
+  const [sched, setSched] = useState(!acts.length); const [no, setNo] = useState(0); // no: a new number opens an empty form (Done & Schedule Next)
   if (sched) {
-    return <SchedDlg lead={rec} onClose={acts.length ? () => setSched(false) : onClose} onSave={async (b, mode) => { const ok = await onSave(b); if (ok && mode !== 'next') onClose(); }} />;
+    return <SchedDlg key={no} lead={rec} onClose={acts.length ? () => setSched(false) : onClose} onSave={async (b, mode) => { const ok = await onSave(b); if (ok && mode === 'next') setNo((x) => x + 1); else if (ok) onClose(); }} />;
   }
   return (
     <Dlg title={`Activities · ${rec.number || ''}`} size="sm" nofocus onClose={onClose} foot={<>{canWrite && <OB t="Schedule an activity" cls="p" onClick={() => setSched(true)} />}<OB t="Close" onClick={onClose} /></>}>

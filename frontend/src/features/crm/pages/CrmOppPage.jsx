@@ -4,17 +4,16 @@ import PhoneCC from '../ui/PhoneCC';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { I, Pill, Av, Btn, Card, Note, Bar, Drawer, Dlg, OB, Ofr, Head, Person, fdate, iso, TODAY, useToast } from '../ui/kit';
-import { SchedDlg, MailDlg } from '../ui/LeadDialogs';
+import { SchedDlg, schedMsg, MailDlg } from '../ui/LeadDialogs';
 import { Lin, Lsel, Lrow, SourceField, AutoSel, Feed, OppComm, CallEnd, NotesArea, AICON, LFM, fmtS } from '../ui/LeadParts';
 import AddLeadDrawer from '../ui/AddLeadDrawer';
 import { useCrm } from '../store/CrmStore';
 import { useCrmPage } from '../layout/CrmLayout';
-import { crmApi, errMsg, isQuietError, phoneOk, emailOk, phoneChars, PHONE_HINT, EMAIL_HINT } from '../crmApi';
+import { crmApi, errMsg, isQuietError, phoneOk, emailOk, PHONE_HINT, EMAIL_HINT } from '../crmApi';
 import { useCrmAccess } from '../crmAccess';
 import { STG, STONE, SRCO, PRI, inr } from '../store/leadModel';
 
 const idOf = (v) => (v && typeof v === 'object' ? v._id : v || '');
-const chkPhone = (x) => (phoneOk(x) ? '' : PHONE_HINT);
 const chkEmail = (x) => (emailOk(x) ? '' : EMAIL_HINT);
 const money = (x) => String(x).replace(/[₹,\s]/g, '');
 // an empty box is refused too (typing letters must never wipe the value); type 0 for no revenue
@@ -30,7 +29,7 @@ const CrmOppPage = () => {
   const canWrite = acc.can('opps', 'write');
   const meName = useSelector((s) => s.auth.user?.name) || '';
   const myId = useSelector((s) => s.auth.user?._id) || '';
-  const { opps, putOpp, M, masters, users, prospects, people, activePros } = useCrm();
+  const { opps, putOpp, M, masters, users, prospects, people, presalesFor, activePros } = useCrm();
   const [o, setO] = useState(null);
   const [tab, setTab] = useState('notes');
   const [cm, setCm] = useState('Call');
@@ -64,7 +63,7 @@ const CrmOppPage = () => {
         <Head icon="target" t={o.name} sub="Basic card" acts={<Btn t="Back to leads" ic="arrow-left" k="s" onClick={() => navigate('/crm/opps')} />} />
         <div className="grid g21">
           <Card t="What you can see"><dl className="kv">
-            <dt>Lead</dt><dd><span className="mono">{o.oppCode}</span></dd><dt>Business</dt><dd>{o.name}</dd><dt>City</dt><dd>{o.city}</dd><dt>Phone</dt><dd>{o.phone}</dd>
+            <dt>Lead</dt><dd><span className="mono">{o.oppCode}</span></dd><dt>Business</dt><dd>{o.name}</dd><dt>City</dt><dd>{o.city}</dd><dt>Mobile 1</dt><dd>{o.phone}</dd>
             <dt>Owner</dt><dd><Person n={ow} /></dd><dt>Stage</dt><dd><Pill t={o.stage} tone={STONE[o.stage]} /></dd><dt>Last activity</dt><dd>{fdate(iso(o.lastUpdate))}</dd>
           </dl></Card>
           <Card t="Full details are hidden">
@@ -90,8 +89,8 @@ const CrmOppPage = () => {
   const gst = (co && co.gstin) || '';
   const uo = (list) => list.map((u) => [u._id, u.name]);
   const spOpts = uo(people('salesperson', o.salesperson));
-  const pre1Opts = uo(people('presales', o.presales1).filter((u) => u._id !== idOf(o.presales2)));
-  const pre2Opts = uo(people('presales', o.presales2).filter((u) => u._id !== idOf(o.presales1)));
+  const pre1Opts = uo(presalesFor(o, 'presales1', 'presales2'));
+  const pre2Opts = uo(presalesFor(o, 'presales2', 'presales1'));
   const genOpts = uo(people('generatedBy', o.generatedBy));
   // Tag: sales people only (Salesperson + Presales lists in Masters), never the owner
   const tagUsers = [...people('salesperson'), ...people('presales')].filter((u, i, a) => a.findIndex((y) => y._id === u._id) === i && u._id !== idOf(o.salesperson));
@@ -126,7 +125,7 @@ const CrmOppPage = () => {
 
   /* ── sections ── */
   const dis = ro;
-  const phoneH = <span className="row" style={{ width: '100%' }}><Lin id="phone" type="tel" inputMode="tel" cls="num" v={o.phone} ph="+91" disabled={dis} filter={phoneChars} check={chkPhone} onBad={(m) => toast(`Phone: ${m}`)} onSave={(v) => save({ phone: v.trim() })} />{o.phone && <><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={startCall} aria-label="Call"><I n="phone" /></button><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={() => setCm('WhatsApp')} aria-label="WhatsApp"><I n="message-circle" /></button></>}</span>;
+  const phoneH = <span className="row" style={{ width: '100%' }}><PhoneCC id="od-phone" cls="lf-in num" value={o.phone} disabled={dis} onSave={(v) => { if (!phoneOk(v)) { toast(`Mobile 1: ${PHONE_HINT}`); return; } save({ phone: v }); }} />{o.phone && <><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={startCall} aria-label="Call"><I n="phone" /></button><button type="button" className="ib" style={{ width: 24, height: 24 }} onClick={() => setCm('WhatsApp')} aria-label="WhatsApp"><I n="message-circle" /></button></>}</span>;
   const tags = o.tags || [];
   const sections = (
     <div className="secs">
@@ -142,8 +141,8 @@ const CrmOppPage = () => {
         <Lrow label="Contact Name" id="contact"><Lin id="contact" v={o.contactName} disabled={dis} onSave={(v) => save({ contactName: v })} /></Lrow>
         <Lrow label="Email" id="email"><Lin id="email" type="email" v={o.email} ph="Add an email" disabled={dis} check={chkEmail} onBad={(m) => toast(`Email: ${m}`)} onSave={(v) => save({ email: v.trim() })} /></Lrow>
         <Lrow label="Job Position" id="job"><Lin id="job" v={o.jobPosition} ph="e.g. Purchase Manager" disabled={dis} onSave={(v) => save({ jobPosition: v })} /></Lrow>
-        <Lrow label="Phone" id="phone">{phoneH}</Lrow>
-        <Lrow label="Mobile" id="mobile"><PhoneCC id="od-mobile" cls="lf-in" value={o.mobile} disabled={dis} onSave={(v) => { if (!phoneOk(v)) { toast(`Mobile: ${PHONE_HINT}`); return; } save({ mobile: v }); }} /></Lrow>
+        <Lrow label="Mobile 1" id="phone">{phoneH}</Lrow>
+        <Lrow label="Mobile 2" id="mobile"><PhoneCC id="od-mobile" cls="lf-in" value={o.mobile} disabled={dis} onSave={(v) => { if (!phoneOk(v)) { toast(`Mobile 2: ${PHONE_HINT}`); return; } save({ mobile: v }); }} /></Lrow>
       </Sec>
       <Sec ic="users" t="Sales" c="--c-svc">
         <Lrow label="Salesperson" id="owner"><Lsel id="owner" v={idOf(o.salesperson)} disabled={dis || !acc.canAssign} opts={spOpts} onSave={(v) => { save({ salesperson: v }); const t = (masters.salespersonTeams || {})[v]; if (v && t) toast(`Sales Team filled automatically: ${t}`); }} /></Lrow>
@@ -248,7 +247,7 @@ const CrmOppPage = () => {
         {pl.length ? pl.map((p) => (
           <div key={p._id} className="row" style={{ padding: '6px 0', alignItems: 'flex-start' }}>
             <span className="av"><I n={AICON[p.type] || 'calendar'} /></span>
-            <div className="sp"><b>{p.type}</b> · {p.summary}<div className="sm" style={{ color: p.d < T ? 'var(--bad)' : 'var(--muted)' }}>{p.d === T ? 'Today' : fdate(p.d)} · {p.assignedTo?.name || ''}</div></div>
+            <div className="sp"><b>{p.type}</b> · {p.summary}<div className="sm" style={{ color: p.d < T ? 'var(--bad)' : 'var(--muted)' }}>{p.d === T ? 'Today' : fdate(p.d)} · {p.assignedTo?.name || ''}</div>{p.note && <div className="sm" style={{ whiteSpace: 'pre-line', marginTop: 2, overflowWrap: 'anywhere' }}>{p.note}</div>}</div>
             {canWrite && <button type="button" className="ib" style={{ width: 24, height: 24 }} aria-label="Mark done" onClick={() => run(() => crmApi.oppDoneActivity(id, p._id), 'Activity marked done')}><I n="check" /></button>}
           </div>
         )) : <div className="sm muted" style={{ paddingBottom: 6 }}>Nothing planned. Use the Activity tab to schedule a call, meeting or demo.</div>}
@@ -269,7 +268,7 @@ const CrmOppPage = () => {
       <div className="grid g12" style={{ gridTemplateColumns: 'minmax(0,1fr) 400px', alignItems: 'start' }}>{main}{side}</div>
       {call && <div id="call"><div className="cw"><div className="row"><span className="av lg" style={{ background: 'rgba(80,200,140,.2)', color: '#7be0ae' }}><I n="phone-call" /></span><div className="sp"><b>{call.n}</b><div className="sm" style={{ opacity: 0.65 }}>Calling from your phone</div></div><span className="num" style={{ fontFamily: 'var(--mono)' }}>{fmtS(call.sec)}</span></div><CallEnd onEnd={endCall} /></div></div>}
       {dlg?.k === 'add' && <AddLeadDrawer meName={meName} onClose={() => setDlg(null)} onSaved={(x) => { setDlg(null); navigate(`/crm/opps/${x._id}`); }} />}
-      {dlg?.k === 'sched' && <SchedDlg lead={o} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => { const x = await run(() => crmApi.oppAddActivity(id, b), mode === 'plan' ? `${b.type} scheduled` : `${b.type} marked as done`); if (x) setDlg(mode === 'next' ? { k: 'sched' } : null); }} />}
+      {dlg?.k === 'sched' && <SchedDlg key={dlg.key || 0} lead={o} type={dlg.type} onClose={() => setDlg(null)} onSave={async (b, mode) => { const x = await run(() => crmApi.oppAddActivity(id, b), schedMsg(b, mode)); if (x) setDlg(mode === 'next' ? { k: 'sched', key: Date.now() } : null); }} />}
       {dlg?.k === 'mail' && <MailDlg lead={o} toast={toast} onClose={() => setDlg(null)} onSend={async (b) => { if (!o.email) { toast('No email address yet'); return; } if (await log(b, 'Email saved to the opportunity')) setDlg(null); }} />}
       {dlg?.k === 'won' && <WonDlg rev={o.expectedRevenue || 0} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.updateOpp(id, { stage: 'Won', expectedRevenue: b.revenue }), 'Marked as Won. Revenue and closing date saved')) setDlg(null); }} />}
       {dlg?.k === 'lost' && <LostDrawer M={M} toast={toast} onClose={() => setDlg(null)} onSave={async (b) => { if (await run(() => crmApi.oppLost(id, b), 'Opportunity marked as lost')) setDlg(null); }} />}

@@ -1,8 +1,8 @@
 // Buvvas CRM — lead dialogs, ported from the CRM mockup (odSchedDlg, odLostDlg, odMailDlg, odSmsDlg, odImport, odProspectDlg, odContactDlg).
 import { useEffect, useState } from 'react';
 import PhoneCC from './PhoneCC';
-import { Dlg, OB, Ofr, I, TODAY, Person } from './kit';
-import { crmApi, errMsg, isQuietError, phoneOk, emailOk, gstOk, phoneChars, PHONE_HINT, EMAIL_HINT, GST_HINT } from '../crmApi';
+import { Dlg, OB, Ofr, I, TODAY, Person, iso, fdate } from './kit';
+import { crmApi, errMsg, isQuietError, phoneOk, emailOk, gstOk, PHONE_HINT, EMAIL_HINT, GST_HINT } from '../crmApi';
 import { useCrm } from '../store/CrmStore';
 import { useCrmAccess } from '../crmAccess';
 import { MAIL_TPL, formalMail } from './outbox';
@@ -13,18 +13,21 @@ const TPLM = Object.keys(MAIL_TPL).map((k) => { const f = formalMail(k, {}); ret
 export { TPLM };
 
 /* Schedule Activity: Schedule / Schedule & Mark as Done / Done & Schedule Next */
+// what the screen says after the window saved
+export const schedMsg = (b, mode) => { const on = iso(b.due); return mode === 'plan' ? `${b.type} scheduled for ${fdate(on)}` : mode === 'next' ? `${on > TODAY() ? `${b.type} planned for ${fdate(on)} and saved to the timeline` : `${b.type} marked as done`}. Schedule the next one` : `${b.type} marked as done`; };
 export const SchedDlg = ({ lead, type, edit, onClose, onSave }) => {
   const { M, users } = useCrm();
   const spId = (lead.salesperson && (lead.salesperson._id || lead.salesperson)) || '';
   const [f, setF] = useState({
     type: edit ? edit.type : (type || 'Call'),
     summary: edit ? edit.summary : '',
-    due: edit ? String(edit.due).slice(0, 10) : TODAY(),
+    due: edit ? iso(edit.due) : TODAY(),
     assignedTo: edit ? ((edit.assignedTo && (edit.assignedTo._id || edit.assignedTo)) || spId) : spId,
-    note: '',
+    note: (edit && edit.note) || '',
   });
+  const [busy, setBusy] = useState(false);
   const s = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const go = (mode) => onSave({ ...f, mode, due: new Date(`${f.due}T09:00:00`).toISOString() }, mode);
+  const go = async (mode) => { if (busy || !f.due) return; setBusy(true); try { await onSave({ ...f, mode, due: new Date(`${f.due}T09:00:00`).toISOString() }, mode); } finally { setBusy(false); } };
   const types = M('Activity Type');
   return (
     <Dlg title="Schedule Activity" onClose={onClose} foot={<>
@@ -44,6 +47,22 @@ export const SchedDlg = ({ lead, type, edit, onClose, onSave }) => {
         </div>
       </div>
       <textarea className="oin" id="od-an" rows={4} placeholder="Log a note..." style={{ marginTop: 10 }} value={f.note} onChange={s('note')} />
+    </Dlg>
+  );
+};
+
+/* Assign the ticked leads to one salesperson (Leads → tick → Actions) */
+export const AssignDlg = ({ leads, onClose, onSave, toast }) => {
+  const { people, masters } = useCrm();
+  const [sp, setSp] = useState(''); const [busy, setBusy] = useState(false);
+  const has = leads.filter((l) => l.salesperson).length;
+  const team = (masters.salespersonTeams || {})[sp];
+  const go = async () => { if (!sp) { toast('Choose the salesperson'); return; } setBusy(true); try { await onSave(sp); } finally { setBusy(false); } };
+  return (
+    <Dlg title={`Assign ${leads.length} lead${leads.length === 1 ? '' : 's'} to a salesperson`} size="sm" nofocus onClose={onClose} foot={<><OB t={busy ? 'Assigning…' : 'Assign'} cls="p" disabled={busy} onClick={go} /><OB t="Cancel" onClick={onClose} /></>}>
+      <Ofr label="Salesperson" id="asp"><select className="oin" id="od-asp" value={sp} onChange={(e) => setSp(e.target.value)}><option value="">Choose…</option>{people('salesperson').map((u) => <option key={u._id} value={u._id}>{u.name}</option>)}</select></Ofr>
+      {team && <p className="ohint" style={{ margin: '8px 0 0' }}>Sales Team fills automatically: <b>{team}</b></p>}
+      {has > 0 && <p className="ohint" style={{ margin: '8px 0 0' }}>{has} of these already {has === 1 ? 'has' : 'have'} a salesperson. {has === 1 ? 'It' : 'They'} will move to the one you choose.</p>}
     </Dlg>
   );
 };
@@ -191,12 +210,12 @@ const parseCsv = (text) => {
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows.filter((r) => r.some((c) => c.trim()));
 };
-const KEY = { lead: 'lead', 'lead name': 'lead', name: 'lead', 'contact name': 'contact', contact: 'contact', email: 'email', phone: 'phone', mobile: 'mobile', city: 'city', state: 'state', source: 'source', campaign: 'campaign', salesperson: 'salesperson', company: 'company', 'company name': 'company', prospect: 'company' };
+const KEY = { lead: 'lead', 'lead name': 'lead', name: 'lead', 'contact name': 'contact', contact: 'contact', email: 'email', phone: 'phone', 'mobile 1': 'phone', mobile: 'mobile', 'mobile 2': 'mobile', city: 'city', state: 'state', source: 'source', campaign: 'campaign', salesperson: 'salesperson', company: 'company', 'company name': 'company', prospect: 'company' };
 // sample file (Leads → Actions → Import records → Download sample file): headers + two example rows
 const SAMPLE = [
-  ['Lead Name (required)', 'Company Name', 'Contact Name', 'Email', 'Phone', 'Mobile', 'City', 'State', 'Source', 'Campaign', 'Salesperson'],
+  ['Lead Name (required)', 'Company Name', 'Contact Name', 'Email', 'Mobile 1', 'Mobile 2', 'City', 'State', 'Source', 'Campaign', 'Salesperson'],
   ['Billing software for 3 stores', 'Sai Ganesh Traders', 'Ravi Kumar', 'ravi@saiganesh.example', '+91 98480 12345', '', 'Hyderabad', 'Telangana', 'IndiaMART', 'Diwali offer', ''],
-  ['POS printers enquiry', 'Green Basket Organics', 'Anitha Rao', 'anitha@greenbasket.example', '', '9000012345', 'Vijayawada', 'Andhra Pradesh', 'Website', '', ''],
+  ['POS printers enquiry', 'Green Basket Organics', 'Anitha Rao', 'anitha@greenbasket.example', '9000012345', '9000054321', 'Vijayawada', 'Andhra Pradesh', 'Website', '', ''],
 ];
 const downloadSample = () => {
   const csv = SAMPLE.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\r\n');
@@ -224,12 +243,12 @@ export const ImportDlg = ({ onClose, onImport, toast }) => {
   const go = async () => { setBusy(true); const r = await onImport(rows); setBusy(false); if (r && r.skipped) { setRes(r); setRows(null); setFile(''); } };
   return (
     <Dlg title="Import Leads" size="sm" onClose={onClose} foot={<><OB t={rows ? `Import ${rows.length} row${rows.length === 1 ? '' : 's'}` : 'Import'} cls="p" disabled={!rows || busy} onClick={go} /><OB t={res ? 'Close' : 'Cancel'} onClick={onClose} /></>}>
-      <p style={{ marginTop: 0 }}>Upload an Excel (saved as CSV) or CSV file. Columns: <b>Lead Name</b> (required), Company Name, Contact Name, Email, Phone, Mobile, City, State, Source, Campaign, Salesperson.</p>
+      <p style={{ marginTop: 0 }}>Upload an Excel (saved as CSV) or CSV file. Columns: <b>Lead Name</b> (required), Company Name, Contact Name, Email, Mobile 1, Mobile 2, City, State, Source, Campaign, Salesperson.</p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button type="button" className="obtn s" id="od-impsample" onClick={downloadSample}><I n="download" />Download sample file</button>
         <label className="obtn s" style={{ position: 'relative', cursor: 'pointer' }}><I n="upload" />{file || 'Upload File'}<input type="file" accept=".csv" style={{ position: 'absolute', inset: 0, opacity: 0 }} aria-label="Upload file" onChange={(e) => { read(e.target.files[0]); e.target.value = ''; }} /></label>
       </div>
-      <p className="ohint" style={{ marginTop: 12 }}>Phone and email are checked: letters in a phone or a wrong email skip the row, and a phone or email that is already on a lead is skipped as a duplicate. A <b>Company Name</b> is linked to the Prospect master (created there if new), and new cities join the City master.</p>
+      <p className="ohint" style={{ marginTop: 12 }}>Mobile numbers and email are checked: letters in a number or a wrong email skip the row, and a mobile or email that is already on a lead is skipped as a duplicate. A <b>Company Name</b> is linked to the Prospect master (created there if new), and new cities join the City master.</p>
       {res && <div id="od-impres" className="sm" style={{ marginTop: 8, padding: '8px 10px', borderRadius: 8, background: 'rgba(255,193,7,.12)', maxHeight: 160, overflow: 'auto' }}><b>{res.created} imported, {res.skipped} skipped:</b>{(res.reasons || []).map((x) => <div key={x}>{x}</div>)}</div>}
     </Dlg>
   );
@@ -249,11 +268,10 @@ const ContactDlg = ({ edit, onClose, onSave, onRemove, toast }) => {
   // an old contact saved before the address parts existed: its joined address goes into Street so nothing is lost
   const [c, setC] = useState(edit ? { ...E, ...edit, street: edit.street || (!edit.city && !edit.zip && !edit.state ? edit.address || '' : '') } : E);
   const s = (k) => (e) => setC((x) => ({ ...x, [k]: e.target.value }));
-  const sp = (k) => (e) => setC((x) => ({ ...x, [k]: phoneChars(e.target.value) }));
   const save = (more) => {
     if (!c.name.trim()) { toast('Enter the contact name'); return; }
     if (!emailOk(c.email)) { toast(`Email: ${EMAIL_HINT}`); return; }
-    if (!phoneOk(c.phone) || !phoneOk(c.mobile)) { toast(`Phone / Mobile: ${PHONE_HINT}`); return; }
+    if (!phoneOk(c.phone) || !phoneOk(c.mobile)) { toast(`Mobile 1 / Mobile 2: ${PHONE_HINT}`); return; }
     const { license, ...rest } = c; // License is no longer used on contacts
     onSave({ ...rest, name: c.name.trim(), address: [c.street, c.city, c.zip, c.state].filter(Boolean).join(', '), gift: addr ? '' : c.gift, isDefault: !addr && !!c.isDefault }, more);
     if (more) setC(E);
@@ -275,8 +293,8 @@ const ContactDlg = ({ edit, onClose, onSave, onRemove, toast }) => {
         </div>
         <div>
           <Ofr label="Email"><input className="oin" id="od-cem" type="email" value={c.email} onChange={s('email')} placeholder="name@company.com" aria-invalid={!emailOk(c.email)} style={emailOk(c.email) ? undefined : { boxShadow: 'inset 0 -2px 0 var(--bad)' }} /></Ofr>
-          <Ofr label="Phone"><input className="oin" id="od-cph" inputMode="tel" value={c.phone} onChange={sp('phone')} /></Ofr>
-          <Ofr label="Mobile"><PhoneCC id="od-cmo" value={c.mobile} onChange={(v) => setC((x) => ({ ...x, mobile: v }))} /></Ofr>
+          <Ofr label="Mobile 1"><PhoneCC id="od-cph" value={c.phone} onChange={(v) => setC((x) => ({ ...x, phone: v }))} /></Ofr>
+          <Ofr label="Mobile 2"><PhoneCC id="od-cmo" value={c.mobile} onChange={(v) => setC((x) => ({ ...x, mobile: v }))} /></Ofr>
           {!addr && <Ofr label="Default contact"><label className="row sm" style={{ gap: 6 }}><input type="checkbox" id="od-cdef" style={{ accentColor: 'var(--acc)' }} checked={!!c.isDefault} onChange={(e) => setC((x) => ({ ...x, isDefault: e.target.checked }))} />Fills the Contact section of a lead</label></Ofr>}
         </div>
       </div>
@@ -324,7 +342,6 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
     return () => clearTimeout(t);
   }, [f.name, f.type, f.company, f.phone, f.landline, f.email, f.gstin, p0._id]);
   const s = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
-  const sp = (k) => (e) => setF((x) => ({ ...x, [k]: phoneChars(e.target.value) }));
   const ind = f.type === 'Individual';
   const asPartner = target === 'partner' || !!p0.partner; // partners are offered in Lead Referred By
   const title = prospect ? `Edit ${prospect.code || 'Prospect'}${p0.partner ? ' · Partner' : ''}` : asPartner ? 'Create Partner' : target === 'referred' ? 'Create Lead Referred By (External Contacts)' : 'Create Prospect';
@@ -334,12 +351,12 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
   const clearDraft = () => { try { localStorage.removeItem(DRAFT(target)); } catch { /* ignore */ } };
   const save = async () => {
     if (!f.name.trim()) { setNameErr(true); toast('Enter the name'); document.getElementById('od-pn')?.focus(); return; }
-    if (!phoneOk(f.phone) || !phoneOk(f.landline)) { toast(`Mobile / Landline: ${PHONE_HINT}`); return; }
+    if (!phoneOk(f.phone) || !phoneOk(f.landline)) { toast(`Mobile 1 / Mobile 2: ${PHONE_HINT}`); return; }
     if (!emailOk(f.email)) { toast(`Email: ${EMAIL_HINT}`); return; }
     if (!gstOk(f.gstin)) { toast(`Tax ID: ${GST_HINT}`); return; }
     if (chk.dup) { toast(`Duplicate: ${chk.dup.code} ${chk.dup.name} already has ${chk.dup.why}`); return; }
     setBusy(true);
-    const ok = await onSave({ ...f, phone: f.phone || f.landline, ...(isNew && asPartner ? { partner: true } : {}) });
+    const ok = await onSave({ ...f, phone: f.phone || f.landline, landline: f.phone ? f.landline : '', ...(isNew && asPartner ? { partner: true } : {}) });
     setBusy(false);
     if (ok && isNew) clearDraft();
   };
@@ -389,8 +406,9 @@ export const ProspectDlg = ({ target, prospect, prefill, onClose, onSave, toast 
             {r('Title', <select className="oin" value={f.title} onChange={s('title')}><option value="">e.g. Mister</option>{M('Title').map((t) => <option key={t}>{t}</option>)}</select>)}
             {r('Job Position', inp('job', 'e.g. Sales Director'))}
           </>}
-          {r('Landline', <input className="oin" id="od-p-landline" inputMode="tel" value={f.landline || ''} onChange={sp('landline')} style={bad(phoneOk(f.landline))} />)}
-          {r('Mobile', <PhoneCC id="od-p-phone" value={f.phone || ''} onChange={(v) => setF((x) => ({ ...x, phone: v }))} bad={!phoneOk(f.phone)} />)}
+          {/* stored as phone (Mobile 1) and landline (Mobile 2) */}
+          {r('Mobile 1', <PhoneCC id="od-p-phone" value={f.phone || ''} onChange={(v) => setF((x) => ({ ...x, phone: v }))} bad={!phoneOk(f.phone)} />)}
+          {r('Mobile 2', <PhoneCC id="od-p-landline" value={f.landline || ''} onChange={(v) => setF((x) => ({ ...x, landline: v }))} bad={!phoneOk(f.landline)} />)}
           {r('Email', inp('email', 'name@company.com', { type: 'email', style: bad(emailOk(f.email)) }))}
           {r('Website', inp('website', 'e.g. https://www.example.com'))}
           {r('Grade of customer', <select className="oin" value={f.grade} onChange={s('grade')}><option />{['A', 'B', 'C'].map((x) => <option key={x}>{x}</option>)}</select>)}
@@ -435,7 +453,7 @@ export const MergeProspectsDlg = ({ list, onClose, onMerge }) => {
     <Dlg title="Merge prospects" size="lg" nofocus onClose={onClose} foot={<><OB t="Merge" cls="p" disabled={busy || list.length < 2} onClick={async () => { setBusy(true); await onMerge(keep, list.map((p) => p._id)); setBusy(false); }} /><OB t="Cancel" onClick={onClose} /></>}>
       <p style={{ marginTop: 0 }}>Choose the prospect to <b>keep</b>. Every lead, opportunity, quotation, invoice and linked individual of the others moves to it. Their contacts and any empty fields are copied over, and the others become inactive.</p>
       <div className="olist" style={{ border: 0 }}><table>
-        <thead><tr><th>Keep</th><th>ID</th><th>Name</th><th>Type</th><th>City</th><th>Mobile</th><th>Email</th><th>Contacts</th></tr></thead>
+        <thead><tr><th>Keep</th><th>ID</th><th>Name</th><th>Type</th><th>City</th><th>Mobile 1</th><th>Email</th><th>Contacts</th></tr></thead>
         <tbody>{list.map((p) => (
           <tr key={p._id} style={{ cursor: 'pointer' }} onClick={() => setKeep(p._id)}>
             <td><input type="radio" name="od-mpk" aria-label={`Keep ${p.name}`} checked={keep === p._id} onChange={() => setKeep(p._id)} /></td>
