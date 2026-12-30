@@ -189,6 +189,7 @@ const updateUser = async (userId, updates, performedBy) => {
 
   const user = await User.findByIdAndUpdate(userId, filtered, { new: true, runValidators: true });
   if (!user) throw new AppError('User not found', 404);
+  if (filtered.isActive !== undefined) require('../../middlewares/auth.middleware').forgetActive(userId); // an inactive user is logged out on their next request
 
   await auditService.log('user', userId, 'update', performedBy, { after: filtered });
   return user;

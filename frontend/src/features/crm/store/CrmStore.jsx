@@ -11,7 +11,7 @@ export const useCrm = () => useContext(Ctx);
 export const NL0 = { q: '', f: [], g: '', ga: false, fav: '', sk: 'created', sd: -1, page: 1, per: 25, view: 'list', lstg: 'All',
   // list columns (requirement doc: Lead, Email, City, Country, Salesperson, Sales Team; more can be shown)
   order: ['name', 'referred', 'email', 'city', 'country', 'sp', 'team', 'created', 'assigned', 'closed', 'product', 'source', 'stage', 'next', 'received', 'contact', 'phone', 'campaign', 'priority', 'prob'],
-  vis: { name: 1, referred: 1, email: 1, city: 1, country: 1, sp: 1, team: 1, created: 1, assigned: 1 }, cf: {}, cfOn: true, cust: [], rng: {}, ff: {} };
+  vis: { name: 1, referred: 1, email: 1, city: 1, country: 1, sp: 1, team: 1, created: 1, assigned: 1, source: 1 }, cf: {}, cfOn: true, cust: [], rng: {}, ff: {} };
 
 export const CrmStore = ({ children }) => {
   const [leads, setLeads] = useState([]);
