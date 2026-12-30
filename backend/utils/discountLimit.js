@@ -9,7 +9,7 @@
  * 2. Product limit (Product Catalog minDiscount/maxDiscount), if set.
  * 3. When both apply, the STRICTER one wins: higher min, lower max.
  *
- * Super Admin is never limited.
+ * Super Admin and Master Admin are never limited.
  * Currently used by Quotes; written generically so Sales Invoice can reuse it.
  */
 const Settings = require('../modules/settings/model/Settings.model');
@@ -17,10 +17,7 @@ const Product  = require('../modules/products/model/Product.model');
 const Dealer   = require('../modules/dealer/model/Dealer.model');
 const { AppError } = require('../middlewares/error.middleware');
 
-const isSuperAdmin = (user) => {
-  const role = user?.role;
-  return Array.isArray(role) ? role.includes('super-admin') : role === 'super-admin';
-};
+const { isTopAdmin: isSuperAdmin } = require('./permissions');
 
 const num = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? null : Number(v));
 

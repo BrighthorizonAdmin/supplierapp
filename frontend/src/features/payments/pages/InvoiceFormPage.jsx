@@ -3,6 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useParams, useLocation, Link } from 'react-router-dom';
 import { createInvoice, updateInvoice, fetchInvoiceById, manageEditInvoice } from '../paymentSlice';
+import { isTopAdmin } from '../../../utils/roles';
 import api from '../../../services/api';
 import AddPartyModal from '../components/AddPartyModal';
 import { fetchSettings } from '../../notifications/settingsSlice';
@@ -130,7 +131,7 @@ export default function InvoiceFormPage() {
   const isEdit   = Boolean(id);
   // Changing an existing invoice's date is Super Admin only
   const currentUser = useSelector((s) => s.auth.user);
-  const isSuperAdmin = [].concat(currentUser?.role || []).includes('super-admin');
+  const isSuperAdmin = isTopAdmin(currentUser);
   const dateLocked  = isEdit && !isSuperAdmin;
   const dispatch = useDispatch();
   const navigate = useNavigate();

@@ -1,7 +1,7 @@
 import {
   ShieldCheck, Tag, LayoutDashboard, Users, Package, Boxes, ShoppingCart, Headphones, RotateCcw,
   CreditCard, UserPlus, TrendingUp, BarChart2, Settings, FileText, ShieldCheck as WarrantyIcon,
-  MessageSquare, Zap, Search, Star, Cookie, Handshake, HardDriveDownload,
+  MessageSquare, Zap, Search, Star, Cookie, Handshake, HardDriveDownload, Barcode,
 } from 'lucide-react';
 
 const SALES_CHILDREN = [
@@ -47,6 +47,7 @@ export const NAV_ITEMS = [
   { group: 'finance', icon: TrendingUp, label: 'Finances', children: FINANCE_CHILDREN },
   { to: '/payments', icon: CreditCard, label: 'Payments & Credits', perm: 'payments:read' },
   { group: 'sales', icon: Tag, label: 'Sales', perm: 'invoices:read', children: SALES_CHILDREN },
+  { to: '/serial-management', icon: Barcode, label: 'Serials & Invoices', perm: 'serials:manage', end: false },
   { to: '/returns', icon: RotateCcw, label: 'Returns', perm: 'returns:read', count: 'pendingReturns' },
   { to: '/exchanges', icon: RotateCcw, label: 'Exchanges', perm: 'returns:read' },
   { to: '/warranty', icon: WarrantyIcon, label: 'Warranty', perm: 'orders:read', count: 'warrantyPending' },

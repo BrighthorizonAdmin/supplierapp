@@ -1,24 +1,24 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import api from '../../../services/api';
 import { Mail } from 'lucide-react';
 
 const ForgotPasswordPage = () => {
-  const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setMessage('');
     if (!email) { setError('Email is required'); return; }
 
     setLoading(true);
     try {
       const { data } = await api.post('/auth/forgot-password', { email });
-      const token = data.data.token;
-      navigate(`/reset-password/${token}`);
+      setMessage(data.message);
     } catch (err) {
       setError(err.response?.data?.message || 'Something went wrong. Try again.');
     } finally {
@@ -56,14 +56,20 @@ const ForgotPasswordPage = () => {
               </div>
             )}
 
+            {message && (
+              <div role="status" className="bg-green-50 border border-green-200 text-green-700 text-sm p-3 rounded-lg">
+                {message} The link expires in 15 minutes.
+              </div>
+            )}
+
             <button type="submit" disabled={loading} className="btn-primary w-full py-3">
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
                   <span className="animate-spin rounded-full h-4 w-4 border-b-2 border-white" />
-                  Verifying...
+                  Sending...
                 </span>
               ) : (
-                'Continue'
+                'Send reset link'
               )}
             </button>
 

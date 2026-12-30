@@ -23,7 +23,7 @@ export const usePermission = () => {
   const hasPermission = (required) => {
     if (!permissions || permissions.length === 0) return false;
 
-    // super-admin
+    // Master Admin
     if (permissions.includes('*')) return true;
 
     return permissions.includes(required);

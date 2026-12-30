@@ -2,18 +2,40 @@ const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const User = require('./model/User.model');
 const Role = require('../roles/role.model');
-const { JWT_SECRET, JWT_EXPIRES_IN } = require('../../config/env');
+const { JWT_SECRET, JWT_EXPIRES_IN, FRONTEND_URL } = require('../../config/env');
 const { AppError } = require('../../middlewares/error.middleware');
 const auditService = require('../audit/audit.service');
+const { sendMail } = require('../crm/crm.mail');
+
+const { MASTER_ROLE, SUPER_ROLE, isMasterAdmin } = require('../../utils/permissions');
+
+/**
+ * Who may give out roles. A Master Admin is made, changed or given a new password by a
+ * Master Admin; while there is none yet, a Super Admin may appoint the first. Nobody
+ * else can change their own roles. `target` is the user being changed, if any.
+ */
+const assertMayManage = async (actor, { target, roles } = {}) => {
+  if (isMasterAdmin(actor)) return;
+  if (target && isMasterAdmin(target)) throw new AppError('This user can be changed by a Master Admin', 403);
+  if (!roles) return;
+  const current = [].concat(target?.role || []);
+  if (roles.includes(MASTER_ROLE)) {
+    const first = [].concat(actor?.role || []).includes(SUPER_ROLE) && !(await User.exists({ role: MASTER_ROLE }));
+    if (!first) throw new AppError('The Master Admin role can be given by a Master Admin', 403);
+    return;
+  }
+  const changed = roles.length !== current.length || roles.some((r) => !current.includes(r));
+  if (target && changed && String(target._id) === String(actor?.id)) throw new AppError('You cannot change your own roles', 403);
+};
 
 /**
  * Fetch merged permissions for one role (string) or multiple roles (array).
- * Super-admin always gets ['*'] regardless of DB state.
+ * Master Admin always gets ['*'] regardless of DB state.
  */
 const getPermissionsForRole = async (roleInput) => {
   const roles = Array.isArray(roleInput) ? roleInput : [roleInput];
 
-  if (roles.includes('super-admin')) return ['*'];
+  if (roles.includes(MASTER_ROLE)) return ['*'];
 
   const roleDocs = await Role.find({ name: { $in: roles }, isActive: true }).lean();
 
@@ -40,7 +62,9 @@ const signToken = (user, permissions = []) => {
   );
 };
 
-const register = async (data) => {
+const register = async (data, actor) => {
+  // No actor only for the very first user (see bootstrapOrAuth)
+  if (actor) await assertMayManage(actor, { roles: [].concat(data.role || []).map((r) => String(r).toLowerCase().trim()) });
   const existing = await User.findOne({ email: data.email });
   if (existing) throw new AppError('Email is already registered', 409);
 
@@ -146,7 +170,7 @@ const getUsers = async (query = {}) => {
   return { data, pagination: buildMeta(total, page, limit) };
 };
 
-const createUser = async (data, performedBy) => {
+const createUser = async (data, performedBy, actor) => {
   const existing = await User.findOne({ email: data.email });
   if (existing) throw new AppError('Email is already registered', 409);
 
@@ -161,6 +185,7 @@ const createUser = async (data, performedBy) => {
   if (roleDocs.length !== roles.length) {
     throw new AppError(`One or more roles do not exist`, 400);
   }
+  await assertMayManage(actor, { roles });
 
   const user = await User.create({ ...data, role: roles,isFirstLogin: true, });
   await auditService.log('user', user._id, 'create', performedBy, {
@@ -170,7 +195,10 @@ const createUser = async (data, performedBy) => {
   return user;
 };
 
-const updateUser = async (userId, updates, performedBy) => {
+const updateUser = async (userId, updates, performedBy, actor) => {
+  const target = await User.findById(userId).select('role isActive').lean();
+  if (!target) throw new AppError('User not found', 404);
+
   if (updates.role) {
     const roles = Array.isArray(updates.role)
       ? updates.role.map((r) => r.toLowerCase())
@@ -181,6 +209,11 @@ const updateUser = async (userId, updates, performedBy) => {
       throw new AppError('One or more roles do not exist', 400);
 
     updates.role = roles;
+  }
+  await assertMayManage(actor, { target, roles: updates.role });
+  if (isMasterAdmin(target) && (updates.isActive === false || (updates.role && !updates.role.includes(MASTER_ROLE)))
+    && !(await User.exists({ _id: { $ne: userId }, role: MASTER_ROLE, isActive: { $ne: false } }))) {
+    throw new AppError('This is the last Master Admin — make someone else Master Admin first', 400);
   }
 
   const allowedFields = ['name', 'role', 'isActive'];
@@ -209,15 +242,18 @@ const changePassword = async (userId, currentPassword, newPassword) => {
   await user.save();
 
   await auditService.log('user', userId, 'password_change', userId, {});
-  return { message: 'Password changed successfully' };
+  // The change ends every existing session; this token keeps the current one signed in.
+  const token = signToken(user, await getPermissionsForRole(user.role));
+  return { message: 'Password changed successfully', token };
 };
 
 /**
  * Admin resets another user's password — no current password required.
  */
-const resetPassword = async (userId, newPassword, performedBy) => {
+const resetPassword = async (userId, newPassword, performedBy, actor) => {
   const user = await User.findById(userId).select('+password');
   if (!user) throw new AppError('User not found', 404);
+  await assertMayManage(actor, { target: user });
 
   user.password = newPassword;
   user.passwordChangedAt = new Date();
@@ -231,14 +267,9 @@ const resetPassword = async (userId, newPassword, performedBy) => {
  * Forgot password — generate a reset token and email it to the user.
  * Always responds the same way (even if email not found) to prevent user enumeration.
  */
-/**
- * Forgot password — generate a reset token and return it directly.
- * No email is sent; the caller receives the token to proceed immediately.
- */
 const forgotPassword = async (email) => {
-  const user = await User.findOne({ email: email.toLowerCase() });
-  if (!user) throw new AppError('No account found with that email address', 404);
-  if (!user.isActive) throw new AppError('This account has been deactivated. Contact admin.', 403);
+  const user = await User.findOne({ email: String(email).toLowerCase().trim() });
+  if (!user || !user.isActive) return;
 
   const plainToken = crypto.randomBytes(32).toString('hex');
   const hashedToken = crypto.createHash('sha256').update(plainToken).digest('hex');
@@ -247,7 +278,17 @@ const forgotPassword = async (email) => {
   user.resetTokenExpiry = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
   await user.save({ validateBeforeSave: false });
 
-  return { token: plainToken };
+  // The token goes only to the account's own inbox, never into the API response:
+  // whoever holds it can set a new password. Not awaited, so response time does
+  // not reveal whether the account exists.
+  sendMail({
+    to: user.email,
+    cc: [],
+    subject: 'Reset your supplier app password',
+    text: `Hello ${user.name},\n\nUse this link to set a new password. It works once and expires in 15 minutes:\n\n${FRONTEND_URL.replace(/\/+$/, '')}/reset-password/${plainToken}\n\nIf you did not ask for this, ignore this email. Your password has not changed.`,
+  }).then(({ sent, reason }) => {
+    if (!sent) console.error('[Auth] Password reset email not sent:', reason);
+  });
 };
 
 /**

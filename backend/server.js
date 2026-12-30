@@ -13,6 +13,7 @@ const env = require('./config/env');
 const connectDB = require('./config/db');
 const logger = require('./utils/logger');
 const { initSocket } = require('./websocket/socket');
+const { authenticate } = require('./middlewares/auth.middleware');
 const errorMiddleware = require('./middlewares/error.middleware');
 
 // Route imports
@@ -62,6 +63,21 @@ app.use(helmet({
   contentSecurityPolicy: false, // Disable CSP to allow frontend assets to load
 }));
 
+// Dealer KYC files (GST, PAN, bank documents) are private: signed-in users only.
+// Everything else in /uploads is shown on the website or in the dealer app. The
+// check runs on the decoded, normalized path, as express.static resolves it.
+app.use('/uploads', (req, res, next) => {
+  let folder;
+  try {
+    folder = path.posix.normalize(decodeURIComponent(req.path).replace(/\\/g, '/')).split('/').filter(Boolean)[0];
+  } catch (_) {
+    return res.status(400).json({ success: false, message: 'Bad request' });
+  }
+  if (!['documents', 'dealership'].includes((folder || '').toLowerCase())) return next();
+  res.setHeader('Cache-Control', 'private, no-store');
+  return authenticate(req, res, next);
+});
+
 // Static uploads are public assets (product images) — allow any origin to fetch them.
 // This must come BEFORE the restricted CORS middleware below so the open policy
 // applies to /uploads and the API routes stay protected.
@@ -75,14 +91,14 @@ app.use('/uploads', cors({ origin: '*' }), (req, res, next) => {
 // Proxy dealer document files to D-BE — mirrors the Vite dev proxy for production.
 // The frontend uses /dealer-uploads/... URLs. In dev, Vite rewrites them to D-BE.
 // In production (built frontend served by S-BE), this route does the same rewrite.
-app.use('/dealer-uploads', cors({ origin: '*' }), async (req, res) => {
+app.use('/dealer-uploads', authenticate, async (req, res) => {
   const axios = require('axios');
   const DEALER_API_URL = process.env.DEALER_API_URL || 'http://localhost:5000';
   const targetUrl = `${DEALER_API_URL}/uploads${req.path}`;
   try {
     const response = await axios.get(targetUrl, { responseType: 'stream', timeout: 10000 });
     res.setHeader('Content-Type', response.headers['content-type'] || 'application/octet-stream');
-    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     response.data.pipe(res);
   } catch (err) {
@@ -281,6 +297,28 @@ const seedDefaultRoles = async () => {
   if (!existingSeoManagerRole) {
     await Role.create(seoManagerRole);
     logger.info('SEO Manager role seeded successfully');
+  }
+
+  // Master Admin arrived later and took over full access: a Super Admin role still holding
+  // '*' moves to its own permission list, once. After that the list is edited on Role Permissions.
+  for (const name of ['master-admin', 'super-admin']) {
+    const defaults = DEFAULT_ROLES.find((role) => role.name === name);
+    const existing = await Role.findOne({ name });
+    if (!existing) {
+      await Role.create(defaults);
+      logger.info(`${name} role seeded successfully`);
+    } else if (name === 'super-admin' && existing.permissions.includes('*')) {
+      existing.permissions = defaults.permissions;
+      existing.description = defaults.description;
+      await existing.save();
+      logger.info('Super Admin role now has its own permission list');
+    }
+  }
+
+  const serialManagerRole = DEFAULT_ROLES.find((role) => role.name === 'serial-manager');
+  if (!(await Role.exists({ name: serialManagerRole.name }))) {
+    await Role.create(serialManagerRole);
+    logger.info('Serial Manager role seeded successfully');
   }
 
   // Roles created before a permission group existed get its new permissions here.

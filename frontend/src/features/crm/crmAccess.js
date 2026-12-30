@@ -6,7 +6,7 @@ import { useSelector } from 'react-redux';
 
 export const crmCan = (perms, role) => {
   const p = Array.isArray(perms) ? perms : [];
-  const full = [].concat(role || []).includes('super-admin') || p.includes('*') || p.includes('crm:*');
+  const full = p.includes('*') || p.includes('crm:*');
   const granular = !full && p.some((x) => typeof x === 'string' && x.startsWith('crm.'));
   const can = (area, action = 'read') => {
     if (full) return true;
@@ -17,7 +17,7 @@ export const crmCan = (perms, role) => {
   const scope = full || p.includes('crm:all') ? 'all' : p.includes('crm:team') ? 'team' : 'own';
   // changing the Salesperson on leads, opportunities and quotations: team leads and admins only (same rule as the server)
   // the super admin and the crm-admin role: cancel Sales Orders, approve cancellations, create salespeople (same rule as the server)
-  const isAdmin = [].concat(role || []).some((r) => r === 'super-admin' || r === 'crm-admin');
+  const isAdmin = [].concat(role || []).some((r) => ['master-admin', 'super-admin', 'crm-admin'].includes(r));
   return { can, scope, granular, canAssign: scope !== 'own', isAdmin };
 };
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { usePermission } from '../../../routes/ProtectedRoute';
 import { fetchOrderById, confirmOrder, cancelOrder, clearSelected } from '../orderSlice';
 import { ArrowLeft, Printer, FileText, CheckCircle, XCircle, Truck, MapPin, CreditCard, CheckCheck, Hash, Save, ChevronDown, Check, Search } from 'lucide-react';
 import { format } from 'date-fns';
@@ -130,8 +131,8 @@ const SerialNumberSection = ({ order, onSerialsComplete }) => {
       try {
         if (order.invoiceId) {
           // Invoice exists (delivered orders): load from invoice line items
-          const { data } = await api.get(`/invoices/${order.invoiceId}`);
-          const inv = data.data;
+          const { data } = await api.get(`/orders/${order._id}/serials`);
+          const inv = { lineItems: data.data };
           const pre = {};
           (inv.lineItems || []).forEach((li, i) => {
             if (li.serialNumbers?.length) pre[i] = li.serialNumbers;
@@ -209,14 +210,13 @@ const SerialNumberSection = ({ order, onSerialsComplete }) => {
     setSaving(true);
     try {
       if (order.invoiceId) {
-        // Invoice exists: save via invoice endpoint (existing flow)
-        const { data: invData } = await api.get(`/invoices/${order.invoiceId}`);
-        const inv = invData.data;
-        const lineSerials = (inv.lineItems || []).map((_, i) => ({
+        // Invoice exists: the server puts the serials on it, line by line
+        const { data: saved } = await api.get(`/orders/${order._id}/serials`);
+        const lineSerials = (saved.data || []).map((_, i) => ({
           index: i,
           serialNumbers: getSerials(i),
         }));
-        await api.patch(`/invoices/${order.invoiceId}/serials`, { lineSerials });
+        await api.patch(`/orders/${order._id}/serials`, { lineSerials });
       } else {
         // No invoice yet: save via order serials endpoint
         const lineSerials = lineItems.map((item, i) => ({
@@ -439,6 +439,7 @@ const SerialNumberSection = ({ order, onSerialsComplete }) => {
 };
 
 const OrderDetailPage = () => {
+  const { hasPermission } = usePermission();
   const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -712,9 +713,11 @@ ${[{ label: 'Order Placed', value: order.createdAt }, ...(order.confirmedAt ? [{
               <button type='button' onClick={handlePrint} className="btn-secondary flex items-center gap-1.5 text-sm">
                 <Printer size={14} /> Print
               </button>
-              <button type='button' onClick={handleInvoice} className="btn-danger flex items-center gap-1.5 text-sm">
-                <FileText size={14} /> {orderInvoiceId ? 'View Invoice' : 'Create Invoice'}
-              </button>
+              {hasPermission(orderInvoiceId ? 'invoices:read' : 'invoices:write') && (
+                <button type='button' onClick={handleInvoice} className="btn-danger flex items-center gap-1.5 text-sm">
+                  <FileText size={14} /> {orderInvoiceId ? 'View Invoice' : 'Create Invoice'}
+                </button>
+              )}
             </>
           )}
         </div>

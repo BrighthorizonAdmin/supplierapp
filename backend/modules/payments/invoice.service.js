@@ -11,6 +11,8 @@ const { getPagination, buildMeta } = require('../../utils/pagination');
 const invoiceHistory = require('./invoiceHistory.service');
 const invoiceCustomers = require('./invoiceCustomer.service');
 const logger = require('../../utils/logger');
+const { hasPermission } = require('../../middlewares/rbac.middleware');
+const { isMasterAdmin, isTopAdmin } = require('../../utils/permissions');
 
 // Converts "12 months" / "1 year" / "2 years" → number of months
 const parseWarrantyMonths = (period = '') => {
@@ -527,8 +529,8 @@ const updateInvoice = async (id, body, user) => {
   if (invoice.status === 'cancelled') throw new AppError('Cannot edit a cancelled invoice', 400);
   const before = invoiceHistory.snapshot(invoice);
 
-  // Generated invoices can only be edited by Super Admin; drafts stay open
-  const isSuperAdmin = [].concat(user?.role || []).includes('super-admin');
+  // Generated invoices can only be edited by Super Admin / Master Admin; drafts stay open
+  const isSuperAdmin = isTopAdmin(user);
   if (invoice.status !== 'draft' && !isSuperAdmin) {
     throw new AppError('Only Super Admin can edit a generated invoice', 403);
   }
@@ -777,6 +779,11 @@ const saveSerialNumbers = async (id, lineSerials, user) => {
   const removed = [...oldSet].filter(s => !newSet.has(s));
   const added   = [...newSet].filter(s => !oldSet.has(s));
 
+  // Assigning serials for the first time is part of the order; replacing ones already on the invoice is not
+  if (removed.length && !canManageSerials(user)) {
+    throw new AppError('This invoice already has serial numbers — only the Serial Manager can change them', 403);
+  }
+
   // For a direct invoice's stock: lines + serials typed new, as they were before this save
   const oldLines   = invoice.lineItems.map((li) => ({ productId: li.productId, quantity: li.quantity, serialNumbers: [...(li.serialNumbers || [])] }));
   const oldFlagged = await flaggedSerials(oldSerials);
@@ -841,6 +848,14 @@ const saveSerialNumbers = async (id, lineSerials, user) => {
 // Serial rules: a serial taken off the invoice goes back to in_stock (listed
 // as available again); a newly assigned serial is locked (dispatched) to it.
 // Product stock is restored only when the linked order actually deducted it.
+
+const canManageSerials = (user) => hasPermission(user?.permissions, 'serials:manage')
+  || (isTopAdmin(user) && hasPermission(user?.permissions, 'invoices:write'));
+// Shown in Invoice History as where the change came from
+const managedFrom = (user, action) => {
+  if (isMasterAdmin(user)) return `Master Admin ${action}`;
+  return isTopAdmin(user) ? `Super Admin ${action}` : `Serials & Invoices ${action}`;
+};
 
 const assertManageable = async (invoice) => {
   if (invoice.dbeInvoiceId) {
@@ -1227,13 +1242,52 @@ const editDealerInvoice = async (invoice, body, user) => {
     after: { invoiceNumber: updated.invoiceNumber, totalAmount: updated.totalAmount },
   });
   await invoiceHistory.record({
-    action: 'edit', source: 'Super Admin edit (dealer app invoice)',
+    action: 'edit', source: `${isMasterAdmin(user) ? 'Master' : 'Super'} Admin edit (dealer app invoice)`,
     before: invoiceHistory.snapshot(invoice), after: updated, user,
   });
   return updated;
 };
 
-const manageEditInvoice = async (id, body, user) => {
+// Every serial must belong to its line's product (also ones kept after a
+// product change), and a newly assigned one must be in stock
+const checkLineSerials = async (invoice, lineItems, newSerials, added) => {
+  const units = newSerials.length
+    ? await DispatchedUnit.find({ serialNumber: { $in: newSerials } })
+      .select('serialNumber productId productName status isDeleted').lean()
+    : [];
+  const unitOf = new Map(units.map((u) => [u.serialNumber, u]));
+  const oldProductOf = new Map();
+  invoice.lineItems.forEach((li) => (li.serialNumbers || []).forEach((s) => oldProductOf.set(s.toUpperCase(), String(li.productId || ''))));
+  const oldPids = new Set(invoice.lineItems.map((li) => String(li.productId || '')));
+  const oldSerialPids = new Set(invoice.lineItems.filter((li) => li.serialNumbers?.length).map((li) => String(li.productId || '')));
+  for (const li of lineItems) {
+    const pid = li.productId ? String(li.productId) : '';
+    if (!pid) continue;
+    const name = li.productName || 'this product';
+    for (const sn of li.serialNumbers) {
+      const u = unitOf.get(sn);
+      if (u) {
+        if (u.isDeleted) throw new AppError(`Serial number ${sn} was deleted from stock`, 400);
+        if (u.productId && String(u.productId) !== pid) {
+          throw new AppError(`Serial number ${sn} belongs to ${u.productName || 'a different product'}, not ${name}`, 400);
+        }
+        if (added.includes(sn) && u.status !== 'in_stock') throw new AppError(`Serial number ${sn} is not available in stock`, 400);
+      } else if (added.includes(sn)) {
+        throw new AppError(`Serial number ${sn} is not in stock for ${name}`, 400);
+      } else if (oldProductOf.get(sn) !== pid) {
+        throw new AppError(`Serial number ${sn} belongs to a different product, not ${name}`, 400);
+      }
+    }
+    // A product that has serials in stock: a new/changed line must get its serials
+    const qty = Number(li.quantity) || 0;
+    if (qty > 0 && !li.serialNumbers.length && (!oldPids.has(pid) || oldSerialPids.has(pid))
+      && await DispatchedUnit.exists({ productId: pid, status: 'in_stock', isDeleted: { $ne: true } })) {
+      throw new AppError(`Select ${qty} serial number(s) for ${name}`, 400);
+    }
+  }
+};
+
+const manageEditInvoice = async (id, body, user, { source } = {}) => {
   const invoice = await Invoice.findById(id);
   if (!invoice) throw new AppError('Invoice not found', 404);
   if (invoice.status === 'cancelled') throw new AppError('Cannot edit a cancelled invoice', 400);
@@ -1282,42 +1336,7 @@ const manageEditInvoice = async (id, body, user) => {
     await checkSerialUniqueness(newSerials, invoice._id);
     await assertNotSoldByDealer(removed);
 
-    // Every serial must belong to its line's product (also ones kept after a
-    // product change), and a newly assigned one must be in stock
-    const units = newSerials.length
-      ? await DispatchedUnit.find({ serialNumber: { $in: newSerials } })
-        .select('serialNumber productId productName status isDeleted').lean()
-      : [];
-    const unitOf = new Map(units.map((u) => [u.serialNumber, u]));
-    const oldProductOf = new Map();
-    invoice.lineItems.forEach((li) => (li.serialNumbers || []).forEach((s) => oldProductOf.set(s.toUpperCase(), String(li.productId || ''))));
-    const oldPids = new Set(invoice.lineItems.map((li) => String(li.productId || '')));
-    const oldSerialPids = new Set(invoice.lineItems.filter((li) => li.serialNumbers?.length).map((li) => String(li.productId || '')));
-    for (const li of lineItems) {
-      const pid = li.productId ? String(li.productId) : '';
-      if (!pid) continue;
-      const name = li.productName || 'this product';
-      for (const sn of li.serialNumbers) {
-        const u = unitOf.get(sn);
-        if (u) {
-          if (u.isDeleted) throw new AppError(`Serial number ${sn} was deleted from stock`, 400);
-          if (u.productId && String(u.productId) !== pid) {
-            throw new AppError(`Serial number ${sn} belongs to ${u.productName || 'a different product'}, not ${name}`, 400);
-          }
-          if (added.includes(sn) && u.status !== 'in_stock') throw new AppError(`Serial number ${sn} is not available in stock`, 400);
-        } else if (added.includes(sn)) {
-          throw new AppError(`Serial number ${sn} is not in stock for ${name}`, 400);
-        } else if (oldProductOf.get(sn) !== pid) {
-          throw new AppError(`Serial number ${sn} belongs to a different product, not ${name}`, 400);
-        }
-      }
-      // A product that has serials in stock: a new/changed line must get its serials
-      const qty = Number(li.quantity) || 0;
-      if (qty > 0 && !li.serialNumbers.length && (!oldPids.has(pid) || oldSerialPids.has(pid))
-        && await DispatchedUnit.exists({ productId: pid, status: 'in_stock', isDeleted: { $ne: true } })) {
-        throw new AppError(`Select ${qty} serial number(s) for ${name}`, 400);
-      }
-    }
+    await checkLineSerials(invoice, lineItems, newSerials, added);
 
     const addl = Number(additionalCharges ?? invoice.additionalCharges) || 0;
     const ro = roundOff !== undefined ? roundOff : invoice.roundOff;
@@ -1427,7 +1446,123 @@ const manageEditInvoice = async (id, body, user) => {
   await auditService.log('invoice', invoice._id, 'update', user?._id || user?.id, {
     after: { invoiceNumber: invoice.invoiceNumber, totalAmount: invoice.totalAmount },
   });
-  await invoiceHistory.record({ action: 'edit', source: 'Super Admin edit', before, after: invoice, user });
+  await invoiceHistory.record({ action: 'edit', source: source || `${isMasterAdmin(user) ? 'Master' : 'Super'} Admin edit`, before, after: invoice, user });
+  return invoice;
+};
+
+// ── Serials & Invoices screen (Serial Manager role) ─────────────────────────
+// body.lines = the lines to keep: [{ index, quantity, serialNumbers }]. A line left out
+// is taken off the invoice. Prices, tax and the party can't be changed from here.
+const GST_SLABS = [0, 5, 12, 18, 28];
+
+const manageInvoiceLines = async (id, body = {}, user) => {
+  const invoice = await Invoice.findById(id);
+  if (!invoice) throw new AppError('Invoice not found', 404);
+  if (invoice.status === 'cancelled') throw new AppError('Cannot edit a cancelled invoice', 400);
+  if (invoice.dbeInvoiceId) throw new AppError('This invoice was created in the dealer app — change it there', 400);
+  // Lines are sent by position, so they must be the ones the screen was showing
+  if (!body.updatedAt || new Date(body.updatedAt).getTime() !== invoice.updatedAt?.getTime()) {
+    throw new AppError('This invoice was changed by someone else — reload it and try again', 409);
+  }
+
+  const lines = Array.isArray(body.lines) ? body.lines : [];
+  if (!lines.length) throw new AppError('An invoice needs at least one product — cancel or delete the invoice instead', 400);
+  const seen = new Set();
+  const next = lines.map((line) => {
+    const old = invoice.lineItems[line?.index];
+    if (!Number.isInteger(line?.index) || !old || seen.has(line.index)) throw new AppError('Invalid invoice line', 400);
+    seen.add(line.index);
+    const name = old.productName || 'Item';
+    const quantity = Number(line.quantity ?? old.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1) throw new AppError(`"${name}": quantity must be 1 or more`, 400);
+    if (quantity > old.quantity) throw new AppError(`"${name}": quantity can only be reduced here`, 400);
+    const serialNumbers = (Array.isArray(line.serialNumbers) ? line.serialNumbers : [])
+      .map((s) => String(s).trim().toUpperCase()).filter(Boolean);
+    if ((old.serialNumbers?.length || serialNumbers.length) && serialNumbers.length !== quantity) {
+      throw new AppError(`"${name}" requires ${quantity} serial number(s), but ${serialNumbers.length} provided`, 400);
+    }
+    const item = { ...old.toObject(), quantity, serialNumbers };
+    // A ₹ discount is for the whole line: fewer units keep their share of it
+    if (item.discountType === '₹') item.discountValue = +((Number(item.discountValue) || 0) * (quantity / old.quantity)).toFixed(2);
+    return item;
+  });
+
+  const sameGoods = next.length === invoice.lineItems.length && lines.every((l, i) => next[i].quantity === invoice.lineItems[l.index].quantity);
+  if (sameGoods) {
+    const byIndex = new Map(lines.map((l, i) => [l.index, next[i].serialNumbers]));
+    return swapSerials(invoice, invoice.lineItems.map((_, i) => byIndex.get(i)), user);
+  }
+
+  // Order invoices can hold GST for the whole invoice with 0% on each line — recalculating
+  // needs the rate on the lines (same as the edit form)
+  if (next.every((li) => !Number(li.taxRate)) && Number(invoice.taxAmount) > 0 && Number(invoice.subtotal) > 0) {
+    const raw = (invoice.taxAmount / invoice.subtotal) * 100;
+    const rate = GST_SLABS.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a));
+    next.forEach((li) => { li.taxRate = rate; });
+  }
+  const { totalAmount } = calcTotals(next, invoice.discountAmt, invoice.additionalCharges, invoice.roundOff);
+  if (totalAmount < 0) throw new AppError(`The invoice discount of ₹${invoice.discountAmt} is more than what would be left — ask the Super Admin to change the discount first`, 400);
+  return manageEditInvoice(id, { lineItems: next }, user, { source: managedFrom(user, 'edit') });
+};
+
+// Same products and quantities, different serials: amounts stay exactly as they are, so
+// this is allowed on paid invoices too (a replacement). Removed serials go back in stock.
+const swapSerials = async (invoice, serialsByLine, user) => {
+  const before = invoiceHistory.snapshot(invoice);
+  const oldLines = invoice.lineItems.map((li) => li.toObject());
+  const newLines = oldLines.map((li, i) => ({ ...li, serialNumbers: serialsByLine[i] }));
+  const oldSerials = serialsOf(oldLines), newSerials = serialsOf(newLines);
+  const removed = oldSerials.filter((s) => !newSerials.includes(s));
+  const added = newSerials.filter((s) => !oldSerials.includes(s));
+
+  // Everything that can refuse the change runs first
+  await checkSerialUniqueness(newSerials, invoice._id);
+  if (!removed.length && !added.length) return invoice;
+  await assertNotSoldByDealer(removed);
+  await checkLineSerials(invoice, newLines, newSerials, added);
+  const order = invoice.orderId ? await Order.collection.findOne({ _id: invoice.orderId }) : null;
+  if (order) await assertNoOpenReturn(order);
+
+  const oldFlagged = await flaggedSerials(oldSerials);
+
+  // Take the new serials only while they are still in stock (someone may be invoicing them right now)
+  const taken = [];
+  for (const li of newLines) {
+    const mine = li.serialNumbers.filter((s) => added.includes(s));
+    if (!mine.length) continue;
+    const product = li.productId ? await Product.findById(li.productId).select('warrantyPeriod').lean() : null;
+    for (const sn of mine) {
+      const { modifiedCount } = await DispatchedUnit.updateOne(
+        { serialNumber: sn, status: 'in_stock', isDeleted: { $ne: true } },
+        { $set: {
+          productId: li.productId || undefined, productName: li.productName || '',
+          warrantyMonths: parseWarrantyMonths(product?.warrantyPeriod),
+          invoiceId: invoice._id, invoiceNumber: invoice.invoiceNumber,
+          orderId: invoice.orderId || undefined, dealerId: invoice.dealerId || undefined,
+          dispatchedAt: invoice.invoiceDate || new Date(),
+          status: orderIsDelivered(order) ? 'delivered' : 'dispatched',
+        } }
+      );
+      if (!modifiedCount) {
+        await releaseSerials(invoice, taken);
+        throw new AppError(`Serial number ${sn} is not available in stock`, 409);
+      }
+      taken.push(sn);
+    }
+  }
+
+  invoice.lineItems.forEach((li, i) => { li.serialNumbers = serialsByLine[i]; });
+  invoice.markModified('lineItems');
+  await invoice.save();
+  await releaseSerials(invoice, removed);
+  // Changes the count only when a removed serial was typed new on the invoice (never counted)
+  if (invoice.stockDeductedAt) await adjustProductStock(stockDelta(oldLines, newLines, oldFlagged, oldFlagged));
+
+  const auditService = require('../audit/audit.service');
+  await auditService.log('invoice', invoice._id, 'update', user?._id || user?.id, {
+    before: { serialNumbers: removed }, after: { invoiceNumber: invoice.invoiceNumber, serialNumbers: added },
+  });
+  await invoiceHistory.record({ action: 'serials', source: managedFrom(user, 'serial change'), before, after: invoice, user });
   return invoice;
 };
 
@@ -1474,10 +1609,10 @@ const manageDeleteInvoice = async (id, user) => {
     before: { invoiceNumber: invoice.invoiceNumber, totalAmount: invoice.totalAmount },
   });
   const before = invoiceHistory.snapshot(invoice);
-  await invoiceHistory.record({ action: 'delete', source: 'Super Admin delete', before, user, changes: deletedSummary(before) });
+  await invoiceHistory.record({ action: 'delete', source: managedFrom(user, 'delete'), before, user, changes: deletedSummary(before) });
 };
 
 module.exports = {
   getInvoices, getInvoiceById, createInvoice, updateInvoice, issueInvoice, cancelInvoice, deleteInvoice, saveSerialNumbers, applyPaymentStatus,
-  manageEditInvoice, manageDeleteInvoice, planCancelStock, applyCancelStock,
+  manageEditInvoice, manageInvoiceLines, manageDeleteInvoice, planCancelStock, applyCancelStock,
 };

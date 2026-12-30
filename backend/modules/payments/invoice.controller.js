@@ -49,6 +49,10 @@ const manageEditInvoice = asyncHandler(async (req, res) => {
   const inv = await invoiceService.manageEditInvoice(req.params.id, req.body, req.user);
   return success(res, inv, 'Invoice updated');
 });
+const manageInvoiceLines = asyncHandler(async (req, res) => {
+  const inv = await invoiceService.manageInvoiceLines(req.params.id, req.body, req.user);
+  return success(res, inv, 'Invoice updated');
+});
 const manageDeleteInvoice = asyncHandler(async (req, res) => {
   await invoiceService.manageDeleteInvoice(req.params.id, req.user);
   return success(res, null, 'Invoice deleted');
@@ -76,6 +80,6 @@ const getStatement = asyncHandler(async (req, res) => {
 
 module.exports = {
   getInvoices, getInvoiceById, createInvoice, updateInvoice, issueInvoice, cancelInvoice, deleteInvoice, saveSerialNumbers,
-  manageEditInvoice, manageDeleteInvoice, getInvoiceHistory, getInvoiceCustomers, createInvoiceCustomer,
+  manageEditInvoice, manageInvoiceLines, manageDeleteInvoice, getInvoiceHistory, getInvoiceCustomers, createInvoiceCustomer,
   receivePayment, reversePayment, getStatementParties, getStatement,
 };

@@ -5,6 +5,7 @@ const Quote  = require('../quotes/model/Quote.model');
 const Dealer = require('../dealer/model/Dealer.model');
 const notificationService = require('../notifications/notification.service');
  
+const { secretMatches } = require('../../middlewares/webhook.middleware');
 const WEBHOOK_SECRET = process.env.DEALER_WEBHOOK_SECRET || '';
  
 // ─────────────────────────────────────────────────────────────────────────────
@@ -15,7 +16,7 @@ router.post('/dealer-retail-invoice', async (req, res) => {
   try {
     // 1. Verify shared secret
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       console.warn('[Webhook] Unauthorized attempt from:', req.ip);
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
@@ -237,7 +238,7 @@ router.post('/dealer-retail-invoice', async (req, res) => {
 router.post('/dealer-retail-invoice-delete', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       console.warn('[Webhook] Unauthorized attempt from:', req.ip);
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
@@ -269,7 +270,7 @@ router.post('/dealer-retail-invoice-delete', async (req, res) => {
 router.post('/dealer-order', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       console.warn('[Webhook] Unauthorized order webhook attempt from:', req.ip);
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
@@ -424,7 +425,7 @@ router.post('/dealer-order', async (req, res) => {
 router.post('/dealer-return', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       console.warn('[Webhook] Unauthorized dealer-return attempt from:', req.ip);
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
@@ -527,7 +528,7 @@ router.post('/dealer-return', async (req, res) => {
 router.post('/dealer-exchange', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
  
@@ -561,7 +562,7 @@ router.post('/dealer-exchange', async (req, res) => {
 router.post('/dealer-return-cancel', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
  
@@ -612,7 +613,7 @@ router.post('/dealer-return-cancel', async (req, res) => {
 router.post('/low-stock-after-order', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
  
@@ -661,7 +662,7 @@ router.post('/low-stock-after-order', async (req, res) => {
 router.post('/dealer-order-cancel', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
  
@@ -721,7 +722,7 @@ router.post('/dealer-order-cancel', async (req, res) => {
 router.post('/dealer-warranty-claim', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       console.warn('[Webhook] Unauthorized dealer-warranty-claim attempt from:', req.ip);
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
@@ -863,7 +864,7 @@ router.post('/dealer-warranty-claim', async (req, res) => {
 router.post('/dealer-stock-alert', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
  
@@ -897,7 +898,7 @@ router.post('/dealer-stock-alert', async (req, res) => {
 router.post('/dealer-quote', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
  
@@ -1011,7 +1012,7 @@ router.post('/dealer-quote', async (req, res) => {
 router.post('/dealer-quote-deleted', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }
 
@@ -1048,7 +1049,7 @@ router.post('/dealer-quote-deleted', async (req, res) => {
 router.post('/ecommerce-order', async (req, res) => {
   try {
     const incomingSecret = req.headers['x-webhook-secret'];
-    if (!WEBHOOK_SECRET || incomingSecret !== WEBHOOK_SECRET) {
+    if (!secretMatches(incomingSecret, WEBHOOK_SECRET)) {
       console.warn('[Webhook] Unauthorized ecommerce-order attempt from:', req.ip);
       return res.status(401).json({ success: false, message: 'Unauthorized' });
     }

@@ -66,6 +66,8 @@ export const changePassword = createAsyncThunk(
         newPassword,
       });
 
+      // Changing the password ends old sessions; carry on with the new token.
+      if (data.data?.token) localStorage.setItem('token', data.data.token);
       toast.success(data.message || 'Password changed successfully');
       return data;
     } catch (err) {

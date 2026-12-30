@@ -9,13 +9,13 @@ const Role  = require('../roles/role.model');
 const { assertItemDiscountsWithinLimits } = require('../../utils/discountLimit');
 
 // Salesman dropdown: active users whose role lets them create/edit invoices
-// (invoices:write, invoices:* or *). Super-admin always qualifies.
+// (invoices:write, invoices:* or *).
 const getSalesmen = async () => {
   const roles = await Role.find({
     isActive: true,
     permissions: { $in: ['*', 'invoices:*', 'invoices:write'] },
   }).select('name').lean();
-  const roleNames = [...new Set(['super-admin', ...roles.map((r) => r.name)])];
+  const roleNames = roles.map((r) => r.name);
   const users = await User.find({ isActive: true, role: { $in: roleNames } })
     .select('name email role')
     .sort({ name: 1 })

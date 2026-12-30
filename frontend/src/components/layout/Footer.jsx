@@ -1,6 +1,7 @@
 import { useSelector } from 'react-redux';
 
 const ROLE_LABELS = {
+  'master-admin': 'Master Admin',
   'super-admin': 'Super Admin',
   admin: 'Admin',
   finance: 'Finance',

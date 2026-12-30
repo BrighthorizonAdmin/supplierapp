@@ -404,7 +404,7 @@ const DashboardPage = () => {
               )}
 
               {/* Overdue invoices */}
-              {(kpis?.overdueInvoices ?? 0) > 0 && (
+              {(kpis?.overdueInvoices ?? 0) > 0 && hasPermission('invoices:read') && (
                 <div
                   className="flex items-center gap-3 px-5 py-3.5 bg-orange-50/60 cursor-pointer hover:bg-orange-50"
                   onClick={() => navigate('/invoices')}

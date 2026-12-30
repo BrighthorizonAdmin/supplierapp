@@ -3,18 +3,15 @@ const { getInventory, getInventoryStats, getInventoryById, adjustStock, upsertIn
 const { authenticate } = require('../../middlewares/auth.middleware');
 const { authorize } = require('../../middlewares/rbac.middleware');
 const { error } = require('../../utils/response');
+const { isTopAdmin } = require('../../utils/permissions');
 
 const router = express.Router();
 
 router.use(authenticate);
 
-// Restrict route to super-admin role only
+// Restrict route to Super Admin and Master Admin
 const superAdminOnly = (req, res, next) => {
-  const role = req.user.role;
-  const isSuperAdmin = Array.isArray(role)
-    ? role.includes('super-admin')
-    : role === 'super-admin';
-  if (!isSuperAdmin)
+  if (!isTopAdmin(req.user))
     return error(res, 'Forbidden: Super Admin access required', 403);
   next();
 };

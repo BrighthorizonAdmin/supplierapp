@@ -37,8 +37,12 @@ const updateOrderStatus = asyncHandler(async (req, res) => {
   return success(res, order, 'Order status updated');
 });
 
+const getOrderSerials = asyncHandler(async (req, res) => (
+  success(res, await orderService.getOrderSerials(req.params.id), 'Order serial numbers fetched')
+));
+
 const saveOrderSerials = asyncHandler(async (req, res) => {
-  const result = await orderService.saveOrderSerials(req.params.id, req.body.lineSerials);
+  const result = await orderService.saveOrderSerials(req.params.id, req.body.lineSerials, req.user);
   return success(res, result, 'Serial numbers saved');
 });
 
@@ -47,4 +51,4 @@ const getOrderTracking = asyncHandler(async (req, res) => {
   return success(res, tracking, 'Tracking info fetched');
 });
 
-module.exports = { createOrder, getOrders, getOrderStats, getOrderById, confirmOrder, cancelOrder, updateOrderStatus, saveOrderSerials, getOrderTracking };
+module.exports = { createOrder, getOrders, getOrderStats, getOrderById, confirmOrder, cancelOrder, updateOrderStatus, getOrderSerials, saveOrderSerials, getOrderTracking };

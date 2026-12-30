@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react'
 const apiProxyTarget = process.env.VITE_API_PROXY_TARGET || 'http://localhost:3001'
 
 export default defineConfig({
-  base: "./",
+  base: "/", // absolute, so emailed links such as /reset-password/<token> load their scripts
   plugins: [react()],
   server: {
     port: 5001,

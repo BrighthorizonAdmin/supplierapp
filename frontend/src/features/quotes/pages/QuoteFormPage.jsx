@@ -6,6 +6,7 @@ import { fetchDealers } from '../../dealer/dealerSlice';
 import QuotePartyModal from '../components/QuotePartyModal';
 import { fetchProducts } from '../../products/productSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
+import { isTopAdmin } from '../../../utils/roles';
 import api from '../../../services/api';
 import { resolveStateCode, isInterState } from '../../../utils/gst';
 import {
@@ -445,7 +446,7 @@ export default function QuoteFormPage() {
   const { selectedQuote, loading } = useSelector((s) => s.quotes);
   const settingsData = useSelector((s) => s.settings?.data || {});
   const currentUser  = useSelector((s) => s.auth.user);
-  const isSuperAdmin = [].concat(currentUser?.role || []).includes('super-admin');
+  const isSuperAdmin = isTopAdmin(currentUser);
 
   // Editing a quote synced from the Dealer app: customer and bank details stay the
   // dealer's (locked here); items, dates, status and notes sync back to the dealer.

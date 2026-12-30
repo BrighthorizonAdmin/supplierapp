@@ -21,14 +21,11 @@ const hasPermission = (permissions, required) => {
  * Permissions are read directly from req.user.permissions, which is embedded
  * in the JWT at login time. No DB query is needed on every request.
  *
- * Super-admin (role === 'super-admin') bypasses all permission checks.
+ * Master Admin holds '*', which passes every check.
  */
 const authorize = (...permissions) => {
   return (req, res, next) => {
-    const { role, permissions: userPerms = [] } = req.user;
-
-    // Super-admin has unrestricted access
-    if (role === 'super-admin') return next();
+    const { permissions: userPerms = [] } = req.user;
 
     const allowed = permissions.every((perm) => hasPermission(userPerms, perm));
     if (!allowed) {

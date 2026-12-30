@@ -11,7 +11,7 @@
  *    (crm.leads:read, crm.leads:write ...). Write includes read. crm:read is still needed to open the CRM.
  *
  * Data scope (whose records someone sees in full):
- *  - all  : super-admin, '*', 'crm:*' or 'crm:all'
+ *  - all  : '*' (Master Admin), 'crm:*' or 'crm:all'
  *  - team : 'crm:team' — the person's own records + everyone in the same Sales Team (Masters → Salesperson)
  *  - own  : everyone else — their own records, ones they follow / are tagged on
  *
@@ -27,13 +27,12 @@ const AREAS = ['leads', 'opps', 'quotes', 'invoices', 'products', 'masters', 're
 
 // CRM admin powers (cancel / reopen a Sales Order, approve cancellations, create and edit salespeople): the super admin and the
 // crm-admin role. Only inside the CRM: users and roles of the whole app stay with User / Role Management.
-const ADMIN_ROLES = ['super-admin', 'crm-admin'];
+const ADMIN_ROLES = ['master-admin', 'super-admin', 'crm-admin'];
 const isCrmAdmin = (user) => [].concat((user && user.role) || []).some((r) => ADMIN_ROLES.includes(r));
 
 const crmPerms = (user) => {
-  const roles = [].concat((user && user.role) || []);
   const p = (user && user.permissions) || [];
-  const full = roles.includes('super-admin') || p.includes('*') || p.includes('crm:*');
+  const full = p.includes('*') || p.includes('crm:*');
   const granular = !full && p.some((x) => typeof x === 'string' && x.startsWith('crm.'));
   return { p, full, granular };
 };
@@ -129,13 +128,13 @@ const oppFilter = (u) => {
   return { $or: [{ salesperson: { $in: ids } }, { presales1: { $in: ids } }, { presales2: { $in: ids } }, { followers: u.id }] };
 };
 
-// names of the roles that can open the CRM at all (super-admin, '*', crm:* / crm:read / crm.<area>:…).
+// names of the roles that can open the CRM at all ('*', crm:* / crm:read / crm.<area>:…).
 // Used so leads, dropdowns and round robin never go to someone without CRM access (e.g. Support staff).
 const crmRoleSet = async () => {
   const Role = require('../roles/role.model');
   const roles = await Role.find({}).select('name permissions').lean();
   const ok = (p) => typeof p === 'string' && (p === '*' || p.startsWith('crm:') || p.startsWith('crm.'));
-  return new Set(['super-admin', ...roles.filter((r) => (r.permissions || []).some(ok)).map((r) => r.name)]);
+  return new Set(roles.filter((r) => (r.permissions || []).some(ok)).map((r) => r.name));
 };
 const hasCrm = (user, set) => [].concat((user && user.role) || []).some((r) => set.has(r));
 

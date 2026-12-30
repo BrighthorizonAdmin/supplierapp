@@ -3,11 +3,13 @@ import toast from 'react-hot-toast';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchInvoices, deleteInvoice, issueInvoice, updateInvoice, manageDeleteInvoice } from '../paymentSlice';
+import { isTopAdmin } from '../../../utils/roles';
 import Table from '../../../components/ui/Table';
 import Pagination from '../../../components/ui/Pagination';
 import StatusBadge from '../../../components/ui/StatusBadge';
 import { format } from 'date-fns';
 import { Plus, Search, Eye, Trash2, Send, FileText, Download } from 'lucide-react';
+import { usePermission } from '../../../routes/ProtectedRoute';
 import { downloadInvoices } from '../printInvoices';
 
 // The list's filters live in the address (?type=b2b&page=2…), so opening an invoice and
@@ -48,7 +50,9 @@ const InvoiceListPage = () => {
   const navigate  = useNavigate();
   const { invoices, invoicePagination, loading } = useSelector((s) => s.payment);
   const currentUser  = useSelector((s) => s.auth.user);
-  const isSuperAdmin = [].concat(currentUser?.role || []).includes('super-admin');
+  const isSuperAdmin = isTopAdmin(currentUser);
+  // Deleting an invoice: Serial Manager role and Super Admin
+  const canDelete = usePermission().hasPermission('serials:manage') || isSuperAdmin;
  
   const [params, setParams] = useSearchParams();
   const page        = Math.max(1, Number(params.get('page')) || 1);
@@ -229,15 +233,17 @@ const InvoiceListPage = () => {
               >
                 <Send size={15} />
               </button>
-              <button
-                onClick={() => {
-                  if (window.confirm('Delete this draft invoice?')) dispatch(deleteInvoice(id));
-                }}
-                className="p-1.5 rounded hover:bg-red-50 text-red-500"
-                title="Delete"
-              >
-                <Trash2 size={15} />
-              </button>
+              {canDelete && (
+                <button
+                  onClick={() => {
+                    if (window.confirm('Delete this draft invoice?')) dispatch(deleteInvoice(id));
+                  }}
+                  className="p-1.5 rounded hover:bg-red-50 text-red-500"
+                  title="Delete"
+                >
+                  <Trash2 size={15} />
+                </button>
+              )}
             </>
           )}
           {/* Super Admin: edit a generated invoice, delete one (dealer-app copies are deleted in the dealer app) */}
@@ -252,7 +258,7 @@ const InvoiceListPage = () => {
                   <FileText size={15} />
                 </button>
               )}
-              {isSuperAdmin && !row.orderId && !row.dbeInvoiceId && (
+              {canDelete && !row.orderId && !row.dbeInvoiceId && (
                 <button
                   onClick={() => {
                     if (window.confirm('Delete this invoice? Its serial numbers will go back to available stock.')) dispatch(manageDeleteInvoice(id));

@@ -3,6 +3,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { createUser, getUsers, resetUserPassword, updateUser } from '../userSlice';
 import { getRoles } from '../roleSlice';
 import Select from 'react-select';
+import { MASTER_ROLE, isMasterAdmin } from '../../../utils/roles';
 
 
 const UserManagementPage = () => {
@@ -10,6 +11,7 @@ const UserManagementPage = () => {
 
   const { users } = useSelector((s) => s.users);
   const { roles } = useSelector((s) => s.roles);
+  const currentUser = useSelector((s) => s.auth.user);
 
   const [form, setForm] = useState({
     name: '',
@@ -69,7 +71,10 @@ const UserManagementPage = () => {
     dispatch(resetUserPassword({ id, password: newPassword }));
   };
 
-  const roleOptions = roles.map((r) => ({
+  // Master Admins are managed by Master Admins; until there is one, a Super Admin may appoint the first
+  const isMaster = isMasterAdmin(currentUser);
+  const noMasterYet = !roles.find((r) => r.name === MASTER_ROLE)?.userCount;
+  const roleOptions = roles.filter((r) => r.name !== MASTER_ROLE || isMaster || noMasterYet).map((r) => ({
     value: r.name,
     label: r.name,
   }));
@@ -161,21 +166,25 @@ const UserManagementPage = () => {
               <p className="text-xs text-blue-600">
                 Role: {Array.isArray(u.role) ? u.role.join(", ") : u.role}
               </p>
-              <button
-                onClick={() => handleReset(u._id)}
-                className="bg-red-500 text-white px-2 py-1"
-              >
-                Reset Password
-              </button>
+              {(isMaster || !isMasterAdmin(u)) && (
+                <button
+                  onClick={() => handleReset(u._id)}
+                  className="bg-red-500 text-white px-2 py-1"
+                >
+                  Reset Password
+                </button>
+              )}
             </div>
 
 
-            <button
-              onClick={() => handleEdit(u)}
-              className="text-blue-600"
-            >
-              Edit
-            </button>
+            {(isMaster || !isMasterAdmin(u)) && (
+              <button
+                onClick={() => handleEdit(u)}
+                className="text-blue-600"
+              >
+                Edit
+              </button>
+            )}
           </div>
         ))}
       </div>

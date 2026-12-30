@@ -1,8 +1,7 @@
-const jwt = require('jsonwebtoken');
-const { JWT_SECRET } = require('../config/env');
+const { verifySession } = require('./session');
 const { error } = require('../utils/response');
 
-const authenticate = (req, res, next) => {
+const authenticate = async (req, res, next) => {
   const authHeader = req.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -12,7 +11,7 @@ const authenticate = (req, res, next) => {
   const token = authHeader.split(' ')[1];
 
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = await verifySession(token);
     req.user = {
       id: decoded.id,
       role: decoded.role,
@@ -20,14 +19,14 @@ const authenticate = (req, res, next) => {
       email: decoded.email,
       permissions: decoded.permissions || [],
     };
-
-    next();
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
       return error(res, 'Token has expired. Please log in again.', 401);
     }
+    if (err.name !== 'JsonWebTokenError' && err.name !== 'NotBeforeError') return next(err);
     return error(res, 'Invalid token.', 401);
   }
+  next();
 };
 
 module.exports = { authenticate };
