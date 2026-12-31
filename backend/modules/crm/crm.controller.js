@@ -53,6 +53,7 @@ module.exports = {
   removeCity: h((req) => svc.removeCity(req.params.name, req.user.id), 'City removed'),
   setPeople: h((req) => svc.setPeople(req.params.list, req.body.ids, req.user.id), 'List saved'),
   peopleRoles: h(() => svc.crmOnlyRoles(), 'Roles fetched'),
+  inactivePeople: h(() => svc.listInactivePeople(), 'Inactive people fetched'),
   updatePerson: h((req) => svc.updatePerson(req.params.id, req.body || {}, req.user), 'User saved'),
   createPerson: h((req) => svc.createPerson(req.params.list, req.body || {}, req.user), 'User created'),
 

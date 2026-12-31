@@ -314,7 +314,7 @@ const CrmLeadsPage = () => {
       case 'email': return n.email || <span className="muted">—</span>;
       case 'sp': return <><Person n={nsp(n) || 'Unassigned'} />{n.assignedAt && n.salesperson && <div className="sm muted">Assigned {iso(n.assignedAt) === TODAY() ? ftime(n.assignedAt) : fdate(iso(n.assignedAt))}</div>}{notStartedMin(n) > 0 && <div><span className="pill bad" style={{ marginTop: 3 }}><I n="alarm-clock" />Not started · {notStartedMin(n)} min</span></div>}</>;
       case 'team': return nteam(n) || <span className="muted">—</span>;
-      case 'source': return n.source ? nsrc(n.source) : '—';
+      case 'source': return nsrc(n.source || 'Manual'); // no source = typed in by hand
       case 'stage': return <Pill t={n.stage} tone={LSTONE[n.stage]} />;
       case 'priority': return <Ostars n={n} />;
       case 'created': return <span style={{ whiteSpace: 'nowrap' }}>{fdt(n.createdAt)}</span>;

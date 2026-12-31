@@ -61,6 +61,7 @@ router.post('/prospects-import', W, geoUpload, (req, res, next) => prosImp.impor
   .then((data) => res.json({ success: true, message: data.applied ? 'Imported' : 'Checked', data }), next));
 router.put('/masters-people/:list', MW, c.setPeople);
 router.get('/masters-people-roles', SA, c.peopleRoles);
+router.get('/masters-people-inactive', SA, c.inactivePeople); // Masters → Salesperson: inactive people, to make them active again
 router.put('/masters-people-user/:id', SA, c.updatePerson);
 router.post('/masters-people/:list/user', SA, c.createPerson); // create the login user right here (super admin / CRM admin)
 router.put('/masters/:category', MW, c.updateMaster);

@@ -24,7 +24,7 @@ const authenticate = async (req, res, next) => {
       return error(res, 'Token has expired. Please log in again.', 401);
     }
     if (err.name !== 'JsonWebTokenError' && err.name !== 'NotBeforeError') return next(err);
-    return error(res, 'Invalid token.', 401);
+    return error(res, err.accountInactive ? 'Your account has been deactivated. Contact admin.' : 'Invalid token.', 401);
   }
   next();
 };

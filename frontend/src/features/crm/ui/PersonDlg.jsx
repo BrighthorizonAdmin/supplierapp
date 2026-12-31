@@ -32,7 +32,7 @@ const PersonDlg = ({ list, teams, person, team, onClose, onSaved }) => {
     setBusy(true); setErr('');
     try {
       if (edit) {
-        const b = { name: f.name, email: f.email, role: f.role, isActive: f.isActive };
+        const b = { name: f.name, email: f.email, role: f.role };
         if (list === 'salesperson') b.team = f.team;
         onSaved(await crmApi.updatePerson(person._id, b));
       } else { setDone(await crmApi.createPerson(list, { ...f, team: list === 'salesperson' ? f.team : '' })); setBusy(false); } // role: Sales executive; the one-time password is shown once after create
@@ -60,8 +60,7 @@ One-time password: ${f.password}`).catch(() => {}); };
       {edit && <Ofr label="Password" id="pp"><span className="oro">Set and changed by {person.name || 'the person'} only: Change password in the CRM, or Forgot password on the login page.</span></Ofr>}
       {edit && <Ofr label="CRM role" id="pr"><select className="oin" id="od-pr" value={f.role} onChange={s('role')}>{(roles.length ? roles : [{ name: 'crm-sales-executive' }]).map((r) => <option key={r.name} value={r.name}>{NICE[r.name] || r.name}</option>)}</select></Ofr>}
       {list === 'salesperson' && <Ofr label="Sales Team" id="pt"><select className="oin" id="od-pt" value={f.team} onChange={s('team')}><option value="" />{teams.map((t) => <option key={t}>{t}</option>)}</select></Ofr>}
-      {edit && <Ofr label="Active" id="pa"><label className="row sm" style={{ gap: 6 }}><input type="checkbox" id="od-pa" checked={f.isActive} onChange={(e) => setF((x) => ({ ...x, isActive: e.target.checked }))} />Can log in and shows in the CRM dropdowns</label></Ofr>}
-      <p className="ohint" style={{ margin: '8px 0 0' }}>{edit ? 'Changes also show on the User Management screen. A person made inactive disappears from these lists; turn them back on from User Management.' : 'This creates a login user with the Sales executive role (it also shows on the User Management screen) and adds them to this list. A one-time password is made for them and shown after you click Create.'}</p>
+      <p className="ohint" style={{ margin: '8px 0 0' }}>{edit ? 'Changes also show on the User Management screen. To stop someone logging in, use the Active / Inactive switch on their row in Masters → Salesperson.' : 'This creates a login user with the Sales executive role (it also shows on the User Management screen) and adds them to this list. A one-time password is made for them and shown after you click Create.'}</p>
       {err && <p className="sm" style={{ color: 'var(--bad)', margin: '8px 0 0' }}>{err}</p>}
     </Dlg>
   );

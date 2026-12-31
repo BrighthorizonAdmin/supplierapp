@@ -15,7 +15,9 @@ const verifySession = async (token) => {
     ? Math.floor(new Date(user.passwordChangedAt).getTime() / 1000) // iat is in whole seconds
     : 0;
   if (!user || user.isActive === false || decoded.iat < passwordChangedAt) {
-    throw new jwt.JsonWebTokenError('Session revoked');
+    const err = new jwt.JsonWebTokenError('Session revoked');
+    err.accountInactive = !user || user.isActive === false;
+    throw err;
   }
   return decoded;
 };

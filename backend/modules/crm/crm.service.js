@@ -232,6 +232,17 @@ const crmOnlyRoles = async () => {
   const crmP = (x) => typeof x === 'string' && (x.startsWith('crm:') || x.startsWith('crm.')) && x !== 'crm:*';
   return roles.filter((r) => (r.permissions || []).length && r.permissions.every(crmP)).map((r) => ({ name: r.name, description: r.description || '' }));
 };
+// Masters → Salesperson: people made inactive (CRM roles only), listed there so they can be made active again.
+// The dropdown list (listUsers) still leaves every inactive user out.
+// Active / Inactive switch: anyone with at least one CRM role (other roles such as 'user' may sit next to it),
+// never the super admin or admin. Name / email / role editing keeps the stricter CRM-roles-only rule.
+const NO_TOGGLE = ['master-admin', 'super-admin', 'admin'];
+const canToggle = (roles, allowed) => { const r = [].concat(roles || []); return r.some((x) => allowed.includes(x)) && !r.some((x) => NO_TOGGLE.includes(x)); };
+const listInactivePeople = async () => {
+  const allowed = (await crmOnlyRoles()).map((r) => r.name);
+  const users = await User.find({ isActive: false }).select('name email role lastLogin isActive').sort({ name: 1 }).lean();
+  return users.filter((u) => canToggle(u.role, allowed)).map((u) => ({ ...u, crm: true }));
+};
 const createPerson = async (list, data, me) => {
   if (!PEOPLE_KEYS.includes(list)) throw new AppError('Unknown list', 400);
   const name = String(data.name || '').trim().replace(/\s+/g, ' ');
@@ -260,7 +271,9 @@ const updatePerson = async (id, data, me) => {
   if (!user) throw new AppError('User not found', 404);
   const allowed = (await crmOnlyRoles()).map((r) => r.name);
   const cur = [].concat(user.role || []);
-  if (!cur.length || !cur.every((r) => allowed.includes(r))) throw new AppError('This user has non-CRM roles. Edit them on the User Management screen', 403);
+  const onlyActive = Object.keys(data).every((k) => k === 'isActive'); // just the Active / Inactive switch
+  const strictOk = cur.length && cur.every((r) => allowed.includes(r));
+  if (!strictOk && !(onlyActive && canToggle(cur, allowed))) throw new AppError('This user has non-CRM roles. Edit them on the User Management screen', 403);
   const before = { name: user.name, email: user.email, role: user.role, isActive: user.isActive };
   if (data.name !== undefined) { const n = String(data.name).trim().replace(/\s+/g, ' '); if (!n) throw new AppError('Enter the name', 400); user.name = n; }
   if (data.email !== undefined) {
@@ -935,7 +948,7 @@ const _h = { esc, isId, PRI, pickLead, LEAD_FIELDS, USER_REFS, PROSPECT_REFS, QU
 module.exports = {
   _h, nextLeadCode, mergeSelected,
   _pro: { pickProspect, prospectDup, nameKey, phoneKey }, renameMaster,
-  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, saveState, removeCity, getCityInfo, setPeople, crmOnlyRoles, createPerson, updatePerson,
+  listUsers, getMasters, updateMaster, setSalespersonTeam, saveCity, saveState, removeCity, getCityInfo, setPeople, crmOnlyRoles, createPerson, updatePerson, listInactivePeople,
   listProspects, createProspect, updateProspect, checkProspect, mergeProspects,
   getLeads, freshLeads, getLeadById, createLead, updateLead, addTimeline, saveActivity, completeActivity,
   markLost, restoreLead, setArchived, duplicateLead, getSimilar, mergeLeads, importLeads,

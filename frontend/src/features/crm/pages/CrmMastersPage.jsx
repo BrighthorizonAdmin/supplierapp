@@ -1,6 +1,7 @@
 // Buvvas CRM — Masters (port of the mockup's V['crm-masters']): the lists behind every dropdown on the lead form.
 import { useEffect, useState } from 'react';
-import { I, Pill, Person, Btn, Head, Card, useToast, roleLabel } from '../ui/kit';
+import { useSelector } from 'react-redux';
+import { I, Pill, Person, Btn, Head, Card, useToast, roleLabel, Dlg, OB } from '../ui/kit';
 import { ProspectDlg, MergeProspectsDlg } from '../ui/LeadDialogs';
 import PersonDlg from '../ui/PersonDlg';
 import { GeoImport } from '../ui/GeoImport';
@@ -140,6 +141,41 @@ const CrmMastersPage = () => {
     ? <button type="button" className="ib" style={{ width: 26, height: 26 }} title="Edit" aria-label={`Edit ${u.name}`} onClick={() => setDlg({ k: 'person', list: key, p: u })}><I n="pencil" /></button>
     : canWrite && <span className="muted" title="Has non-CRM roles: edit on the User Management screen"><I n="lock" /></span>}</td>;
   const listUsers = (key) => users.filter((u) => u.crm !== false || plist(key).includes(String(u._id)));
+  // Salesperson master: Active / Inactive switch on the row. Inactive = cannot log in and left out of every CRM dropdown;
+  // they stay listed here (greyed) so they can be switched back on.
+  const myId = useSelector((s) => s.auth.user?._id || s.auth.user?.id) || '';
+  const [offUsers, setOffUsers] = useState([]);
+  const [busyId, setBusyId] = useState('');
+  useEffect(() => { if (isSA && m === 'Salesperson') crmApi.inactivePeople().then(setOffUsers).catch(() => {}); }, [isSA, m]);
+  const setUserActive = async (u, on, ok) => {
+    if (!on && !ok) { setDlg({ k: 'useroff', u }); return; } // asks first (the CRM's own dialog)
+    setDlg(null);
+    setBusyId(u._id);
+    try {
+      const r = await crmApi.updatePerson(u._id, { isActive: on });
+      const x = { ...u, ...r.user };
+      setMasters(r.masters);
+      if (on) { setOffUsers((l) => l.filter((y) => y._id !== u._id)); setUsers((l) => [...l.filter((y) => y._id !== u._id), x].sort((a, b) => a.name.localeCompare(b.name))); }
+      else { setUsers((l) => l.filter((y) => y._id !== u._id)); setOffUsers((l) => [...l.filter((y) => y._id !== u._id), x].sort((a, b) => a.name.localeCompare(b.name))); }
+      toast(on ? `${u.name} is active again and can log in` : `${u.name} made inactive. They cannot log in now`);
+    } catch (e) { fail(e); } finally { setBusyId(''); }
+  };
+  // the switch: anyone with at least one CRM role (a 'user' role etc. next to it is fine), never super admin / admin
+  const toggleable = (u) => { const r = [].concat(u.role || []); return isSA && !!crmRoles && r.some((x) => crmRoles.includes(x)) && !r.some((x) => x === 'super-admin' || x === 'admin'); };
+  const activeTd = (u) => {
+    const off = u.isActive === false;
+    if (!toggleable(u)) return <td>{off ? <Pill t="Inactive" /> : <Pill t="Confirmed" tone="good" />}</td>;
+    const self = String(u._id) === String(myId);
+    return (
+      <td><label className="row sm" style={{ gap: 6, cursor: self || busyId ? 'default' : 'pointer' }} title={self ? 'You cannot make yourself inactive' : off ? 'Inactive: cannot log in, not in the lead dropdowns. Switch on to make active' : 'Active: can log in and shows in the lead dropdowns. Switch off to make inactive'}>
+        <button type="button" role="switch" aria-checked={!off} aria-label={`${u.name} active`} disabled={self || !!busyId} onClick={() => setUserActive(u, off)}
+          style={{ width: 34, height: 18, borderRadius: 9, border: 0, padding: 2, background: off ? '#c4c8cf' : 'var(--good, #1e9e5a)', display: 'inline-flex', justifyContent: off ? 'flex-start' : 'flex-end', cursor: 'inherit', opacity: self ? 0.5 : 1 }}>
+          <span style={{ width: 14, height: 14, borderRadius: '50%', background: '#fff', display: 'block' }} />
+        </button>
+        <span style={{ color: off ? 'var(--muted, #888)' : 'var(--good, #1e9e5a)', fontWeight: 600 }}>{off ? 'Inactive' : 'Active'}</span>
+      </label></td>
+    );
+  };
   const inListTd = (key, u) => <td><input type="checkbox" aria-label={`${u.name} in the ${key} list`} disabled={!canWrite} checked={plist(key).includes(String(u._id))} onChange={(e) => setInList(key, u._id, e.target.checked)} /></td>;
   const listNote = (key, what) => <p className="sm muted" style={{ padding: '10px 14px 0', margin: 0 }}>{plist(key).length ? <>Only the <b>{plist(key).length} ticked</b> people show in the {what} dropdown.</> : <>Nobody is ticked, so <b>every user with CRM access</b> shows in the {what} dropdown (users whose role cannot open the CRM, such as Support, never show). Tick people to narrow the list.</>} People need a login (User Management) so their leads, reminders and notifications reach them.</p>;
   let body;
@@ -153,10 +189,10 @@ const CrmMastersPage = () => {
         <div className="tw"><table className="tbl">
           <thead><tr>{inListTh('salesperson')}{['Name', 'Login', 'Language', 'Latest authentication', 'Company', 'Sales Team', 'Status'].map((h) => <th key={h}>{h}</th>)}{canWrite && <th />}</tr>
             {ucf.on && <FilterRow cf={ucf} lead={1} cols={[['name', 'Name'], ['email', 'Login'], null, null, null, ['team', 'Sales Team'], null]} trail={canWrite ? 1 : 0} />}</thead>
-          <tbody>{(() => { const ur = ucf.apply(listUsers('salesperson'), (u, k) => (k === 'team' ? teams[u._id] : u[k])); return <>{!ur.length && <NoMatchRow span={canWrite ? 9 : 8} onClear={ucf.clear} />}{ur.map((u) => (
-            <tr key={u._id}>{inListTd('salesperson', u)}<td>{u.name.toUpperCase()}</td><td><span className="sm">{u.email}</span></td><td>English (IN)</td><td>{fmtLogin(u.lastLogin)}</td><td>Buvvas</td>
+          <tbody>{(() => { const ur = ucf.apply([...listUsers('salesperson'), ...offUsers].sort((a, b) => a.name.localeCompare(b.name)), (u, k) => (k === 'team' ? teams[u._id] : u[k])); return <>{!ur.length && <NoMatchRow span={canWrite ? 9 : 8} onClear={ucf.clear} />}{ur.map((u) => (
+            <tr key={u._id} style={u.isActive === false ? { opacity: 0.55 } : undefined}>{inListTd('salesperson', u)}<td>{u.name.toUpperCase()}</td><td><span className="sm">{u.email}</span></td><td>English (IN)</td><td>{fmtLogin(u.lastLogin)}</td><td>Buvvas</td>
               <td><select className="field" style={{ width: 160, height: 28 }} value={teams[u._id] || ''} disabled={!canWrite} onChange={(e) => setTeam(u._id, e.target.value)} aria-label={`Sales team for ${u.name}`}><option value="" />{M('Sales Team').map((t) => <option key={t}>{t}</option>)}</select></td>
-              <td><Pill t="Confirmed" tone="good" /></td>{canWrite && editTd('salesperson', u)}</tr>
+              {activeTd(u)}{canWrite && editTd('salesperson', u)}</tr>
           ))}</>; })()}</tbody>
         </table></div>
         {listNote('salesperson', 'Salesperson')}
@@ -262,6 +298,16 @@ const CrmMastersPage = () => {
         setUsers((l) => [...l, u].sort((a, b) => a.name.localeCompare(b.name)));
         toast(`${u.name} created. They can log in with ${u.email} and will be asked to change the password`);
       }} />}
+      {dlg?.k === 'useroff' && <Dlg title={`Make ${dlg.u.name} inactive?`} size="sm" onClose={() => setDlg(null)}
+        foot={<><OB t="Make inactive" cls="p" onClick={() => setUserActive(dlg.u, false, true)} /><OB t="Cancel" onClick={() => setDlg(null)} /></>}>
+        <p style={{ margin: 0 }}><b>{dlg.u.name}</b> ({dlg.u.email}):</p>
+        <ul style={{ margin: '8px 0 0', paddingLeft: 18, lineHeight: 1.6 }}>
+          <li>will not be able to log in to the supplier app</li>
+          <li>will not show in the lead dropdowns or get new leads</li>
+          <li>leads already with them keep their name</li>
+        </ul>
+        <p className="ohint" style={{ margin: '8px 0 0' }}>You can switch them back to Active here at any time.</p>
+      </Dlg>}
       {dlg?.k === 'pmerge' && <MergeProspectsDlg list={pickedPros} onClose={() => setDlg(null)} onMerge={async (keep, ids) => {
         try { const r = await crmApi.mergeProspects(keep, ids); setDlg(null); setPsel([]); await reloadProspects(); toast(`${r.merged.join(', ')} merged into ${r.kept.code} ${r.kept.name}. Their leads and opportunities moved too`); } catch (e) { fail(e); }
       }} />}
