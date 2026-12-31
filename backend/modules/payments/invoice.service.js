@@ -1287,9 +1287,23 @@ const checkLineSerials = async (invoice, lineItems, newSerials, added) => {
   }
 };
 
-const manageEditInvoice = async (id, body, user, { source } = {}) => {
+// Serials can be added to an invoice one at a time (addSerial), so a line may hold
+// some of its serials. Such a line may stay incomplete while other things are changed.
+const staysIncomplete = (old, quantity, count) => {
+  const had = old?.serialNumbers?.length || 0;
+  return had > 0 && had < old.quantity && Number(quantity) === old.quantity && count <= old.quantity;
+};
+
+const assertNotChanged = (invoice, seenUpdatedAt) => {
+  if (!seenUpdatedAt || new Date(seenUpdatedAt).getTime() !== invoice.updatedAt?.getTime()) {
+    throw new AppError('This invoice was changed by someone else — reload it and try again', 409);
+  }
+};
+
+const manageEditInvoice = async (id, { updatedAt: seenUpdatedAt, ...body }, user, { source } = {}) => {
   const invoice = await Invoice.findById(id);
   if (!invoice) throw new AppError('Invoice not found', 404);
+  if (seenUpdatedAt) assertNotChanged(invoice, seenUpdatedAt); // sent by the Serials & Invoices screen
   if (invoice.status === 'cancelled') throw new AppError('Cannot edit a cancelled invoice', 400);
   if (invoice.dbeInvoiceId) return editDealerInvoice(invoice, body, user);
   await assertManageable(invoice);
@@ -1317,7 +1331,8 @@ const manageEditInvoice = async (id, body, user, { source } = {}) => {
     const newSerials = [];
     for (const li of lineItems) {
       const cleaned = (li.serialNumbers || []).map(s => String(s).trim().toUpperCase()).filter(Boolean);
-      if (cleaned.length && cleaned.length !== (Number(li.quantity) || 0)) {
+      if (cleaned.length && cleaned.length !== (Number(li.quantity) || 0)
+        && !invoice.lineItems.some((old) => String(old.productId || '') === String(li.productId || '') && staysIncomplete(old, li.quantity, cleaned.length))) {
         throw new AppError(
           `"${li.productName || 'Item'}" requires ${Number(li.quantity) || 0} serial number(s), but ${cleaned.length} provided`,
           400
@@ -1452,7 +1467,8 @@ const manageEditInvoice = async (id, body, user, { source } = {}) => {
 
 // ── Serials & Invoices screen (Serial Manager role) ─────────────────────────
 // body.lines = the lines to keep: [{ index, quantity, serialNumbers }]. A line left out
-// is taken off the invoice. Prices, tax and the party can't be changed from here.
+// is taken off the invoice. Prices, tax and the party can't be changed this way
+// (Super Admin and Master Admin change those through manageEditInvoice).
 const GST_SLABS = [0, 5, 12, 18, 28];
 
 const manageInvoiceLines = async (id, body = {}, user) => {
@@ -1461,12 +1477,10 @@ const manageInvoiceLines = async (id, body = {}, user) => {
   if (invoice.status === 'cancelled') throw new AppError('Cannot edit a cancelled invoice', 400);
   if (invoice.dbeInvoiceId) throw new AppError('This invoice was created in the dealer app — change it there', 400);
   // Lines are sent by position, so they must be the ones the screen was showing
-  if (!body.updatedAt || new Date(body.updatedAt).getTime() !== invoice.updatedAt?.getTime()) {
-    throw new AppError('This invoice was changed by someone else — reload it and try again', 409);
-  }
+  assertNotChanged(invoice, body.updatedAt);
 
   const lines = Array.isArray(body.lines) ? body.lines : [];
-  if (!lines.length) throw new AppError('An invoice needs at least one product — cancel or delete the invoice instead', 400);
+  if (!lines.length) throw new AppError('An invoice needs at least one product — cancel the invoice instead', 400);
   const seen = new Set();
   const next = lines.map((line) => {
     const old = invoice.lineItems[line?.index];
@@ -1478,7 +1492,8 @@ const manageInvoiceLines = async (id, body = {}, user) => {
     if (quantity > old.quantity) throw new AppError(`"${name}": quantity can only be reduced here`, 400);
     const serialNumbers = (Array.isArray(line.serialNumbers) ? line.serialNumbers : [])
       .map((s) => String(s).trim().toUpperCase()).filter(Boolean);
-    if ((old.serialNumbers?.length || serialNumbers.length) && serialNumbers.length !== quantity) {
+    if ((old.serialNumbers?.length || serialNumbers.length) && serialNumbers.length !== quantity
+      && !staysIncomplete(old, quantity, serialNumbers.length)) {
       throw new AppError(`"${name}" requires ${quantity} serial number(s), but ${serialNumbers.length} provided`, 400);
     }
     const item = { ...old.toObject(), quantity, serialNumbers };
@@ -1566,6 +1581,88 @@ const swapSerials = async (invoice, serialsByLine, user) => {
   return invoice;
 };
 
+// Adds a serial that isn't in the system yet: to an invoice whose line for that product
+// still has a unit without a serial, or to stock when no invoice is given.
+const addSerial = async (body = {}, user) => {
+  const serialNumber = String(body.serialNumber || '').trim().toUpperCase();
+  const invoiceNumber = String(body.invoiceNumber || '').trim();
+  if (!serialNumber) throw new AppError('Enter the serial number', 400);
+  if (serialNumber.includes(',')) throw new AppError('Add one serial number at a time', 400);
+  if (!mongoose.isValidObjectId(body.productId)) throw new AppError('Select a product', 400);
+  const product = await Product.findById(body.productId).select('name warrantyPeriod').lean();
+  if (!product) throw new AppError('Product not found', 404);
+
+  const existing = await DispatchedUnit.findOne({ serialNumber }).lean();
+  if (existing && !existing.isDeleted) throw new AppError(`Serial number ${serialNumber} is already in the system`, 409);
+  const exact = new RegExp(`^\\s*${serialNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i');
+  const holder = await Invoice.findOne({ 'lineItems.serialNumbers': exact, status: { $ne: 'cancelled' } }).select('invoiceNumber').lean();
+  if (holder) throw new AppError(`Serial number ${serialNumber} is already on invoice ${holder.invoiceNumber}`, 409);
+
+  const userId = user?._id || user?.id;
+  if (!invoiceNumber) {
+    // Same as Edit Stock on the Inventory screen: one new serial adds one unit
+    const Inventory = require('../inventory/model/Inventory.model');
+    const row = await Inventory.findOne({ productId: product._id }).select('warehouseId').lean();
+    await require('../inventory/inventory.service')
+      .editStockWithSerials(product._id, row?.warehouseId || null, 1, [serialNumber], product.name, userId);
+    return { serialNumber, invoice: null };
+  }
+
+  const numberRe = new RegExp(`^${invoiceNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
+  const invoice = await Invoice.findOne({ invoiceNumber: numberRe, lineItems: { $exists: true } });
+  if (!invoice) throw new AppError(`Invoice ${invoiceNumber} not found`, 404);
+  const number = invoice.invoiceNumber;
+  if (invoice.status === 'cancelled') throw new AppError(`Invoice ${number} is cancelled`, 400);
+  if (invoice.dbeInvoiceId || invoice.invoiceType === 'retail') throw new AppError(`Invoice ${number} was created in the dealer app — change it there`, 400);
+  const lines = invoice.lineItems.map((li, i) => ({ li, i })).filter(({ li }) => String(li.productId || '') === String(product._id));
+  if (!lines.length) throw new AppError(`Invoice ${number} has no ${product.name} on it`, 400);
+  const open = lines.find(({ li }) => (li.serialNumbers || []).length < li.quantity);
+  if (!open) throw new AppError(`Every ${product.name} on invoice ${number} already has a serial number. Open the invoice to replace one.`, 400);
+  const order = invoice.orderId ? await Order.collection.findOne({ _id: invoice.orderId }) : null;
+  if (order) await assertNoOpenReturn(order);
+
+  const before = invoiceHistory.snapshot(invoice);
+  // The invoice's quantity already took this unit out of stock, so the count doesn't move.
+  // If it never did, the unit joins the count when it comes off the invoice (addedOnInvoice).
+  const unit = {
+    serialNumber, productId: product._id, productName: open.li.productName || product.name,
+    warrantyMonths: parseWarrantyMonths(product.warrantyPeriod),
+    invoiceId: invoice._id, invoiceNumber: number,
+    orderId: invoice.orderId || undefined, dealerId: invoice.dealerId || undefined,
+    dispatchedAt: invoice.invoiceDate || new Date(),
+    status: orderIsDelivered(order) ? 'delivered' : 'dispatched',
+    addedOnInvoice: !(await orderDeductedStock(invoice)),
+  };
+  // The unique serialNumber lets only one of two simultaneous adds through
+  try {
+    if (existing) {
+      const { modifiedCount } = await DispatchedUnit.updateOne({ _id: existing._id, isDeleted: true }, {
+        $set: { ...unit, isDeleted: false, restoredAt: new Date(), restoredBy: userId },
+        $unset: { deletedAt: '', deletedBy: '', deletedReason: '' },
+      });
+      if (!modifiedCount) throw new AppError(`Serial number ${serialNumber} is already in the system`, 409);
+    } else await DispatchedUnit.create(unit);
+  } catch (err) {
+    if (err.code === 11000) throw new AppError(`Serial number ${serialNumber} is already in the system`, 409);
+    throw err;
+  }
+  const updated = await Invoice.findOneAndUpdate(
+    { _id: invoice._id, updatedAt: invoice.updatedAt },
+    { $push: { [`lineItems.${open.i}.serialNumbers`]: serialNumber } },
+    { returnDocument: 'after' }
+  );
+  if (!updated) {
+    if (existing) await DispatchedUnit.collection.replaceOne({ _id: existing._id }, existing);
+    else await DispatchedUnit.deleteOne({ serialNumber, invoiceId: invoice._id });
+    throw new AppError('This invoice was changed by someone else just now — try again', 409);
+  }
+
+  const auditService = require('../audit/audit.service');
+  await auditService.log('invoice', invoice._id, 'update', userId, { after: { invoiceNumber: number, serialNumbers: [serialNumber] } });
+  await invoiceHistory.record({ action: 'serials', source: managedFrom(user, 'serial added'), before, after: updated, user });
+  return { serialNumber, invoice: { _id: invoice._id, invoiceNumber: number } };
+};
+
 const manageDeleteInvoice = async (id, user) => {
   const invoice = await Invoice.findById(id);
   if (!invoice) throw new AppError('Invoice not found', 404);
@@ -1614,5 +1711,5 @@ const manageDeleteInvoice = async (id, user) => {
 
 module.exports = {
   getInvoices, getInvoiceById, createInvoice, updateInvoice, issueInvoice, cancelInvoice, deleteInvoice, saveSerialNumbers, applyPaymentStatus,
-  manageEditInvoice, manageInvoiceLines, manageDeleteInvoice, planCancelStock, applyCancelStock,
+  manageEditInvoice, manageInvoiceLines, manageDeleteInvoice, addSerial, planCancelStock, applyCancelStock,
 };

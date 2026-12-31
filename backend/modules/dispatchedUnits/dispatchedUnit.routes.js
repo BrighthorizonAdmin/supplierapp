@@ -4,8 +4,8 @@ const DispatchedUnit = require('./model/DispatchedUnit.model');
 const asyncHandler = require('../../utils/asyncHandler');
 const { authenticate } = require('../../middlewares/auth.middleware');
 const { authorize } = require('../../middlewares/rbac.middleware');
-const { getPagination, buildMeta } = require('../../utils/pagination');
-const { success, paginated } = require('../../utils/response');
+const { isTopAdmin } = require('../../utils/permissions');
+const { success, error } = require('../../utils/response');
 const { AppError } = require('../../middlewares/error.middleware');
 const { addMonths, isPast } = require('date-fns');
 
@@ -42,31 +42,58 @@ router.get('/lookup', authenticate, asyncHandler(async (req, res) => {
   }, 'Dispatched unit found');
 }));
 
-// GET /api/dispatched-units/search?q=&status=in_stock|on_invoice  (Serials & Invoices screen)
-// Finds serials by serial number, product, invoice number or customer
-router.get('/search', authenticate, authorize('serials:manage'), asyncHandler(async (req, res) => {
+// GET /api/dispatched-units/find?q=  (Serials & Invoices screen)
+// q is a serial number or an invoice number. Returns one of:
+//   { type: 'serial', unit }      the serial exists (in stock, or on an invoice / order)
+//   { type: 'invoice', invoice }  an invoice has exactly this number
+//   { type: 'none', deleted, serials, invoices }  no exact match, with a few close ones
+router.get('/find', authenticate, authorize('serials:manage'), asyncHandler(async (req, res) => {
   const Invoice = require('../payments/model/Invoice.model');
-  const { page, limit, skip } = getPagination(req.query);
-  const filter = { isDeleted: { $ne: true } };
-  if (req.query.status === 'in_stock') filter.status = 'in_stock';
-  if (req.query.status === 'on_invoice') Object.assign(filter, { status: { $ne: 'in_stock' }, invoiceId: { $ne: null } });
   const q = String(req.query.q || '').trim();
-  if (q) {
-    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
-    const invoiceIds = await Invoice.find({ $or: [{ partyName: re }, { invoiceNumber: re }] }).distinct('_id');
-    filter.$or = [{ serialNumber: re }, { productName: re }, { invoiceId: { $in: invoiceIds } }];
+  if (!q) throw new AppError('Enter a serial number or an invoice number', 400);
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exact = new RegExp(`^\\s*${escaped}\\s*$`, 'i');
+  const part = new RegExp(escaped, 'i');
+  const INVOICE_FIELDS = 'invoiceNumber invoiceDate partyName partyPhone status totalAmount';
+  const supplierInvoice = { lineItems: { $exists: true } }; // dealer-app order invoices have none
+
+  const unit = await DispatchedUnit.findOne({ serialNumber: q.toUpperCase() })
+    .select('serialNumber productId productName status isDeleted invoiceId invoiceNumber orderId dealerId dispatchedAt')
+    .populate('productId', 'name sku category')
+    .populate('invoiceId', INVOICE_FIELDS)
+    .populate('orderId', 'orderNumber')
+    .populate('dealerId', 'businessName')
+    .lean();
+  if (unit && !unit.isDeleted && (unit.status === 'in_stock' || unit.invoiceId)) return success(res, { type: 'serial', unit }, 'Serial number found');
+
+  // Written on an invoice, but without a (linked) serial record of its own
+  const holder = await Invoice.findOne({ 'lineItems.serialNumbers': exact, status: { $ne: 'cancelled' } })
+    .select(`${INVOICE_FIELDS} lineItems.productName lineItems.serialNumbers`).sort({ invoiceDate: -1 }).lean();
+  if (holder) {
+    const { lineItems, ...invoiceId } = holder;
+    const line = lineItems.find((li) => (li.serialNumbers || []).some((s) => exact.test(s)));
+    return success(res, { type: 'serial', unit: { ...unit, serialNumber: q.toUpperCase(), productName: line?.productName, status: 'dispatched', invoiceId } }, 'Serial number found');
   }
-  const [units, total] = await Promise.all([
-    DispatchedUnit.find(filter)
-      .select('serialNumber productId productName status invoiceId invoiceNumber orderId dealerId dispatchedAt updatedAt')
-      .populate('productId', 'name sku')
-      .populate('invoiceId', 'invoiceNumber invoiceDate partyName partyPhone status totalAmount')
-      .populate('orderId', 'orderNumber')
-      .populate('dealerId', 'businessName')
-      .sort({ updatedAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
-    DispatchedUnit.countDocuments(filter),
+  if (unit && !unit.isDeleted) return success(res, { type: 'serial', unit }, 'Serial number found');
+
+  const invoice = await Invoice.findOne({ ...supplierInvoice, invoiceNumber: exact }).select('invoiceNumber').lean();
+  if (invoice) return success(res, { type: 'invoice', invoice }, 'Invoice found');
+
+  const [serials, invoices] = await Promise.all([
+    DispatchedUnit.find({ serialNumber: part, isDeleted: { $ne: true } }).select('serialNumber').sort({ serialNumber: 1 }).limit(8).lean(),
+    Invoice.find({ ...supplierInvoice, invoiceNumber: part }).select('invoiceNumber partyName').sort({ invoiceDate: -1 }).limit(8).lean(),
   ]);
-  return paginated(res, units, buildMeta(total, page, limit), 'Serial numbers fetched');
+  return success(res, { type: 'none', deleted: Boolean(unit?.isDeleted), serials, invoices }, 'Nothing found');
+}));
+
+// POST /api/dispatched-units/add  { serialNumber, productId, invoiceNumber? }
+// Registers a new serial: onto that invoice, or into stock when no invoice is given.
+// Super Admin and Master Admin only.
+router.post('/add', authenticate, authorize('serials:manage'), asyncHandler(async (req, res) => {
+  if (!isTopAdmin(req.user)) return error(res, 'Only Super Admin can add serial numbers', 403);
+  const { addSerial } = require('../payments/invoice.service');
+  const data = await addSerial(req.body, req.user);
+  return success(res, data, data.invoice ? `Serial number added to invoice ${data.invoice.invoiceNumber}` : 'Serial number added to stock', 201);
 }));
 
 // GET /api/dispatched-units/for-order?orderId=xxx  (fetch serials already assigned to an order)

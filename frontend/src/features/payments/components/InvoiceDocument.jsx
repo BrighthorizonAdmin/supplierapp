@@ -24,9 +24,11 @@ function numberToWords(num) {
 /**
  * The printable invoice: what the invoice page shows and what Print / PDF and the
  * invoice list's Download print. `settingsData` is the company Settings; `returnInfo`
- * is the order's processed return, if any.
+ * is the order's processed return, if any. `edit` (Serials & Invoices screen only) puts
+ * inputs in place of the printed values: { partyName: <input/>, …, lines: [{ quantity: <input/>, … }] };
+ * anything it leaves out is shown as printed.
  */
-const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null, forPdf = false }, ref) => {
+const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null, forPdf = false, edit = null }, ref) => {
   const COMPANY = {
     name: settingsData.companyName || 'Your Company Name',
     address: settingsData.companyAddress || '',
@@ -206,7 +208,7 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice No.:</span>&nbsp; {inv.invoiceNumber || '—'}</div>
       {inv.orderId?.orderNumber && <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Order No.:</span>&nbsp; {inv.orderId.orderNumber}</div>}
       <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Quote No.:</span>&nbsp; {inv.quoteNumber || '—'}</div>
-      <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice Date:</span>&nbsp; {fmtDt(inv.invoiceDate)}</div>
+      <div style={{ flex: 1, minWidth: 0 }}><span style={{ color: '#444' }}>Invoice Date:</span>&nbsp; {edit?.invoiceDate || fmtDt(inv.invoiceDate)}</div>
       <span style={{ background: isPaid ? '#d1fae5' : '#fef3c7', color: isPaid ? '#047857' : '#92400e', borderRadius: '12px', display: 'inline-block', padding: '3px 12px', fontSize: '11px', lineHeight: '14px', flexShrink: 0 }}>{isPaid ? 'Paid' : (+inv.amountPaid || 0) > 0 ? 'Partially Paid' : 'Unpaid'}</span>
     </div>
 
@@ -214,25 +216,29 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
     <div style={{ display: 'flex', borderBottom: `1px solid ${BLUE}` }}>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px', borderRight: LINE }}>
         <div style={label}>Bill To</div>
-        <div style={{ fontSize: '13px' }}>{custName || '—'}</div>
-        <div style={sub}>GSTIN: {billGST || '—'}</div>
-        <div style={sub}>Mobile: {custPhone || '—'}</div>
-        <div style={sub}>{billAddress || '—'}</div>
+        <div style={{ fontSize: '13px' }}>{edit?.partyName || custName || '—'}</div>
+        <div style={sub}>GSTIN: {edit?.partyGST || billGST || '—'}</div>
+        <div style={sub}>Mobile: {edit?.partyPhone || custPhone || '—'}</div>
+        <div style={sub}>{edit?.partyAddress || billAddress || '—'}</div>
         {inv.shippingAddress?.state && <div style={sub}>Place of Supply: {inv.shippingAddress.state}</div>}
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px', borderRight: LINE }}>
         <div style={label}>Ship To</div>
-        {ship.label && <div style={{ fontSize: '13px' }}>{ship.label}</div>}
-        {shipLines.map((l, i) => <div key={i} style={ship.label ? sub : { fontSize: '13px' }}>{l}</div>)}
-        {!ship.label && !shipLines.length && <div style={{ fontSize: '13px' }}>{billAddress || '—'}</div>}
+        {edit?.shippingAddress || (
+          <>
+            {ship.label && <div style={{ fontSize: '13px' }}>{ship.label}</div>}
+            {shipLines.map((l, i) => <div key={i} style={ship.label ? sub : { fontSize: '13px' }}>{l}</div>)}
+            {!ship.label && !shipLines.length && <div style={{ fontSize: '13px' }}>{billAddress || '—'}</div>}
+          </>
+        )}
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px', borderRight: LINE }}>
         <div style={label}>Warranty Period</div>
-        <div style={{ fontSize: '13px' }}>{inv.warrantyPeriod || '—'}</div>
+        <div style={{ fontSize: '13px' }}>{edit?.warrantyPeriod || inv.warrantyPeriod || '—'}</div>
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: '10px 16px 14px' }}>
         <div style={label}>Salesman</div>
-        <div style={{ fontSize: '13px' }}>{inv.salesmanName || '—'}</div>
+        <div style={{ fontSize: '13px' }}>{edit?.salesmanName || inv.salesmanName || '—'}</div>
       </div>
     </div>
 
@@ -260,26 +266,27 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
             : +(base * (item.taxRate || 0) / 100).toFixed(2);
           // lineTotal includes tax; fall back to the computed taxable amount plus tax.
           const lineTotal = item.lineTotal != null ? +item.lineTotal : base + taxAmt;
+          const ed = edit?.lines?.[i];
           return (
-            <tr key={i} style={{ borderBottom: LINE }}>
+            <tr key={item._key ?? i} style={{ borderBottom: LINE }}>
               <td style={{ ...td, paddingBottom: '14px' }}>
-                <div style={{ fontSize: '12.5px' }}>{item.productName}</div>
+                <div style={{ fontSize: '12.5px' }}>{ed?.productName || item.productName}</div>
                 {item.productCode && <div style={{ fontSize: '10.5px', color: '#777', marginTop: '1px' }}>SKU: {item.productCode}</div>}
-                {item.description && <div style={{ fontSize: '10.5px', color: '#777' }}>{item.description}</div>}
-                {Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
+                {(ed?.description || item.description) && <div style={{ fontSize: '10.5px', color: '#777' }}>{ed?.description || item.description}</div>}
+                {ed?.serialNumbers || (Array.isArray(item.serialNumbers) && item.serialNumbers.length > 0 && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
                     {item.serialNumbers.map((serial, serialIndex) => (
                       <span key={serialIndex} style={{ fontFamily: "Consolas, 'Courier New', monospace", fontSize: '10px', fontWeight: 'bold', color: BLUE, background: '#eef4ff', border: '1px solid #c4d7f2', borderRadius: '3px', display: 'inline-block', padding: '2px 5px', lineHeight: '13px', maxWidth: '100%', overflowWrap: 'anywhere' }}>{serial}</span>
                     ))}
                   </div>
-                )}
+                ))}
               </td>
-              <td style={{ ...td, textAlign: 'center' }}>{item.hsnCode || ''}</td>
-              <td style={{ ...td, textAlign: 'center' }}>{item.quantity} {item.unit || 'PCS'}</td>
-              <td style={{ ...td, textAlign: 'right' }}>{money(item.unitPrice)}</td>
+              <td style={{ ...td, textAlign: 'center' }}>{ed?.hsnCode || item.hsnCode || ''}</td>
+              <td style={{ ...td, textAlign: 'center' }}>{ed?.quantity || item.quantity} {item.unit || 'PCS'}</td>
+              <td style={{ ...td, textAlign: 'right' }}>{ed?.unitPrice || money(item.unitPrice)}</td>
               <td style={{ ...td, textAlign: 'right' }}>
                 <div>{money(taxAmt)}</div>
-                <div style={{ fontSize: '9.5px', color: '#888' }}>({item.taxRate || 0}%)</div>
+                <div style={{ fontSize: '9.5px', color: '#888' }}>{ed?.taxRate || `(${item.taxRate || 0}%)`}</div>
               </td>
               <td style={{ ...td, textAlign: 'right', borderRight: 'none' }}>{money(lineTotal)}</td>
             </tr>
@@ -287,12 +294,13 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
         }) : (
           <tr><td colSpan={6} style={{ padding: '20px', textAlign: 'center', color: '#999' }}>No items</td></tr>
         )}
+        {edit?.addLine && <tr><td colSpan={6} style={{ padding: '8px 10px' }}>{edit.addLine}</td></tr>}
       </tbody>
       <tfoot>
         <tr style={{ borderTop: '1px solid #bbb', borderBottom: `2px solid ${BLUE}`, background: '#f4f6fb' }}>
           <td colSpan={2} style={{ ...td, padding: '8px 10px', borderRight: LINE }}>SUBTOTAL</td>
           <td style={{ ...td, padding: '8px 10px', textAlign: 'center' }}>
-            {inv.lineItems?.reduce((s, i) => s + i.quantity, 0) || 0}
+            {inv.lineItems?.reduce((s, i) => s + (+i.quantity || 0), 0) || 0}
           </td>
           <td style={{ ...td, padding: '8px 10px' }}></td>
           <td style={{ ...td, padding: '8px 10px', textAlign: 'right' }}>
@@ -362,14 +370,14 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
         <table style={{ width: '100%', fontSize: '12px', borderCollapse: 'collapse' }}>
           <tbody>
             <tr><td style={sumLabel}>Taxable Amount</td><td style={sumValue}>₹{money(taxableAmount)}</td></tr>
-            {chargeRows.map((row, i) => (
+            {edit?.additionalCharges || chargeRows.map((row, i) => (
               <tr key={`charge-${i}`}><td style={sumLabel}>{row.label}</td><td style={sumValue}>₹{money(row.amount)}</td></tr>
             ))}
             {gstRows.map((row) => (
               <tr key={row.label}><td style={sumLabel}>{row.label}</td><td style={sumValue}>₹{money(row.amount)}</td></tr>
             ))}
-            {inv.discountAmt > 0 && (
-              <tr><td style={sumLabel}>Discount</td><td style={{ ...sumValue, color: 'green' }}>- ₹{money(inv.discountAmt)}</td></tr>
+            {(edit?.discountAmt || inv.discountAmt > 0) && (
+              <tr><td style={sumLabel}>Discount</td><td style={{ ...sumValue, color: 'green' }}>- ₹{edit?.discountAmt || money(inv.discountAmt)}</td></tr>
             )}
             <tr style={{ borderTop: '2px solid #555' }}>
               <td style={{ padding: '6px 0 4px', fontSize: '13.5px' }}>Total Amount</td>
@@ -384,13 +392,13 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
                 </tr>
               </>
             )}
-            <tr style={{ borderTop: '1px solid #bbb' }}><td style={sumLabel}>Received Amount</td><td style={sumValue}>₹{money(inv.amountPaid)}</td></tr>
+            <tr style={{ borderTop: '1px solid #bbb' }}><td style={sumLabel}>Received Amount</td><td style={sumValue}>₹{edit?.amountPaid || money(inv.amountPaid)}</td></tr>
             <tr style={{ borderTop: '1px solid #bbb' }}>
               <td style={{ padding: '6px 0 4px' }}>Balance Due</td>
               <td style={{ padding: '6px 0 4px', textAlign: 'right' }}>₹{money(inv.status === 'cancelled' ? 0 : Math.max(0, (+inv.totalAmount || 0) - (+inv.amountPaid || 0)))}</td>
             </tr>
             {!isPaid && (!isB2C && inv.dueDate) ? (
-              <tr><td style={sumLabel}>Due Date</td><td style={sumValue}>{fmtDt(inv.dueDate)}</td></tr>
+              <tr><td style={sumLabel}>Due Date</td><td style={sumValue}>{edit?.dueDate || fmtDt(inv.dueDate)}</td></tr>
             ) : null}
           </tbody>
         </table>
@@ -402,11 +410,11 @@ const InvoiceDocument = forwardRef(({ inv, settingsData = {}, returnInfo = null,
     </div>
 
     {/* Footer: terms and conditions (if the invoice has them) + signatory */}
-    <div style={{ display: 'flex', justifyContent: inv.termsAndConditions ? 'space-between' : 'flex-end', alignItems: 'flex-start', gap: '24px', padding: '12px 16px 4px' }}>
-      {inv.termsAndConditions ? (
+    <div style={{ display: 'flex', justifyContent: edit?.termsAndConditions || inv.termsAndConditions ? 'space-between' : 'flex-end', alignItems: 'flex-start', gap: '24px', padding: '12px 16px 4px' }}>
+      {edit?.termsAndConditions || inv.termsAndConditions ? (
         <div style={{ flex: 1, fontSize: '11px' }}>
           <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#000', marginBottom: '4px' }}>TERMS AND CONDITIONS</div>
-          <div style={{ color: '#444', whiteSpace: 'pre-line', lineHeight: 1.5 }}>{inv.termsAndConditions}</div>
+          <div style={{ color: '#444', whiteSpace: 'pre-line', lineHeight: 1.5 }}>{edit?.termsAndConditions || inv.termsAndConditions}</div>
         </div>
       ) : null}
       <div style={{ textAlign: 'right', flexShrink: 0 }}>
