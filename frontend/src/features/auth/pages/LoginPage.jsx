@@ -41,6 +41,8 @@ const LoginPage = () => {
       navigate('/finance');
     } else if (permissions.includes('crm:read')) {
       navigate('/crm');
+    } else if (permissions.includes('serials:manage')) {
+      navigate('/serial-management');
     } else {
       navigate('/unauthorized');
     }

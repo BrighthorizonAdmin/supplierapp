@@ -236,7 +236,7 @@ const crmOnlyRoles = async () => {
 // The dropdown list (listUsers) still leaves every inactive user out.
 // Active / Inactive switch: anyone with at least one CRM role (other roles such as 'user' may sit next to it),
 // never the super admin or admin. Name / email / role editing keeps the stricter CRM-roles-only rule.
-const NO_TOGGLE = ['super-admin', 'admin'];
+const NO_TOGGLE = ['master-admin', 'super-admin', 'admin'];
 const canToggle = (roles, allowed) => { const r = [].concat(roles || []); return r.some((x) => allowed.includes(x)) && !r.some((x) => NO_TOGGLE.includes(x)); };
 const listInactivePeople = async () => {
   const allowed = (await crmOnlyRoles()).map((r) => r.name);
@@ -286,7 +286,6 @@ const updatePerson = async (id, data, me) => {
   if (data.isActive !== undefined) {
     if (String(user._id) === String(me.id) && data.isActive === false) throw new AppError('You cannot deactivate yourself', 400);
     user.isActive = !!data.isActive;
-    require('../../middlewares/auth.middleware').forgetActive(user._id); // an inactive user is logged out on their next request
   }
   // the password is set and changed only by the person themselves (first login, then Change password)
   if (data.password) throw new AppError('The salesperson sets and changes their own password. Ask them to use Change password, or Forgot password on the login page.', 400);

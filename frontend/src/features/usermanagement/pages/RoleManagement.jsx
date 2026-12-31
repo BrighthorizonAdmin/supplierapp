@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { createRole, deleteRole, getPermissions, getRoles, updateRole } from '../roleSlice';
 import { useEffect } from 'react';
+import { MASTER_ROLE, SUPER_ROLE, isMasterAdmin } from '../../../utils/roles';
 
 
 const RoleManagementPage = () => {
   const dispatch = useDispatch();
   const { roles, permissions } = useSelector((s) => s.roles);
+  const currentUser = useSelector((s) => s.auth.user);
 
   const [form, setForm] = useState({
     name: '',
@@ -30,6 +32,16 @@ const RoleManagementPage = () => {
     }, {});
     setGroupedPerms(grouped);
   }, [permissions]);
+
+  // Master Admin is always full access; Super Admin and your own roles need a Master Admin (the server checks this too)
+  const lockReason = (() => {
+    if (!editingId) return '';
+    if (form.name === MASTER_ROLE) return 'Master Admin always has access to everything, so its permissions cannot be changed.';
+    if (!isMasterAdmin(currentUser) && (form.name === SUPER_ROLE || [].concat(currentUser?.role || []).includes(form.name))) {
+      return 'You can view this role, but only a Master Admin can change it.';
+    }
+    return '';
+  })();
 
   const togglePermission = (perm) => {
     setForm((prev) => ({
@@ -81,9 +93,14 @@ const RoleManagementPage = () => {
     setForm({
       name: role.name,
       description: role.description,
-      permissions: role.permissions,
+      // '*' (or 'crm:*') means every permission (of that group): tick the boxes it covers
+      permissions: [...new Set([
+        ...role.permissions.filter((p) => p !== '*' && !p.endsWith(':*')),
+        ...permissions.map((p) => p.key).filter((key) => role.permissions.includes('*') || role.permissions.includes(`${key.split(':')[0]}:*`)),
+      ])],
     });
     setEditingId(role._id);
+    document.querySelector('main')?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleDelete = (role) => {
@@ -106,12 +123,14 @@ const RoleManagementPage = () => {
       <div className="border p-4 rounded mb-6">
 
         <h2 className="font-semibold mb-3">
-          {editingId ? 'Edit Role' : 'Create Role'}
+          {lockReason ? 'View Role' : editingId ? 'Edit Role' : 'Create Role'}
         </h2>
+        {lockReason && <p className="mb-3 rounded border border-amber-200 bg-amber-50 p-2 text-sm text-amber-800">{lockReason}</p>}
 
         <input
           placeholder="Role Name (admin / custom)"
           value={form.name}
+          disabled={Boolean(editingId)}
           onChange={(e) =>
             setForm({ ...form, name: e.target.value })
           }
@@ -121,6 +140,7 @@ const RoleManagementPage = () => {
         <input
           placeholder="Description"
           value={form.description}
+          disabled={Boolean(lockReason)}
           onChange={(e) =>
             setForm({ ...form, description: e.target.value })
           }
@@ -137,12 +157,14 @@ const RoleManagementPage = () => {
             <div className="flex justify-between mb-2">
               <h4 className="font-medium">{group}</h4>
 
-              <button
-                onClick={() => toggleGroup(perms)}
-                className="text-sm text-blue-600"
-              >
-                {perms.every((p) => form.permissions.includes(p.key)) ? 'Clear All' : 'Select All'}
-              </button>
+              {!lockReason && (
+                <button
+                  onClick={() => toggleGroup(perms)}
+                  className="text-sm text-blue-600"
+                >
+                  {perms.every((p) => form.permissions.includes(p.key)) ? 'Clear All' : 'Select All'}
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -151,6 +173,7 @@ const RoleManagementPage = () => {
                   <input
                     type="checkbox"
                     checked={form.permissions.includes(p.key)}
+                    disabled={Boolean(lockReason)}
                     onChange={() => togglePermission(p.key)}
                   />
                   {p.label}
@@ -161,18 +184,20 @@ const RoleManagementPage = () => {
           </div>
         ))}
 
-        <button
-          onClick={handleSubmit}
-          className="mt-4 bg-blue-600 text-white px-4 py-2 rounded"
-        >
-          {editingId ? 'Update Role' : 'Create Role'}
-        </button>
+        {!lockReason && (
+          <button
+            onClick={handleSubmit}
+            className="mt-4 mr-2 bg-blue-600 text-white px-4 py-2 rounded"
+          >
+            {editingId ? 'Update Role' : 'Create Role'}
+          </button>
+        )}
         {editingId && (
           <button
             onClick={cancelEdit}
-            className="mt-4 ml-2 border px-4 py-2 rounded"
+            className="mt-4 border px-4 py-2 rounded"
           >
-            Cancel
+            {lockReason ? 'Close' : 'Cancel'}
           </button>
         )}
       </div>

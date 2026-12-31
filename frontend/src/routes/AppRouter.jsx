@@ -80,6 +80,9 @@ import SeoPageFormPage from '../features/seo/pages/SeoPageFormPage';
 import ProductReviewsPage from '../features/productReviews/pages/ProductReviewsPage';
 import WebsiteCookiesPage from '../features/websiteCookies/pages/WebsiteCookiesPage';
 
+import SerialManagementPage from '../features/serials/pages/SerialManagementPage';
+import ManageInvoicePage from '../features/serials/pages/ManageInvoicePage';
+
 const AppRouter = () => {
   const { isAuthenticated } = useSelector((s) => s.auth);
 
@@ -207,6 +210,16 @@ const AppRouter = () => {
           <Route path="invoices/:id/edit" element={
             <ProtectedRoute permission="invoices:write">
               <InvoiceFormPage />
+            </ProtectedRoute>
+          } />
+          <Route path="serial-management" element={
+            <ProtectedRoute permission="serials:manage">
+              <SerialManagementPage />
+            </ProtectedRoute>
+          } />
+          <Route path="serial-management/invoices/:id" element={
+            <ProtectedRoute permission="serials:manage">
+              <ManageInvoicePage />
             </ProtectedRoute>
           } />
           <Route path="invoice-history" element={

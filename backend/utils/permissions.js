@@ -47,6 +47,9 @@ const ALL_PERMISSIONS = [
   { key: 'invoices:editGenerated', label: 'Edit Generated Invoices', group: 'Finance', hidden: true },
   { key: 'invoices:delete',     label: 'Delete Invoices',        group: 'Finance', hidden: true },
 
+  // Serials & Invoices screen: change serials on, take products off, cancel or delete an invoice
+  { key: 'serials:manage',      label: 'Manage Serial Numbers & Generated Invoices', group: 'Serials & Invoices' },
+
   //marketing
   {key: 'marketing:read', label: 'View Marketings', group:'Marketing'},
   {key: 'marketing:write', label: 'Mange Marketings', group:'Marketing'},
@@ -59,6 +62,9 @@ const ALL_PERMISSIONS = [
   // Admin
   { key: 'admin:read',          label: 'View Users & Roles',     group: 'Admin' },
   { key: 'admin:write',         label: 'Manage Users & Roles',   group: 'Admin' },
+
+  // Opens the Role Permissions and User Management screens (saving there still needs admin:write)
+  { key: 'users:manage',        label: 'Open Role & User Management screens', group: 'Admin' },
 
   // Support
   { key: 'support:read',        label: 'View Support Tickets',   group: 'Support' },
@@ -117,14 +123,34 @@ const ALL_PERMISSIONS = [
 const isValidPermission = (perm) => ALL_PERMISSIONS.some((p) => p.key === perm);
 
 /**
+ * Master Admin has everything, always ('*'), and is the only role that can change
+ * what Super Admin may do. Super Admin has an ordinary, editable permission list:
+ * by default everything except the Sales and Serials & Invoices sections.
+ */
+const MASTER_ROLE = 'master-admin';
+const SUPER_ROLE = 'super-admin';
+const rolesOf = (user) => [].concat(user?.role || []);
+const isMasterAdmin = (user) => rolesOf(user).includes(MASTER_ROLE);
+// For actions tied to seniority rather than a permission (deleting serials, no discount limit…)
+const isTopAdmin = (user) => isMasterAdmin(user) || rolesOf(user).includes(SUPER_ROLE);
+// The Serials & Invoices screen is for the Serial Manager role and Master Admin
+const SUPER_ADMIN_EXCLUDED = ['serials:manage'];
+
+/**
  * Default role definitions used to seed the DB on first startup.
  * Maps role name → permission keys.
  */
 const DEFAULT_ROLES = [
   {
-    name: 'super-admin',
-    description: 'Full access to everything. Cannot be deleted.',
+    name: MASTER_ROLE,
+    description: 'Full access to everything. Cannot be changed or deleted.',
     permissions: ['*'],
+    isSystem: true,
+  },
+  {
+    name: SUPER_ROLE,
+    description: 'Access to everything except the Serials & Invoices screen. Only a Master Admin can change this role.',
+    permissions: ALL_PERMISSIONS.filter((p) => !p.hidden && !SUPER_ADMIN_EXCLUDED.includes(p.key)).map((p) => p.key),
     isSystem: true,
   },
   {
@@ -148,6 +174,12 @@ const DEFAULT_ROLES = [
     name: 'seo-manager',
     description: 'Manages website SEO metadata, page content and product reviews.',
     permissions: ['seo:read', 'seo:write', 'reviews:read', 'reviews:write'],
+    isSystem: false,
+  },
+  {
+    name: 'serial-manager',
+    description: 'Searches serial numbers and corrects invoices: change serials, remove products, cancel or delete.',
+    permissions: ['serials:manage'],
     isSystem: false,
   },
   {
@@ -200,4 +232,4 @@ const DEFAULT_ROLES = [
   },
 ];
 
-module.exports = { ALL_PERMISSIONS, DEFAULT_ROLES, isValidPermission };
+module.exports = { ALL_PERMISSIONS, DEFAULT_ROLES, MASTER_ROLE, SUPER_ROLE, isValidPermission, isMasterAdmin, isTopAdmin };

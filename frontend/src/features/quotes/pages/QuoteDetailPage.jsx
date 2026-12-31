@@ -39,6 +39,7 @@ const STATUS_COLORS = {
   accepted: 'bg-green-100 text-green-700',
   rejected: 'bg-red-100 text-red-600',
   expired: 'bg-orange-100 text-orange-700',
+  converted: 'bg-green-100 text-green-700',
   deletedByDealer: 'bg-red-200 text-red-800',
 };
 
@@ -196,7 +197,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
         </div>
         <div className="flex items-center gap-2">
           {/* Dealer quotes: status + edit (synced back to the Dealer app), never delete */}
-          {isDealerSourced && q.status !== 'deletedByDealer' && (
+          {isDealerSourced && !['deletedByDealer', 'converted'].includes(q.status) && (
             <>
               <select
                 value={q.status}
@@ -216,7 +217,8 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
               </button>
             </>
           )}
-          {q.source !== 'dealer' && (
+          {/* A converted quote is finished: no status change, edit or delete */}
+          {q.source !== 'dealer' && q.status !== 'converted' && (
             <>
               <select
                 value={q.status}
@@ -253,7 +255,7 @@ body{margin:0;padding:24px;background:#fff;font-family:Arial,sans-serif;-webkit-
               title="This quote was converted to a Sales Invoice">
               <FileOutput size={14} /> Invoice {q.convertedInvoiceNumber}
             </button>
-          ) : !['rejected', 'expired', 'deletedByDealer'].includes(q.status) && (
+          ) : !['rejected', 'expired', 'converted', 'deletedByDealer'].includes(q.status) && (
             <button id="qt-convert"
               onClick={() => navigate('/invoices/new', { state: { fromQuote: q } })}
               className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold border border-green-300 rounded-lg hover:bg-green-50 text-green-700 transition-colors">

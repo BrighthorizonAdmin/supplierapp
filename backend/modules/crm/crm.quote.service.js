@@ -74,7 +74,7 @@ const setRules = async (body, u) => {
 const managerIds = async (saOnly) => {
   const Role = require('../roles/role.model');
   const roles = saOnly ? [] : await Role.find({ permissions: { $in: ['*', 'crm:*', 'crm:all', 'crm:team'] } }).select('name').lean();
-  const users = await User.find({ role: { $in: [...(saOnly ? ADMIN_ROLES : ['super-admin']), ...roles.map((r) => r.name)] }, isActive: { $ne: false } }).select('_id').lean();
+  const users = await User.find({ role: { $in: [...(saOnly ? ADMIN_ROLES : []), ...roles.map((r) => r.name)] }, isActive: { $ne: false } }).select('_id').lean();
   return users.map((x) => String(x._id));
 };
 const tellManagers = async (q, u, title, message, saOnly) => {

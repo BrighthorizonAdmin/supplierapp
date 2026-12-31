@@ -7,18 +7,12 @@ const {
 const { resolveDocuments, mirrorDocuments } = require('./dealer.service');
 const { authenticate } = require('../../middlewares/auth.middleware');
 const { authorize } = require('../../middlewares/rbac.middleware');
+const { requireWebhookSecret } = require('../../middlewares/webhook.middleware');
 const { uploadDocument } = require('../../config/multer');
 
 const router = express.Router();
 
-router.post('/webhook/application', async (req, res) => {
-  const apiKey = req.headers['x-api-key'];
-  console.log('[Webhook] received key:', apiKey);
-  console.log('[Webhook] expected key:', process.env.DEALER_WEBHOOK_SECRET);
-  if (apiKey !== process.env.DEALER_WEBHOOK_SECRET) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
-  }
-
+router.post('/webhook/application', requireWebhookSecret('x-api-key'), async (req, res) => {
   try {
     const body = { ...req.body };
 
@@ -61,12 +55,7 @@ router.post('/webhook/application', async (req, res) => {
  *         reappears in the Pending tab with a "Resubmitted" badge.
  * @access Webhook (x-api-key)
  */
-router.post('/webhook/application-updated', async (req, res) => {
-  const apiKey = req.headers['x-api-key'];
-  if (apiKey !== process.env.DEALER_WEBHOOK_SECRET) {
-    return res.status(401).json({ success: false, message: 'Unauthorized' });
-  }
-
+router.post('/webhook/application-updated', requireWebhookSecret('x-api-key'), async (req, res) => {
   try {
     const {
       applicationId, businessName, ownerName, email,

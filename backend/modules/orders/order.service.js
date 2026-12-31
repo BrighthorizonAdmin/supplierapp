@@ -1150,13 +1150,34 @@ const updateOrderStatus = async (orderId, status, userId, extraFields = {}) => {
   return order;
 };
  
-const saveOrderSerials = async (orderId, lineSerials) => {
+// Serials per line, read from the order's invoice when there is one (null when not invoiced yet)
+const getOrderSerials = async (orderId) => {
+  const order = await Order.findById(orderId).select('invoiceId').lean();
+  if (!order) throw new AppError('Order not found', 404);
+  if (!order.invoiceId) return null;
+  const invoice = await require('../payments/model/Invoice.model').findById(order.invoiceId)
+    .select('lineItems.quantity lineItems.serialNumbers').lean();
+  return (invoice?.lineItems || []).map((li) => ({ quantity: li.quantity, serialNumbers: li.serialNumbers || [] }));
+};
+
+const saveOrderSerials = async (orderId, lineSerials, user) => {
   const order = await Order.findById(orderId);
   if (!order) throw new AppError('Order not found', 404);
+
+  // Already invoiced: the invoice holds the serials (replacing ones already on it is refused there)
+  if (order.invoiceId) {
+    await require('../payments/invoice.service').saveSerialNumbers(order.invoiceId, lineSerials || [], user);
+    return { orderId, savedCount: (lineSerials || []).flatMap((ls) => ls.serialNumbers || []).length };
+  }
 
   const allowed = ['confirmed', 'processing', 'shipped', 'out_for_delivery'];
   if (!allowed.includes(order.status)) {
     throw new AppError(`Cannot save serials for order in ${order.status} status`, 400);
+  }
+
+  // Serials already on an invoice are changed on the invoice, by the Serial Manager
+  if (await DispatchedUnit.exists({ orderId: order._id, invoiceId: { $ne: null } })) {
+    throw new AppError('These serial numbers are already on an invoice — the Serial Manager can change them there', 400);
   }
 
   // Release any previously assigned serials back to in_stock
@@ -1204,5 +1225,5 @@ const getOrderTracking = async (orderId) => {
   return result;
 };
 
-module.exports = { createOrder, confirmOrder, cancelOrder, getOrders, getOrderStats, getOrderById, updateOrderStatus, saveOrderSerials, getOrderTracking };
+module.exports = { createOrder, confirmOrder, cancelOrder, getOrders, getOrderStats, getOrderById, updateOrderStatus, getOrderSerials, saveOrderSerials, getOrderTracking };
  

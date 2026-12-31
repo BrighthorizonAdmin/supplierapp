@@ -1,6 +1,6 @@
 const { Server } = require('socket.io');
-const jwt = require('jsonwebtoken');
-const { JWT_SECRET, FRONTEND_URL } = require('../config/env');
+const { verifySession } = require('../middlewares/session');
+const { FRONTEND_URL } = require('../config/env');
 const logger = require('../utils/logger');
 
 let io;
@@ -14,12 +14,11 @@ const initSocket = (httpServer) => {
     },
   });
 
-  io.use((socket, next) => {
+  io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token || socket.handshake.query?.token;
     if (!token) return next(new Error('Authentication required'));
     try {
-      const decoded = jwt.verify(token, JWT_SECRET);
-      socket.user = decoded;
+      socket.user = await verifySession(token);
       next();
     } catch {
       next(new Error('Invalid token'));

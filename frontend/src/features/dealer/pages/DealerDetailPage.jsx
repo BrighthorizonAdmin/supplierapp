@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
+import { usePermission } from '../../../routes/ProtectedRoute';
 import {
   fetchDealerById, fetchDealerStats, clearSelected,
   suspendDealer, updateDealer,
@@ -12,6 +13,7 @@ import {
   AlertOctagon, Search, ChevronDown, X, Mail, Phone,
 } from 'lucide-react';
 import api from '../../../services/api';
+import { openPrivateFile } from '../../../services/privateFile';
 import toast from 'react-hot-toast';
  
 const TABS = ['Orders', 'Invoices', 'Activity Logs'];
@@ -33,6 +35,7 @@ const Modal = ({ title, onClose, children }) => (
 );
  
 const DealerDetailPage = () => {
+  const { hasPermission } = usePermission();
   const { id } = useParams();
   const dispatch = useDispatch();
   const navigate = useNavigate();
@@ -381,15 +384,14 @@ const DealerDetailPage = () => {
                           </p>
                         )}
                       </div>
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => openPrivateFile(url)}
                         className="p-1 hover:text-primary-600 text-slate-400 flex-shrink-0"
                         title={`Preview ${doc.label}`}
                       >
                         <Eye size={14} />
-                      </a>
+                      </button>
                     </div>
                   );
                 })}
@@ -402,7 +404,7 @@ const DealerDetailPage = () => {
         <div className="lg:col-span-2 card flex flex-col min-h-0">
           {/* Tab headers */}
           <div className="flex items-center border-b border-slate-200 px-4 pt-3 gap-1 sticky top-0 bg-white z-10">
-            {TABS.map((tab) => (
+            {TABS.filter((tab) => tab !== 'Invoices' || hasPermission('invoices:read')).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}

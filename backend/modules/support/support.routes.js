@@ -6,13 +6,11 @@ const { authorize }    = require('../../middlewares/rbac.middleware');
 const supportService   = require('./support.service');
 const { getAll, getById, updateStatus } = require('./support.controller');
 
-const WEBHOOK_SECRET = process.env.DEALER_WEBHOOK_SECRET || '';
+const { requireWebhookSecret } = require('../../middlewares/webhook.middleware');
 
 // ── Webhook receivers (registered at /api/webhooks/*) ────────────────────────
-whRouter.post('/dealer-support-ticket', async (req, res) => {
+whRouter.post('/dealer-support-ticket', requireWebhookSecret('x-webhook-secret'), async (req, res) => {
   try {
-    if (req.headers['x-webhook-secret'] !== WEBHOOK_SECRET)
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
     const ticket = await supportService.createFromWebhook(req.body);
     return res.status(201).json({ success: true, data: ticket });
   } catch (err) {
@@ -21,10 +19,8 @@ whRouter.post('/dealer-support-ticket', async (req, res) => {
   }
 });
 
-whRouter.post('/dealer-service-request', async (req, res) => {
+whRouter.post('/dealer-service-request', requireWebhookSecret('x-webhook-secret'), async (req, res) => {
   try {
-    if (req.headers['x-webhook-secret'] !== WEBHOOK_SECRET)
-      return res.status(401).json({ success: false, message: 'Unauthorized' });
     const sr = await supportService.createServiceRequestFromWebhook(req.body);
     return res.status(201).json({ success: true, data: sr });
   } catch (err) {

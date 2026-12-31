@@ -2,7 +2,7 @@
  * Buvvas CRM — "not started" alert.
  * Every 30 seconds: a lead assigned to a salesperson more than 4 minutes ago, with no call, note, message,
  * activity or stage change by that salesperson yet, raises a bell notification to every manager
- * (super-admin, or a role with '*', 'crm:*' or 'crm:all'). One alert per assignment.
+ * (a role with '*', 'crm:*' or 'crm:all'). One alert per assignment.
  */
 const mongoose = require('mongoose');
 const CrmLead = require('./model/CrmLead.model');
@@ -18,7 +18,7 @@ let timer = null;
 
 const managerIds = async () => {
   const roles = await Role.find({ permissions: { $in: ['*', 'crm:*', 'crm:all'] } }).select('name').lean();
-  const names = ['super-admin', ...roles.map((r) => r.name)];
+  const names = roles.map((r) => r.name);
   const users = await User.find({ role: { $in: names }, isActive: { $ne: false } }).select('_id').lean();
   return users.map((u) => u._id);
 };

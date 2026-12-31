@@ -19,7 +19,7 @@ const createRole = asyncHandler(async (req, res) => {
 });
 
 const updateRole = asyncHandler(async (req, res) => {
-  const role = await roleService.updateRole(req.params.id, req.body);
+  const role = await roleService.updateRole(req.params.id, req.body, req.user);
   return success(res, role, 'Role updated');
 });
 

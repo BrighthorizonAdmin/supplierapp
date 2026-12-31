@@ -1,7 +1,7 @@
 const Role = require('./role.model');
 const User = require('../auth/model/User.model');
 const { AppError } = require('../../middlewares/error.middleware');
-const { isValidPermission } = require('../../utils/permissions');
+const { isValidPermission, isMasterAdmin, MASTER_ROLE, SUPER_ROLE } = require('../../utils/permissions');
 
 const getRoles = async (query = {}) => {
   const match = {};
@@ -10,6 +10,7 @@ const getRoles = async (query = {}) => {
 
   // Attach user count to each role
   const counts = await User.aggregate([
+    { $unwind: '$role' },
     { $group: { _id: '$role', count: { $sum: 1 } } },
   ]);
   const countMap = counts.reduce((acc, c) => { acc[c._id] = c.count; return acc; }, {});
@@ -30,9 +31,8 @@ const getRoleByName = async (name) => {
 const createRole = async (data) => {
   const { name, description = '', permissions = [] } = data;
 
-  // Validate all provided permissions exist in the registry
-  // Allow '*' only for super-admin (system role); block it for custom roles
-  const invalid = permissions.filter((p) => p !== '*' && !isValidPermission(p));
+  // Validate all provided permissions exist in the registry ('*' belongs to Master Admin alone)
+  const invalid = permissions.filter((p) => !isValidPermission(p));
   if (invalid.length) {
     throw new AppError(`Invalid permissions: ${invalid.join(', ')}`, 400);
   }
@@ -43,12 +43,17 @@ const createRole = async (data) => {
   return Role.create({ name, description, permissions });
 };
 
-const updateRole = async (id, data) => {
+const updateRole = async (id, data, actor) => {
   const role = await Role.findById(id);
   if (!role) throw new AppError('Role not found', 404);
+  if (role.name === MASTER_ROLE) throw new AppError('Master Admin always has full access and cannot be changed', 400);
+  // Otherwise someone could give themselves access that was taken away from them
+  if (!isMasterAdmin(actor) && (role.name === SUPER_ROLE || [].concat(actor?.role || []).includes(role.name))) {
+    throw new AppError('This role can be changed by a Master Admin', 403);
+  }
 
   if (data.permissions !== undefined) {
-    const invalid = data.permissions.filter((p) => p !== '*' && !isValidPermission(p));
+    const invalid = data.permissions.filter((p) => !isValidPermission(p));
     if (invalid.length) {
       throw new AppError(`Invalid permissions: ${invalid.join(', ')}`, 400);
     }

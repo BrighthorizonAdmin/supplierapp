@@ -4,6 +4,8 @@ import { useSelector } from 'react-redux';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
 import api from '../../../services/api';
+import { usePermission } from '../../../routes/ProtectedRoute';
+import { isTopAdmin } from '../../../utils/roles';
 import { LOW_STOCK_THRESHOLD, STOCK_STATUS_META, getStockStatus, stockHint } from '../../../utils/stockLevels';
 import { productDescriptionText } from '../../../utils/productDescription';
  
@@ -14,9 +16,8 @@ const InventoryDetailsPage = () => {
  
   const currentUser = useSelector((s) => s.auth.user);
   console.log(currentUser)
-  const isSuperAdmin = Array.isArray(currentUser?.role)
-    ? currentUser.role.includes('super-admin')
-    : currentUser?.role === 'super-admin';
+  const isSuperAdmin = isTopAdmin(currentUser);
+  const canOpenInvoice = usePermission().hasPermission('invoices:read');
 console.log(isSuperAdmin)
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
@@ -332,7 +333,9 @@ console.log(isSuperAdmin)
                       <td className="px-4 py-4 font-mono text-slate-800">{serial.serialNumber || '—'}</td>
                       <td className="px-4 py-4 text-slate-600">{formatDateOrDash(serial.dispatchedAt)}</td>
                       <td className="px-4 py-4 text-slate-600 font-mono">
-                        {serial.invoiceId || serial.invoiceNumber ? (
+                        {!canOpenInvoice ? (
+                          <span>{serial.invoiceId?.invoiceNumber || serial.invoiceNumber || '—'}</span>
+                        ) : serial.invoiceId || serial.invoiceNumber ? (
                           <button
                             onClick={() => navigate(`/invoices/${serial.invoiceId?._id || serial.invoiceId}`)}
                             className="text-blue-500 hover:text-blue-700 cursor-pointer bg-transparent border-none font-mono"

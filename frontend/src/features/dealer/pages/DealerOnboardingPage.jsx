@@ -5,6 +5,7 @@ import { MapPin, Calendar, Hash, FileText, CheckCircle, AlertCircle, AlertTriang
 import { fetchDealers, approveDealer, rejectDealer, requestDealerUpdate } from '../dealerSlice';
 import Modal from '../../../components/ui/Modal';
 import api from '../../../services/api';
+import { openPrivateFile } from '../../../services/privateFile';
 
 const STATUS_TABS = [
   { label: 'Pending', value: 'pending' },
@@ -630,11 +631,10 @@ const DealerOnboardingPage = () => {
                         const ext = doc.fileName ? doc.fileName.split('.').pop()?.toUpperCase() : 'FILE';
                         const sizeKb = doc.fileSize ? (doc.fileSize / (1024 * 1024)).toFixed(1) : null;
                         return (
-                          <a
+                          <button
+                            type="button"
                             key={key}
-                            href={url}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                            onClick={() => openPrivateFile(url)}
                             className="flex flex-col items-center gap-2 p-4 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors text-center group"
                           >
                             <div className="w-10 h-10 bg-blue-50 rounded-lg flex items-center justify-center group-hover:bg-blue-100 transition-colors">
@@ -644,7 +644,7 @@ const DealerOnboardingPage = () => {
                               <p className="text-xs font-medium text-slate-700">{labels[key]}</p>
                               <p className="text-xs text-slate-400">{ext}{sizeKb ? ` • ${sizeKb} MB` : ''}</p>
                             </div>
-                          </a>
+                          </button>
                         );
                       })}
                     </div>

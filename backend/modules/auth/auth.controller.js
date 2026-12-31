@@ -4,7 +4,7 @@ const { success, paginated } = require('../../utils/response');
 const { AppError } = require('../../middlewares/error.middleware');
 
 const register = asyncHandler(async (req, res) => {
-  const { user, token, permissions } = await authService.register(req.body);
+  const { user, token, permissions } = await authService.register(req.body, req.user);
   return success(res, { user, token, permissions }, 'User registered successfully', 201);
 });
 
@@ -26,12 +26,12 @@ const getUsers = asyncHandler(async (req, res) => {
 });
 
 const createUser = asyncHandler(async (req, res) => {
-  const user = await authService.createUser(req.body, req.user.id);
+  const user = await authService.createUser(req.body, req.user.id, req.user);
   return success(res, user, 'User created successfully', 201);
 });
 
 const updateUser = asyncHandler(async (req, res) => {
-  const user = await authService.updateUser(req.params.id, req.body, req.user.id);
+  const user = await authService.updateUser(req.params.id, req.body, req.user.id, req.user);
   return success(res, user, 'User updated');
 });
 
@@ -55,7 +55,7 @@ const resetPassword = asyncHandler(async (req, res) => {
   if (newPassword.length < 8)
     throw new AppError('New password must be at least 8 characters', 400);
 
-  const result = await authService.resetPassword(req.params.id, newPassword, req.user.id);
+  const result = await authService.resetPassword(req.params.id, newPassword, req.user.id, req.user);
   return success(res, result, result.message);
 });
 
@@ -63,8 +63,8 @@ const forgotPassword = asyncHandler(async (req, res) => {
   const { email } = req.body;
   if (!email) throw new AppError('Email is required', 400);
 
-  const { token } = await authService.forgotPassword(email);
-  return success(res, { token }, 'Reset token generated. Proceed to reset your password.');
+  await authService.forgotPassword(email);
+  return success(res, null, 'If that email has an account, a reset link has been sent to it.');
 });
 
 const resetPasswordByToken = asyncHandler(async (req, res) => {

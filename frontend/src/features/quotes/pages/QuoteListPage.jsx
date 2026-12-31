@@ -11,6 +11,7 @@ const STATUS_COLORS = {
   accepted: 'bg-green-100 text-green-700',
   rejected: 'bg-red-100 text-red-600',
   expired:  'bg-orange-100 text-orange-700',
+  converted: 'bg-green-100 text-green-700',
   deletedByDealer: 'bg-red-200 text-red-800',
 };
 
@@ -124,6 +125,7 @@ export default function QuoteListPage() {
           <option value="accepted">Accepted</option>
           <option value="rejected">Rejected</option>
           <option value="expired">Expired</option>
+          <option value="converted">Converted</option>
         </select>
       </div>
 
@@ -211,7 +213,7 @@ export default function QuoteListPage() {
                         >
                           <Eye size={15} />
                         </button>
-                        {!isDealer && (
+                        {!isDealer && q.status !== 'converted' && (
                           <>
                             <button
                               onClick={() => navigate(`/quotes/${q._id}/edit`)}
@@ -229,7 +231,7 @@ export default function QuoteListPage() {
                             </button>
                           </>
                         )}
-                        {isDealer && q.status !== 'deletedByDealer' && (
+                        {isDealer && !['deletedByDealer', 'converted'].includes(q.status) && (
                           <button
                             onClick={() => navigate(`/quotes/${q._id}/edit`)}
                             className="p-1.5 rounded-lg text-gray-400 hover:text-green-600 hover:bg-green-50 transition-colors"

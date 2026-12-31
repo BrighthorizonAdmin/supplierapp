@@ -98,7 +98,7 @@ const quoteSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ['draft', 'sent', 'accepted', 'rejected', 'expired', 'deletedByDealer'],
+      enum: ['draft', 'sent', 'accepted', 'rejected', 'expired', 'converted', 'deletedByDealer'],
       default: 'draft',
     },
 

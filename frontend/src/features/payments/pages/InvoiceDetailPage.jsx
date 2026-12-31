@@ -3,11 +3,13 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useParams, useNavigate } from 'react-router-dom';
 import { fetchInvoiceById, issueInvoice, cancelInvoice, manageDeleteInvoice } from '../paymentSlice';
 import { fetchSettings } from '../../notifications/settingsSlice';
-import { Printer, ArrowLeft, Send, XCircle, Edit2, Trash2, Download } from 'lucide-react';
+import { Printer, ArrowLeft, Send, XCircle, Edit2, Trash2, Download, Barcode } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { isTopAdmin } from '../../../utils/roles';
 import api from '../../../services/api';
 import InvoiceDocument from '../components/InvoiceDocument';
 import { printHtml, downloadInvoicePdf } from '../printInvoices';
+import { usePermission } from '../../../routes/ProtectedRoute';
 import { LIST_URL_KEY } from './InvoiceListPage';
 import { ReceivePaymentDialog, PaymentHistory, WhatsAppButton, ReceiveButton, canReceive } from '../components/InvoicePayments';
 
@@ -20,7 +22,10 @@ export default function InvoiceDetailPage() {
   const navigate = useNavigate();
   const printRef = useRef();
   const currentUser = useSelector((s) => s.auth.user);
-  const isSuperAdmin = [].concat(currentUser?.role || []).includes('super-admin');
+  const isSuperAdmin = isTopAdmin(currentUser);
+
+  const canManageSerials = usePermission().hasPermission('serials:manage');   // the Serials & Invoices screen
+  const canCancelDelete = canManageSerials || isSuperAdmin;
 
   const { selectedInvoice: inv, loading } = useSelector((s) => s.payment);
   const settingsData = useSelector((s) => s.settings?.data || {});
@@ -82,13 +87,18 @@ export default function InvoiceDetailPage() {
               </button>
             </>
           )}
+          {canManageSerials && !inv.dbeInvoiceId && inv.status !== 'cancelled' && (
+            <button onClick={() => navigate(`/serial-management/invoices/${id}`)} className="btn-outline flex items-center gap-1.5">
+              <Barcode size={14} /> Serials
+            </button>
+          )}
           {/* Super Admin: edit a generated invoice, delete one (dealer-app copies are deleted in the dealer app) */}
           {inv.status !== 'draft' && inv.status !== 'cancelled' && isSuperAdmin && (
             <button onClick={() => navigate(`/invoices/${id}/edit`)} className="btn-outline flex items-center gap-1.5">
               <Edit2 size={14} /> Edit
             </button>
           )}
-          {!inv.dbeInvoiceId && !inv.orderId && inv.status !== 'draft' && isSuperAdmin && (
+          {!inv.dbeInvoiceId && !inv.orderId && inv.status !== 'draft' && canCancelDelete && (
             <button
               onClick={async () => {
                 if (!window.confirm('Delete this invoice? Its serial numbers will go back to available stock.')) return;
@@ -99,7 +109,7 @@ export default function InvoiceDetailPage() {
               <Trash2 size={14} /> Delete
             </button>
           )}
-          {!['paid', 'cancelled'].includes(inv.status) && inv.status !== 'draft' && (
+          {canCancelDelete && !['paid', 'cancelled'].includes(inv.status) && inv.status !== 'draft' && (
             <button onClick={() => { if (window.confirm('Cancel invoice?')) dispatch(cancelInvoice(id)); }}
               className="btn-outline text-red-600 border-red-200 hover:bg-red-50 flex items-center gap-1.5">
               <XCircle size={14} /> Cancel
